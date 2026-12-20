@@ -42,6 +42,38 @@ Structure Einstellungen
   AutoAnordnung.i           ; schmales Fenster stapelt die Seiten
   LesezeichenUebernommen.i  ; SimpliNC-Lesezeichen schon einmal gelesen
   List Lesezeichen.Lesezeichen()
+  ; --- wie im Original (FUNKTIONSLISTE Abschnitt 7), Schlüssel des Originals in Klammern ---
+  AllesUebernommen.i        ; übrige SimpliNC-Einstellungen einmalig gelesen
+  ZeigeMittelsteg.i         ; show_action_bar (true)
+  FensterAnzahl.i           ; panel_count (2)
+  SeitenleisteSchrift.i     ; sidebar_font_size (0 = wie Programm)
+  FilterModus.s             ; filter_reset_mode ("folder" | "leave")
+  List FilterVerlauf.s()    ; filter_history (max. 20, neueste zuerst)
+  HoehenAnpassen.i          ; auto_fit_panel_heights (false)
+  ZeigeFusszeilen.i         ; show_panel_footers (true)
+  List OrteReihenfolge.s()  ; sidebar_places_order
+  FreiAnzeige.s             ; free_space_location ("title" | "sidebar")
+  PfadImTitel.i             ; show_path_in_title (false)
+  ZeigeSpaltenkoepfe.i      ; show_column_headers (true)
+  OrdnerHervorheben.i       ; highlight_folders (true)
+  OrdnerFett.i              ; bold_folder_names (true)
+  DateienFett.i             ; bold_file_names (false)
+  KnopfGroesse.s            ; action_button_size ("large" | "small")
+  Kompakt.i                 ; compact_rows (false)
+  ZeigePfadzeilen.i         ; show_path_headers (true)
+  Schonend.i                ; gentle_operations (false)
+  AufOrdnerAblegen.i        ; drop_into_folders_between_panels (false)
+  Fehlerprotokoll.i         ; error_logging (false)
+  Editor.s                  ; editor_application ("" = automatisch)
+  Terminal.s                ; terminal_application ("terminal" | "iterm2")
+  ArgsCodex.s               ; agent_args_codex
+  ArgsClaude.s              ; agent_args_claude
+  ArgsMuse.s                ; agent_args_muse
+  BreiteNameLinks.i         ; Name-Spalte je Seite (0 = Restbreite)
+  BreiteNameRechts.i
+  PfadMitte.s               ; middle_path
+  SortMitteSpalte.i
+  SortMitteAuf.i
 EndStructure
 
 #Einst_Version = 1
@@ -70,6 +102,19 @@ Procedure EinstStandard(*e.Einstellungen)
   *e\ZeigeSeitenleiste = #True
   *e\Thema = "system"
   *e\AutoAnordnung = #True
+  *e\ZeigeMittelsteg = #True
+  *e\FensterAnzahl = 2
+  *e\FilterModus = "folder"
+  *e\ZeigeFusszeilen = #True
+  *e\FreiAnzeige = "title"
+  *e\ZeigeSpaltenkoepfe = #True
+  *e\OrdnerHervorheben = #True
+  *e\OrdnerFett = #True
+  *e\KnopfGroesse = "large"
+  *e\ZeigePfadzeilen = #True
+  *e\Terminal = "terminal"
+  *e\PfadMitte = GetHomeDirectory()
+  *e\SortMitteAuf = #True
 EndProcedure
 
 ; Ordner der Einstellungen (mit abschließendem /), wird bei Bedarf angelegt.
@@ -179,3 +224,87 @@ Procedure.i EinstLesezeichenUebernehmen(*e.Einstellungen)
   FreeJSON(json)
   ProcedureReturn n
 EndProcedure
+
+; Übernimmt einmalig (nur lesend) die Einstellungen der Python-Fassung – SimpliNC PB soll ein Ersatz sein
+; (Mike 20.12.2026). Pfade, Sortierung, Darstellung, Spalten, Programme. Rückgabe #True, wenn etwas gelesen wurde.
+Procedure.i EinstAllesUebernehmen(*e.Einstellungen)
+  Protected json, o, v, i, a.s, n
+  If *e\AllesUebernommen : ProcedureReturn #False : EndIf
+  *e\AllesUebernommen = #True
+  json = LoadJSON(#PB_Any, EinstSimpliNCDatei())
+  If json = 0 : ProcedureReturn #False : EndIf
+  o = JSONValue(json)
+  If JSONType(o) <> #PB_JSON_Object : FreeJSON(json) : ProcedureReturn #False : EndIf
+  Macro _Text(schluessel, feld)
+    v = GetJSONMember(o, schluessel) : If v And JSONType(v) = #PB_JSON_String : feld = GetJSONString(v) : EndIf
+  EndMacro
+  Macro _Wahr(schluessel, feld)
+    v = GetJSONMember(o, schluessel) : If v And JSONType(v) = #PB_JSON_Boolean : feld = GetJSONBoolean(v) : EndIf
+  EndMacro
+  Macro _Zahl(schluessel, feld)
+    v = GetJSONMember(o, schluessel) : If v And JSONType(v) = #PB_JSON_Number : feld = GetJSONInteger(v) : EndIf
+  EndMacro
+  _Text("left_path", *e\PfadLinks) : _Text("right_path", *e\PfadRechts) : _Text("middle_path", *e\PfadMitte)
+  v = GetJSONMember(o, "active_side") : If v And JSONType(v) = #PB_JSON_String : *e\AktivRechts = Bool(GetJSONString(v) = "right") : EndIf
+  _Wahr("show_action_bar", *e\ZeigeMittelsteg) : _Zahl("panel_count", *e\FensterAnzahl)
+  _Wahr("show_sidebar", *e\ZeigeSeitenleiste) : _Zahl("sidebar_font_size", *e\SeitenleisteSchrift)
+  _Text("filter_reset_mode", *e\FilterModus) : _Wahr("auto_fit_panel_heights", *e\HoehenAnpassen)
+  _Wahr("show_panel_footers", *e\ZeigeFusszeilen) : _Text("free_space_location", *e\FreiAnzeige)
+  _Wahr("show_path_in_title", *e\PfadImTitel) : _Wahr("show_hidden", *e\ZeigeVersteckte)
+  _Wahr("auto_fit_portrait_width", *e\AutoAnordnung)
+  _Wahr("show_column_art", *e\ZeigeArt) : _Wahr("show_column_size", *e\ZeigeGroesse) : _Wahr("show_column_date", *e\ZeigeDatum)
+  _Wahr("show_column_headers", *e\ZeigeSpaltenkoepfe) : _Wahr("highlight_folders", *e\OrdnerHervorheben)
+  _Wahr("bold_folder_names", *e\OrdnerFett) : _Wahr("bold_file_names", *e\DateienFett)
+  _Text("action_button_size", *e\KnopfGroesse) : _Text("theme", *e\Thema)
+  _Text("font_family", *e\SchriftName) : _Zahl("font_size", *e\SchriftGroesse)
+  _Wahr("comfortable_rows", *e\Bequem) : _Wahr("compact_rows", *e\Kompakt) : _Wahr("show_path_headers", *e\ZeigePfadzeilen)
+  _Wahr("gentle_operations", *e\Schonend) : _Wahr("drop_into_folders_between_panels", *e\AufOrdnerAblegen)
+  _Wahr("error_logging", *e\Fehlerprotokoll) : _Text("editor_application", *e\Editor) : _Text("terminal_application", *e\Terminal)
+  _Text("agent_args_codex", *e\ArgsCodex) : _Text("agent_args_claude", *e\ArgsClaude) : _Text("agent_args_muse", *e\ArgsMuse)
+  ; Sortierung ["name"|"art"|"size"|"date", aufsteigend]
+  Restore SortSchluessel
+  For i = 0 To 2
+    Read.s a
+    v = GetJSONMember(o, a)
+    If v And JSONType(v) = #PB_JSON_Array And JSONArraySize(v) = 2 And JSONType(GetJSONElement(v, 0)) = #PB_JSON_String
+      Select GetJSONString(GetJSONElement(v, 0))
+        Case "art" : n = 1
+        Case "size" : n = 2
+        Case "date" : n = 3
+        Default : n = 0
+      EndSelect
+      Select i
+        Case 0 : *e\SortLinksSpalte = n : *e\SortLinksAuf = Bool(JSONType(GetJSONElement(v, 1)) = #PB_JSON_Boolean And GetJSONBoolean(GetJSONElement(v, 1)))
+        Case 1 : *e\SortRechtsSpalte = n : *e\SortRechtsAuf = Bool(JSONType(GetJSONElement(v, 1)) = #PB_JSON_Boolean And GetJSONBoolean(GetJSONElement(v, 1)))
+        Case 2 : *e\SortMitteSpalte = n : *e\SortMitteAuf = Bool(JSONType(GetJSONElement(v, 1)) = #PB_JSON_Boolean And GetJSONBoolean(GetJSONElement(v, 1)))
+      EndSelect
+    EndIf
+  Next
+  ; gemeinsame Spaltenbreiten Art/Größe/Datum
+  v = GetJSONMember(o, "column_widths_shared")
+  If v And JSONType(v) = #PB_JSON_Array And JSONArraySize(v) = 3
+    If JSONType(GetJSONElement(v, 0)) = #PB_JSON_Number : *e\BreiteArt = GetJSONInteger(GetJSONElement(v, 0)) : EndIf
+    If JSONType(GetJSONElement(v, 1)) = #PB_JSON_Number : *e\BreiteGroesse = GetJSONInteger(GetJSONElement(v, 1)) : EndIf
+    If JSONType(GetJSONElement(v, 2)) = #PB_JSON_Number : *e\BreiteDatum = GetJSONInteger(GetJSONElement(v, 2)) : EndIf
+  EndIf
+  v = GetJSONMember(o, "filter_history")
+  If v And JSONType(v) = #PB_JSON_Array
+    For i = 0 To MinI(19, JSONArraySize(v) - 1)
+      If JSONType(GetJSONElement(v, i)) = #PB_JSON_String : AddElement(*e\FilterVerlauf()) : *e\FilterVerlauf() = GetJSONString(GetJSONElement(v, i)) : EndIf
+    Next
+  EndIf
+  v = GetJSONMember(o, "sidebar_places_order")
+  If v And JSONType(v) = #PB_JSON_Array
+    For i = 0 To JSONArraySize(v) - 1
+      If JSONType(GetJSONElement(v, i)) = #PB_JSON_String : AddElement(*e\OrteReihenfolge()) : *e\OrteReihenfolge() = GetJSONString(GetJSONElement(v, i)) : EndIf
+    Next
+  EndIf
+  UndefineMacro _Text : UndefineMacro _Wahr : UndefineMacro _Zahl
+  FreeJSON(json)
+  ProcedureReturn #True
+EndProcedure
+
+DataSection
+  SortSchluessel:
+  Data.s "sort_left", "sort_right", "sort_middle"
+EndDataSection

@@ -89,3 +89,16 @@ ProcedureUnit Lesezeichen_ohne_SimpliNC_Datei()
   EinstStandard(@e)
   Assert(EinstLesezeichenUebernehmen(@e) = 0 And e\LesezeichenUebernommen, "keine Datei: nichts, aber erledigt")
 EndProcedureUnit
+
+ProcedureUnit Alles_aus_SimpliNC_uebernehmen()
+  Protected e.Einstellungen
+  SchreibeDatei(TestOrdner + "alt.json", ~"{\"left_path\": \"/l\", \"right_path\": \"/r\", \"active_side\": \"right\", \"theme\": \"dark\", \"show_column_size\": false, \"sort_right\": [\"size\", false], \"column_widths_shared\": [60, 100, 160], \"terminal_application\": \"iterm2\", \"filter_history\": [\"*.py\", \"neu\"], \"font_size\": 15}")
+  EinstStandard(@e)
+  Assert(EinstAllesUebernehmen(@e) And e\AllesUebernommen)
+  Assert(e\PfadLinks = "/l" And e\PfadRechts = "/r" And e\AktivRechts = 1, "Pfade/aktive Seite")
+  Assert(e\Thema = "dark" And e\ZeigeGroesse = #False And e\SchriftGroesse = 15, "Darstellung")
+  Assert(e\SortRechtsSpalte = 2 And e\SortRechtsAuf = #False And e\SortLinksAuf = #True, "Sortierung")
+  Assert(e\BreiteArt = 60 And e\BreiteGroesse = 100 And e\BreiteDatum = 160, "Spaltenbreiten")
+  Assert(e\Terminal = "iterm2" And ListSize(e\FilterVerlauf()) = 2, "Programme/Filter")
+  Assert(Not EinstAllesUebernehmen(@e), "nur einmal")
+EndProcedureUnit
