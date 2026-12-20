@@ -3,7 +3,7 @@
 ; Stufe 1: anschauen und navigieren. Verändernde Dateiaktionen folgen in Stufe 2 (Knöpfe schon sichtbar, ausgegraut).
 EnableExplicit
 
-#VERSION$ = "0.4.0"
+#VERSION$ = "0.4.1"
 #APPNAME$ = "SimpliNC PB"
 
 XIncludeFile "src/werkzeugkasten.pbi"

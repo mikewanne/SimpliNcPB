@@ -2,7 +2,7 @@
 
 **Für die nächste Instanz:** Diese Datei ist die vollständige Übergabe. Danach lesen: `FUNKTIONSLISTE.md` (Soll),
 `git log --oneline | head -20` (Ist) und das Wiki `~/Projects/Wissen/programmieren/purebasic/README.md`
-(Werkzeug `pb`, Fallen). Stand: **20.12.2026, Version 0.4.0**, letzter Bearbeiter Claude (Opus) mit Sonnet-Helfer.
+(Werkzeug `pb`, Fallen). Stand: **20.12.2026, Version 0.4.1**, letzter Bearbeiter Claude (Opus) mit Sonnet-Helfer.
 
 ## Auftrag (Mike, wörtlich)
 - 20.12.2026: „erstelle dafür ein Verzeichnis … und ich würde gerne diesen Dateimanager umgesetzt haben mit allen
@@ -41,6 +41,7 @@ Entwurf Stufe 2 (RENAME_EXCL, Byte-Prüfung vor dem Löschen der Quelle, Journal
 und `STUFE2_ENTWURF.md`.
 
 ## Start, Bauen, Prüfen
+- **Versionsnummer:** Vor jedem Bau, den Mike bekommt, `#VERSION$` erhöhen (Mike, 20.12.2026: „damit ich sehe, ob neue Version oder nicht“). Kleine Korrekturen erhöhen die letzte Stelle.
 - **Bauen:** `./build.sh` → `build/SimpliNC PB.app` (mit `-da`, Bundle-ID, Version, Erlaubnistexte aus
   `simplinc_pb.info.plist`, ad-hoc signiert). Kopie für Mike: `ditto "build/SimpliNC PB.app" "./SimpliNC PB.app"`.
 - **Starten:** `open "./SimpliNC PB.app"`. Läuft schon eine Instanz, auch eine aus der IDE als `/tmp/PureBasic.0.app`,
@@ -199,7 +200,7 @@ Abschnitt 11 aktualisieren). Bekannt offen sind:
   `mikewanne/Wissen`, privat).
 
 ## Verlauf
-- 20.12.2026 · Claude · Mike-Rückmeldung: helle Streifen beim Teiler-/Fensterziehen behoben (MacJetztAnzeigen, Ebenenfarbe), Liste springt beim Auto-Aktualisieren nicht mehr nach oben; Mike muss beides noch bestätigen
+- 20.12.2026 · Claude · 0.4.1 · Mike-Rückmeldung: helle Streifen beim Teiler-/Fensterziehen behoben (MacJetztAnzeigen, Ebenenfarbe), Liste springt beim Auto-Aktualisieren nicht mehr nach oben; Mike muss beides noch bestätigen
 - 20.12.2026 · Claude · Übergabe vervollständigt, App in den Projektordner gelegt, Wiki um Bausteine aus diesem Projekt ergänzt
 - 20.12.2026 · Claude + Sonnet · Funktionsliste (475 Funktionen), Umzug nach ~/Projects/SimpliNcPB, 0.4.0 Original-Treue: Konflikt/Fehler/Laufwerk, Kontextmenü, Rückgängig, App-Bündel, Auto-Aktualisieren, Einstellungsdialog (Sonnet), Einstellungen wirksam
 - 20.12.2026 · Claude + Sonnet · 3 Motorfehler aus Sonnet-Tests behoben (Symlink-Ziel, unerlaubtes Ersetzen, ZIP-Links + PB-Zählfehler), DragStart gebunden + eigene Mausverfolgung, NFC-Filter, Zeitzone

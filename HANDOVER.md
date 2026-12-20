@@ -10,7 +10,7 @@ alle offenen Punkte, Sackgassen und den Verlauf. Diese Datei ist nur der Einstie
 4. Wiki `~/Projects/Wissen/programmieren/purebasic/README.md`, `PROBLEME.md`, `FALLSTRICKE.md`
 
 **Stand 20.12.2026:**
-- Version 0.4.0, nur macOS. App: `./SimpliNC PB.app`, Bau: `./build.sh`.
+- Version 0.4.1, nur macOS. App: `./SimpliNC PB.app`, Bau: `./build.sh`.
 - Prüfung: 113 Tests (`for f in tests/test_*.pb; do pb test $f; done`) und `./tests/selbsttest.sh`, alles grün.
 - **Erste Aufgabe:** den Abgleich in FUNKTIONSLISTE Abschnitt 11 für 0.4.0 neu machen und dann die Punkte nach
   Priorität abarbeiten. Federnde Ordner und Drag-Vorschau zuerst, danach Statuszeile, Seitenleiste und Filter.
