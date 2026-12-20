@@ -799,16 +799,16 @@ Procedure SelbsttestWeiter()
         ListeMarkSetzen(@Seite(0), 3, #True) : ListeMarkSetzen(@Seite(0), 4, #True)
       EndIf
     Case 30
-      If ProgramParameter(2) = "--zeigen" : AuftraegeFensterOeffnen() : EndIf
+      If ProgramParameter(3) = "--dialoge" : AuftraegeFensterOeffnen() : EndIf
     Case 45
-      If ProgramParameter(2) = "--zeigen"
+      If ProgramParameter(3) = "--dialoge"
         CloseWindow(#Fenster_Auftraege)
         Protected f.Frage
         AuftragKonfliktFuellen(@f, d + "/datei0002.txt", d + "/unter/datei0001.txt")
         DialogOffen = #True : DialogKonflikt(@f) : DialogOffen = #False
       EndIf
     Case 75
-      If ProgramParameter(2) = "--zeigen" And IsWindow(#D_Fenster) : PostEvent(#PB_Event_CloseWindow, #D_Fenster, 0) : EndIf
+      If ProgramParameter(3) = "--dialoge" And IsWindow(#D_Fenster) : PostEvent(#PB_Event_CloseWindow, #D_Fenster, 0) : EndIf
     Case 90
       If ProgramParameter(2) = "--zeigen"
         ResizeWindow(#Fenster, #PB_Ignore, #PB_Ignore, 760, 820) : Anordnen()
