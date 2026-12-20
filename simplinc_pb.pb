@@ -617,10 +617,34 @@ Procedure AblegenVerarbeiten()
     Case #G_ListeL, #G_ListeR
       ziel = Bool(g = #G_ListeR)
       If ListSize(q()) = 0 : ProcedureReturn : EndIf
-      If intern And ziel = DragQuelle : DragQuelle = -1 : ProcedureReturn : EndIf   ; Ablegen auf sich selbst: nichts
+      ; Zeile unter dem Mauszeiger (Ordner oder „..“) – Regeln wie Original P-85/P-86
+      Protected *zl.Liste = @Seite(ziel), my, zeile, zielOrdner.s = "", alleDort = #True
+      my = Int((WindowMouseY(#Fenster) - GadgetY(*zl\Gadget, #PB_Gadget_WindowCoordinate)) * *zl\S)
+      zeile = ListeZeileBei(*zl, my)
+      If zeile >= 0 And zeile < *zl\Anzahl
+        If *zl\Zeile(zeile)\Typ = #Typ_Hoch And Not ListeIstWurzel(*zl) And Not *zl\Laedt
+          zielOrdner = PfadEltern(*zl\Pfad)
+        ElseIf *zl\Zeile(zeile)\Typ = #Typ_Ordner
+          zielOrdner = ListeVoll(*zl, *zl\Zeile(zeile)\Name)
+        EndIf
+      EndIf
+      If zielOrdner <> ""
+        ForEach q()
+          If PfadNormal(zielOrdner) = q() Or StartsWith(PfadNormal(zielOrdner), q() + "/") : zielOrdner = "" : Break : EndIf
+          If PfadNormal(PfadEltern(q())) <> PfadNormal(zielOrdner) : alleDort = #False : EndIf
+        Next
+        If zielOrdner <> "" And alleDort : zielOrdner = "" : EndIf
+      EndIf
+      If intern And ziel = DragQuelle
+        ; im selben Fenster nur auf einen Ordner bzw. „..“
+        If zielOrdner = "" : DragQuelle = -1 : ProcedureReturn : EndIf
+      ElseIf Not (intern And Einst\AufOrdnerAblegen)
+        zielOrdner = ""                                  ; zwischen Fenstern: in den Ordner des Fensters
+      EndIf
+      If zielOrdner = "" : zielOrdner = *zl\Pfad : EndIf
       art = #Art_Kopieren
       If intern And Not OptionGedrueckt() : art = #Art_Verschieben : EndIf
-      AuftragNeu(art, Seite(ziel)\Pfad, q())
+      AuftragNeu(art, zielOrdner, q())
       If intern : ClearMap(Seite(DragQuelle)\Korb()) : ListeZeichnen(@Seite(DragQuelle)) : EndIf
       AuftraegePlanen()
   EndSelect
