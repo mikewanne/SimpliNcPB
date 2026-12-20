@@ -46,26 +46,48 @@ Das Wiki ist `~/Projects/Wissen/programmieren/purebasic/`. **Sofort** eintragen,
 - im Projekt getesteter, wiederverwendbarer Baustein → `bausteine/` samt Tests, mit Verweis auf dieses Projekt
   (Kandidaten: einstellungen.pbi, orte.pbi `OrtDfAuswerten`, leser.pbi, später die Canvas-Liste)
 
-## Stand (20.12.2026, Version 0.3.0, nur macOS – Mike: „Linux ist noch nicht relevant“)
-App 2,7 MB · 4.828 Zeilen PureBasic · 1.906 Zeilen Tests.
+## Stand (20.12.2026, Version 0.4.0 – Annäherung an das Original nach FUNKTIONSLISTE.md)
 - **geprüft und läuft:**
-  - **111 PureUnit-Tests grün:** Kern 58, Systemschicht 9, Rauchtest 1 und Auftragsmotor 43 (von Sonnet, deckte 3
-    echte Fehler auf, alle behoben).
-  - **GUI-Selbsttest mit 30 Prüfungen** (`./tests/selbsttest.sh`): Navigation, Sortierung, Filter, Korb, Anordnung,
-    Einstellungen, Cache, Kopieren, Konflikt, Verschieben, Papierkorb, Packen, Auspacken, keine Reste.
-  - **Echte Mausereignisse:** Klick, Umschalt+Klick, Doppelklick, Umschalt+Ziehen-Markieren, Start eines Datei-Drags.
-  - **Bildschirmfotos:** alle Ansichten, Auftragsfenster, Konfliktdialog.
-- **gebaut, nicht ausprobiert (Abnahme durch Mike):**
-  - **Ablegen** bei Drag&Drop, zwischen den Seiten und vom Finder. Künstliche Mausereignisse lösen auf dem Mac kein
-    Ablegen aus, das ist im Wiki dokumentiert.
-  - Spaltenbreiten und Teilung ziehen (über die neue eigene Mausverfolgung).
-  - Dialoge per Hand (Umbenennen, Neu, Info, Packen, Beenden mit Aufträgen, Stopp, Endgültig löschen), RAR,
-    Einstellungsfenster, Stern- und Kontextmenü, Tastatur, Datenschutzabfragen.
-- **kaputt oder fehlt:**
-  - Der erste Klick in das inaktive Fenster aktiviert nur.
-  - Kein eigenes Drag-Vorschaubild.
-  - Keine SMB-Lesezeichen.
-  - TAR-Archive mit Links sind ungeprüft (Link-Erkennung gibt es nur für ZIP).
+  - 113 PureUnit-Tests grün, darunter Motor 44 (mit Rückgängig) und Einstellungen 8 (mit Übernahme aller
+    SimpliNC-Einstellungen).
+  - GUI-Selbsttest bestanden. Neu darin: automatisches Aktualisieren und Auspacken direkt in den Zielordner.
+- **seit 0.3.0 wie im Original umgebaut:**
+  - Konfliktdialog mit Texten wie im Original: Standard „Überspringen“, „Zusammenführen“ bei Ordnern.
+  - Fehler-Rückfrage mit Wiederholen, Überspringen und Auftrag abbrechen.
+  - Anderes Laufwerk = kopieren, mit Meldung.
+  - Packen und Auspacken in den Ordner der anderen Seite, Packdialog mit „Klein“.
+  - **Kontextmenü genau wie im Original:**
+    - Nur „X“ …, n markierte Einträge …
+    - Verschieben nach und Kopieren nach mit Unterordnern, „..“, anderem Fenster, Favoriten und „Anderer Ordner …“
+    - Neuer Ordner mit Auswahl, Rückgängig (prüft Gerät und Inode), Löschen, Pfad kopieren
+    - Terminal mit Codex, Claude oder Muse (Skripte wie im Original, Terminal oder iTerm2, Agent-Parameter)
+    - Neue Datei, Neuer Ordner, Paketinhalt zeigen, Symbolischen Link erstellen
+    - Menü ohne Mittelsteg, Sortieren nach
+  - .app gilt als App (Doppelklick startet sie). Art, Größe und Datum (Erstellungsdatum) werden wie im Original
+    angezeigt.
+  - Automatisches Aktualisieren: 2-s-Signatur wie im Original, im Hintergrund alle 10 s; ist der Ordner weg,
+    springt die Seite zurück.
+  - Der erste Klick ins inaktive Fenster wirkt sofort (acceptsFirstMouse).
+  - Ablegen auf Ordnerzeilen und „..“ im selben Fenster; zwischen den Fenstern nur mit der Einstellung.
+  - **Einstellungsdialog wie im Original:** 5 Reiter, Abbrechen und Speichern, 5 Farbschemata (von Sonnet). Alle
+    Darstellungs-Einstellungen wirken: Ordnerfarbe, fette Namen, kompakt/bequem, Spaltenköpfe, Pfad- und
+    Fußzeilen, Mittelsteg und Knopfgröße, Schrift der Seitenleiste, Pfad und Frei-Anzeige im Titel, Schonmodus.
+  - Beim ersten Start werden alle SimpliNC-Einstellungen einmalig übernommen.
+- **noch offen (Priorität 1/2 aus FUNKTIONSLISTE Abschnitt 11):**
+  - federnde Ordner. Der Mac liefert während DragFiles keine Zwischenereignisse, dafür braucht es ein natives
+    Drag-Ziel.
+  - Drag-Vorschau mit Namen
+  - Seitenleisten-Kontextmenü mit Auswerfen
+  - Laufwerke live erkennen
+  - 3-Fenster-Modus
+  - Filterverlauf und -vorschlag
+  - Autobreite der Seitenleiste
+  - dynamische Fensterhöhen
+  - Fehlerprotokoll
+  - Statuszeile (Meldungen erscheinen bisher im Titel)
+  - Papierkorb-Rückfrage je Datei wie im Original
+- **Hinweis:** Läuft eine Instanz aus der PureBasic-IDE (`/tmp/PureBasic.0.app`), meldet die gebaute App zu Recht
+  „läuft bereits“, weil die Einzelinstanz-Sperre im Einstellungsordner liegt.
 
 ## Start und Prüfen
 - Bauen: `./build.sh` → `build/SimpliNC PB.app` (öffnen mit `open "build/SimpliNC PB.app"`)
@@ -77,6 +99,7 @@ App 2,7 MB · 4.828 Zeilen PureBasic · 1.906 Zeilen Tests.
 2. Danach ins Dock (Entscheidung 7).
 
 ## Verlauf
+- 20.12.2026 · Claude + Sonnet · Funktionsliste (475 Funktionen), Umzug nach ~/Projects/SimpliNcPB, 0.4.0 Original-Treue: Konflikt/Fehler/Laufwerk, Kontextmenü, Rückgängig, App-Bündel, Auto-Aktualisieren, Einstellungsdialog (Sonnet), Einstellungen wirksam
 - 20.12.2026 · Claude + Sonnet · 3 Motorfehler aus Sonnet-Tests behoben (Symlink-Ziel, unerlaubtes Ersetzen, ZIP-Links + PB-Zählfehler), DragStart gebunden + eigene Mausverfolgung, NFC-Filter, Zeitzone
 - 20.12.2026 · Claude + Sonnet · Stufe 2+3 (0.3.0): Systemschicht posix, Auftragsmotor nach DeepSeek-Prüfung (RENAME_EXCL, Byte-Prüfung, Journal, Einzelinstanz), Dialoge, Auftragsfenster, Drag&Drop, Cache, Terminal
 - 20.12.2026 · Claude · Stufe 1 (0.1.0) gebaut: Liste, Seitenleiste, Hauptfenster, GUI-Selbsttest, Klicktests; 6 neue Erkenntnisse ins Wiki
