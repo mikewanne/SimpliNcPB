@@ -17,6 +17,10 @@ EndStructure
 
 Procedure OrtHinzu(List o.Ort(), name.s, pfad.s, gruppe.i, nurWennDa.i = #True)
   If nurWennDa And FileSize(pfad) <> -2 : ProcedureReturn : EndIf
+  ForEach o()
+    If o()\Gruppe = gruppe And (o()\Name = name Or o()\Pfad = pfad) : ProcedureReturn : EndIf
+  Next
+  LastElement(o())
   AddElement(o())
   o()\Name = name
   o()\Pfad = pfad
@@ -41,6 +45,10 @@ Procedure OrtLaufwerke(List o.Ort())
       Wend
       FinishDirectory(0)
     EndIf
+    SortStructuredList(o(), #PB_Sort_Ascending | #PB_Sort_NoCase, OffsetOf(Ort\Name), TypeOf(Ort\Name))
+    ForEach o()
+      If o()\Pfad = "/" : MoveElement(o(), #PB_List_First) : Break : EndIf
+    Next
   CompilerElse
     OrtHinzu(o(), "System", "/", #Gruppe_Laufwerke, #False)
     If ReadFile(0, "/proc/mounts")
@@ -110,11 +118,13 @@ EndProcedure
 ; Ermittelt den freien Speicher für pfad (blockiert bis df fertig ist – nur aus einem Thread aufrufen).
 Procedure.i OrtFreiErmitteln(pfad.s, *frei.Quad, *gesamt.Quad)
   Protected p, ausgabe.s, ok = #False
-  p = RunProgram("/bin/df", "-Pk " + Chr(34) + pfad + Chr(34), "", #PB_Program_Open | #PB_Program_Read | #PB_Program_Hide)
+  p = RunProgram("/bin/df", "-Pk " + Chr(34) + pfad + Chr(34), "", #PB_Program_Open | #PB_Program_Read | #PB_Program_Error | #PB_Program_Hide)
   If p = 0 : ProcedureReturn #False : EndIf
   While ProgramRunning(p) Or AvailableProgramOutput(p)
     If AvailableProgramOutput(p)
       ausgabe + ReadProgramString(p) + #LF$
+    ElseIf ReadProgramError(p) <> ""
+      ; Fehlermeldung von df (z. B. Ordner fehlt) verwerfen
     Else
       Delay(5)
     EndIf

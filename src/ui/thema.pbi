@@ -1,4 +1,4 @@
-; thema.pbi – Farben Hell/Dunkel (nach dem SimpliNC-Bildschirmfoto), System-Erkennung, Schriften (Claude, 20.12.2026)
+﻿; thema.pbi – Farben Hell/Dunkel (nach dem SimpliNC-Bildschirmfoto), System-Erkennung, Schriften (Claude, 20.12.2026)
 EnableExplicit
 
 Structure Farben

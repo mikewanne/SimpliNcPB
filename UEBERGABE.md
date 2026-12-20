@@ -34,17 +34,35 @@ Das Wiki ist `~/Projects/Wissen/programmieren/purebasic/`. **Sofort** eintragen,
 - im Projekt getesteter, wiederverwendbarer Baustein → `bausteine/` samt Tests, mit Verweis auf dieses Projekt
   (Kandidaten: einstellungen.pbi, orte.pbi `OrtDfAuswerten`, leser.pbi, später die Canvas-Liste)
 
-## Stand
-- geprüft und läuft: Kern-Bausteine mit 58 PureUnit-Tests, alle grün (`for t in tests/test_*.pb; do pb test $t; done`).
-  Dazu gehören format, eintraege, pfade und anordnung (Sonnet, 46 Tests) sowie einstellungen und orte (Claude, 12).
-- gebaut, nicht ausprobiert: src/kern/leser.pbi (Thread-Leser), src/ui/thema.pbi
-- kaputt oder fehlt: alles (noch kein Code)
+## Stand (20.12.2026, Version 0.1.0 = Stufe 1)
+- **geprüft und läuft:**
+  - 58 PureUnit-Tests grün: `for f in tests/test_*.pb; do pb test $f; done`.
+  - GUI-Selbsttest mit 18 Prüfungen bestanden: `./tests/selbsttest.sh`. Er arbeitet mit einem Wegwerf-Ordner aus
+    1000 Dateien, einem Unterordner und einem Link, und mit Wegwerf-Einstellungen.
+  - Echte Mausklicks per CGEvent: Klick setzt den Cursor, Umschalt+Klick markiert, Doppelklick öffnet den Ordner.
+    Die Fußzeile zeigt dann „2 markiert (2 hier nicht sichtbar)“.
+  - Bildschirmfotos dunkel/hell sowie breit (nebeneinander) und schmal (untereinander, untere Leiste zweireihig)
+    angesehen.
+  - Freier Speicher, Laufwerke, Orte und Favoriten in der Seitenleiste.
+- **gebaut, nicht ausprobiert:** Einstellungsfenster (Schrift, Thema, Spalten), Stern-Menü (Favoriten
+  hinzufügen/entfernen), Kontextmenü (Im Finder zeigen, Pfad kopieren), Spaltenbreiten ziehen, Teilung am Griff
+  ziehen, Tastatur (Pfeile, Enter, Backspace, Tab), Mausrad, Dateien mit dem Standardprogramm öffnen,
+  Mac-Datenschutzabfragen bei Schreibtisch/Dokumente/Downloads → **Abnahme durch Mike**.
+- **kaputt oder fehlt:**
+  - Stufe-2-Funktionen (ausgegraut).
+  - Der erste Klick in das inaktive Fenster aktiviert es nur (Mac-Standard).
+  - macOS liefert Umlaute in Dateinamen teils zerlegt (NFD). Sortieren und Filter nach Umlauten sind ungeprüft.
+
+## Start und Prüfen
+- Bauen: `./build.sh` → `build/SimpliNC PB.app` (öffnen mit `open "build/SimpliNC PB.app"`)
+- Tests: `for f in tests/test_*.pb; do pb test $f; done` · GUI: `./tests/selbsttest.sh` (`--zeigen` hält das Fenster offen)
+- Ereignisse mitschreiben: `SIMPLINC_PB_EREIGNISSE=1`
 
 ## Nächste Schritte
-1. Recherche zu Fallstricken und Hilfsmitteln abschließen (läuft).
-2. Projekt-Interview mit Mike (Umfang, Stufen, Linux, Daten getrennt von SimpliNC).
-3. Plan mit DeepSeek-Prüfung, dann bauen.
+1. Mike nimmt Stufe 1 ab (Liste oben „gebaut, nicht ausprobiert“).
+2. Danach Stufe 2: sichere Dateiaktionen (PLAN.md).
 
 ## Verlauf
+- 20.12.2026 · Claude · Stufe 1 (0.1.0) gebaut: Liste, Seitenleiste, Hauptfenster, GUI-Selbsttest, Klicktests; 6 neue Erkenntnisse ins Wiki
 - 20.12.2026 · Claude + Sonnet-Helfer · Interview, Plan mit DeepSeek-Prüfung, Kern-Bausteine mit Tests
 - 20.12.2026 · Claude · Ordner und Übergabe angelegt, Funktionsumfang von SimpliNC gesichtet (README, 10.133 Zeilen Python).

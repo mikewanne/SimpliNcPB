@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleDisplayName</key><string>SimpliNC PB</string>
+  <key>NSDesktopFolderUsageDescription</key><string>SimpliNC PB zeigt die Dateien auf dem Schreibtisch an.</string>
+  <key>NSDocumentsFolderUsageDescription</key><string>SimpliNC PB zeigt die Dateien im Ordner Dokumente an.</string>
+  <key>NSDownloadsFolderUsageDescription</key><string>SimpliNC PB zeigt die Dateien im Ordner Downloads an.</string>
+  <key>NSRemovableVolumesUsageDescription</key><string>SimpliNC PB zeigt die Dateien auf Wechseldatenträgern an.</string>
+  <key>NSNetworkVolumesUsageDescription</key><string>SimpliNC PB zeigt die Dateien auf Netzlaufwerken an.</string>
+</dict></plist>

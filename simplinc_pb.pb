@@ -1,0 +1,789 @@
+﻿; SimpliNC PB – Zweispalten-Dateimanager in PureBasic (Claude, 20.12.2026)
+; Vorbild: SimpliNC 0.5.38 (Python/Qt). Plan: PLAN.md, Stand: UEBERGABE.md. Bauen: ./build.sh
+; Stufe 1: anschauen und navigieren. Verändernde Dateiaktionen folgen in Stufe 2 (Knöpfe schon sichtbar, ausgegraut).
+EnableExplicit
+
+#VERSION$ = "0.1.0"
+#APPNAME$ = "SimpliNC PB"
+
+XIncludeFile "src/werkzeugkasten.pbi"
+XIncludeFile "src/kern/pfade.pbi"
+XIncludeFile "src/kern/format.pbi"
+XIncludeFile "src/kern/eintraege.pbi"
+XIncludeFile "src/kern/anordnung.pbi"
+XIncludeFile "src/kern/einstellungen.pbi"
+XIncludeFile "src/kern/orte.pbi"
+XIncludeFile "src/kern/leser.pbi"
+XIncludeFile "src/ui/thema.pbi"
+XIncludeFile "src/ui/liste.pbi"
+XIncludeFile "src/ui/seitenleiste.pbi"
+
+Enumeration Fenster
+  #Fenster
+  #Fenster_Einst
+EndEnumeration
+
+Enumeration Gadgets
+  #G_Leiste
+  #G_Filter
+  #G_Frei
+  #G_ListeL
+  #G_ListeR
+  #G_Griff
+  #G_Stop
+  #G_Kopieren
+  #G_Verschieben
+  #G_Anfang
+  #G_Ende
+  #G_Stern
+  #G_Auftraege
+  #G_Papierkorb
+  #G_Zahnrad
+  #G_Ansicht
+  #G_Info
+  #G_Editor
+  #G_NeuOrdner
+  #G_NeuDatei
+  #G_Packen
+  #G_Auspacken
+  ; Einstellungsfenster
+  #E_Thema
+  #E_SchriftName
+  #E_SchriftGroesse
+  #E_Bequem
+  #E_Art
+  #E_Groesse
+  #E_Datum
+  #E_Versteckte
+  #E_Leiste
+  #E_Auto
+  #E_Schliessen
+  #E_Hinweis
+EndEnumeration
+
+Enumeration Menues
+  #M_Haupt
+  #M_Kontext
+  #M_Sterne
+EndEnumeration
+
+Enumeration MenuePunkte 100
+  #MP_Oeffnen
+  #MP_ImFinder
+  #MP_PfadKopieren
+  #MP_AllesMarkieren
+  #MP_MarkAufheben
+  #MP_Aktualisieren
+  #MP_Versteckte
+  #MP_FavoritHinzu
+  #MP_Einstellungen
+  #MP_Ueber
+EndEnumeration
+#MP_Favorit = 1000          ; + Index
+#MP_FavoritWeg = 2000       ; + Index
+
+Global Einst.Einstellungen
+Global Dim Seite.Liste(1)
+Global Leiste.Seitenleiste
+Global Aktiv.i                    ; 0 links/oben, 1 rechts/unten
+Global Anordnung.i = #Anordnung_Neben
+Global ManuellAnordnung.i = -1    ; -1 = Automatik, sonst #Anordnung_* (nur für diese Sitzung)
+Global Dim Ausstehend.s(1)        ; Cursorname nach dem nächsten Einlesen
+Global GriffZiehen.i
+Global Selbsttest.i, SelbsttestOrdner.s, SelbsttestSchritt.i, SelbsttestFehler.i
+Global Beenden.i
+
+#LeisteFilterH = 26
+#LeisteFreiH = 22
+#UntenH = 36
+#MitteB = 46
+#GriffB = 7
+
+; --- Hilfen ----------------------------------------------------------------------------------------------------------
+Procedure Titel()
+  SetWindowTitle(#Fenster, #APPNAME$ + " " + #VERSION$ + "  —  " + Seite(Aktiv)\Pfad)
+EndProcedure
+
+Procedure ListenZeichnen()
+  ListeZeichnen(@Seite(0))
+  ListeZeichnen(@Seite(1))
+EndProcedure
+
+Procedure EinstUebernehmenListe()
+  LBreiteArt = Einst\BreiteArt : LBreiteGroesse = Einst\BreiteGroesse : LBreiteDatum = Einst\BreiteDatum
+  LZeigeArt = Einst\ZeigeArt : LZeigeGroesse = Einst\ZeigeGroesse : LZeigeDatum = Einst\ZeigeDatum
+  LBequem = Einst\Bequem
+EndProcedure
+
+Procedure EinstAusListe()
+  Einst\BreiteArt = LBreiteArt : Einst\BreiteGroesse = LBreiteGroesse : Einst\BreiteDatum = LBreiteDatum
+  Einst\PfadLinks = Seite(0)\Pfad : Einst\PfadRechts = Seite(1)\Pfad
+  Einst\AktivRechts = Aktiv
+  Einst\SortLinksSpalte = Seite(0)\SortSpalte : Einst\SortLinksAuf = Seite(0)\SortAuf
+  Einst\SortRechtsSpalte = Seite(1)\SortSpalte : Einst\SortRechtsAuf = Seite(1)\SortAuf
+EndProcedure
+
+Procedure Speichern()
+  EinstAusListe()
+  If GetWindowState(#Fenster) = #PB_Window_Normal
+    Einst\FensterX = WindowX(#Fenster) : Einst\FensterY = WindowY(#Fenster)
+    Einst\FensterB = WindowWidth(#Fenster) : Einst\FensterH = WindowHeight(#Fenster)
+  EndIf
+  EinstSpeichern(@Einst)
+EndProcedure
+
+Procedure OrteNeu()
+  ClearList(Leiste\Orte())
+  OrtLaufwerke(Leiste\Orte())
+  OrtStandard(Leiste\Orte())
+  ForEach Einst\Lesezeichen()
+    AddElement(Leiste\Orte())
+    Leiste\Orte()\Name = Einst\Lesezeichen()\Name
+    Leiste\Orte()\Pfad = Einst\Lesezeichen()\Pfad
+    Leiste\Orte()\Gruppe = #Gruppe_Favoriten
+  Next
+  Leiste\AktuellerPfad = Seite(Aktiv)\Pfad
+  LeisteZeichnen(@Leiste)
+EndProcedure
+
+; --- Navigation ------------------------------------------------------------------------------------------------------
+Procedure Gehe(s.i, pfad.s, cursorName.s = "")
+  pfad = PfadNormal(pfad)
+  If pfad = "" : pfad = "/" : EndIf
+  If PfadNormal(Seite(s)\Pfad) <> pfad
+    Seite(s)\Filter = ""
+    If s = Aktiv : SetGadgetText(#G_Filter, "") : EndIf
+    Seite(s)\Oben = 0
+  EndIf
+  Seite(s)\Pfad = pfad
+  Seite(s)\Laedt = #True
+  Ausstehend(s) = cursorName
+  LeserStarten(s, pfad, Einst\ZeigeVersteckte)
+  If s = Aktiv
+    Titel()
+    Leiste\AktuellerPfad = pfad
+    LeisteZeichnen(@Leiste)
+    FreiStarten(pfad)
+  EndIf
+  ListeZeichnen(@Seite(s))
+EndProcedure
+
+Procedure Aktualisieren(s.i)
+  Protected name.s
+  If Seite(s)\Cursor >= 0 And Seite(s)\Cursor < Seite(s)\Anzahl : name = Seite(s)\Zeile(Seite(s)\Cursor)\Name : EndIf
+  Gehe(s, Seite(s)\Pfad, name)
+EndProcedure
+
+Procedure Hoch(s.i)
+  If ListeIstWurzel(@Seite(s)) : ProcedureReturn : EndIf
+  Gehe(s, PfadEltern(Seite(s)\Pfad), PfadName(Seite(s)\Pfad))
+EndProcedure
+
+Procedure MitStandardprogrammOeffnen(pfad.s)
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    RunProgram("/usr/bin/open", Chr(34) + pfad + Chr(34), "")
+  CompilerElse
+    RunProgram("xdg-open", Chr(34) + pfad + Chr(34), "")
+  CompilerEndIf
+EndProcedure
+
+Procedure Oeffnen(s.i)
+  Protected *l.Liste = @Seite(s)
+  If *l\Cursor < 0 Or *l\Cursor >= *l\Anzahl : ProcedureReturn : EndIf
+  Select *l\Zeile(*l\Cursor)\Typ
+    Case #Typ_Hoch : Hoch(s)
+    Case #Typ_Ordner : Gehe(s, ListeVoll(*l, *l\Zeile(*l\Cursor)\Name))
+    Default
+      If Not Selbsttest : MitStandardprogrammOeffnen(ListeVoll(*l, *l\Zeile(*l\Cursor)\Name)) : EndIf
+  EndSelect
+EndProcedure
+
+Procedure SeiteAktivieren(s.i)
+  If s = Aktiv : ProcedureReturn : EndIf
+  ClearMap(Seite(Aktiv)\Korb())          ; wie SimpliNC: Korb der verlassenen Seite leeren
+  Seite(Aktiv)\Aktiv = #False
+  Aktiv = s
+  Seite(Aktiv)\Aktiv = #True
+  SetGadgetText(#G_Filter, Seite(Aktiv)\Filter)
+  SetActiveGadget(Seite(Aktiv)\Gadget)
+  Titel()
+  Leiste\AktuellerPfad = Seite(Aktiv)\Pfad
+  LeisteZeichnen(@Leiste)
+  FreiStarten(Seite(Aktiv)\Pfad)
+  ListenZeichnen()
+EndProcedure
+
+; --- Anordnung -------------------------------------------------------------------------------------------------------
+Procedure.i AnordnungGrenzen(*schmal.Integer, *breit.Integer)
+  Protected name, art, gr, dat, panel, leiste, mm
+  If StartDrawing(CanvasOutput(#G_ListeL))
+    DrawingFont(FontID(SchriftNormal))
+    name = TextWidth("MMMMMMMMMMMMMMMMMM") : mm = TextWidth("M")
+    StopDrawing()
+  EndIf
+  name = Int(name / Seite(0)\S) : mm = Int(mm / Seite(0)\S)
+  art = IIfI(LZeigeArt, LBreiteArt, 0) : gr = IIfI(LZeigeGroesse, LBreiteGroesse, 0) : dat = IIfI(LZeigeDatum, LBreiteDatum, 0)
+  panel = name + art + gr + dat + 28
+  leiste = IIfI(Einst\ZeigeSeitenleiste, Einst\SeitenleisteBreite, 0)
+  *schmal\i = 2 * panel + 72 + leiste
+  *breit\i = *schmal\i + MaxI(64, 4 * mm)
+EndProcedure
+
+Procedure MitteKnoepfe(x.i, y.i, senkrecht.i, laenge.i)
+  ; Reihenfolge wie SimpliNC: Stop · Kopieren · Verschieben | Anfang · Ende | Stern · Aufträge | Papierkorb | Zahnrad · Ansicht
+  Protected Dim g.i(9), i, p, b = 38, h = 34, luecke = 6, abs = 14
+  g(0) = #G_Stop : g(1) = #G_Kopieren : g(2) = #G_Verschieben : g(3) = #G_Anfang : g(4) = #G_Ende
+  g(5) = #G_Stern : g(6) = #G_Auftraege : g(7) = #G_Papierkorb : g(8) = #G_Zahnrad : g(9) = #G_Ansicht
+  p = 8
+  For i = 0 To 9
+    If i = 3 Or i = 5 Or i = 7 Or i = 8 : p + abs : EndIf
+    If senkrecht
+      ResizeGadget(g(i), x + (#MitteB - b) / 2, y + p, b, h)
+    Else
+      ResizeGadget(g(i), x + p, y + (#MitteB - h) / 2, b, h)
+    EndIf
+    p + IIfI(senkrecht, h, b) + luecke
+  Next
+EndProcedure
+
+Procedure Anordnen()
+  Protected fb = WindowWidth(#Fenster), fh = WindowHeight(#Fenster), lb, x0, w, h, lw, th, schmal, breit, gewollt
+  Protected Dim u.i(5), i, ub, ux, reihen, untenH, proReihe
+  lb = IIfI(Einst\ZeigeSeitenleiste, Einst\SeitenleisteBreite, 0)
+  HideGadget(#G_Leiste, Bool(lb = 0)) : HideGadget(#G_Filter, Bool(lb = 0)) : HideGadget(#G_Frei, Bool(lb = 0))
+  If lb
+    ResizeGadget(#G_Leiste, 0, 0, lb, fh - #LeisteFilterH - #LeisteFreiH - 12)
+    ResizeGadget(#G_Filter, 8, fh - #LeisteFilterH - #LeisteFreiH - 8, lb - 16, #LeisteFilterH)
+    ResizeGadget(#G_Frei, 10, fh - #LeisteFreiH - 4, lb - 16, #LeisteFreiH)
+  EndIf
+  ; Anordnung bestimmen
+  If ManuellAnordnung >= 0
+    gewollt = ManuellAnordnung
+  ElseIf Not Einst\AutoAnordnung
+    gewollt = #Anordnung_Neben
+  Else
+    AnordnungGrenzen(@schmal, @breit)
+    gewollt = AnoBestimmen(fb, schmal, breit, Anordnung)
+  EndIf
+  Anordnung = gewollt
+  SetGadgetText(#G_Ansicht, IIfS(Bool(Anordnung = #Anordnung_Neben), "↕", "↔"))
+  GadgetToolTip(#G_Ansicht, IIfS(Bool(Anordnung = #Anordnung_Neben), "Dateiseiten untereinander anzeigen", "Dateiseiten nebeneinander anzeigen"))
+  x0 = lb + IIfI(lb, 4, 0)
+  w = fb - x0 - 4
+  ; untere Leiste: bei wenig Platz zweireihig (wie SimpliNC), damit kein Text abgeschnitten wird
+  reihen = IIfI(Bool((w - 5 * 6) / 6 < 118), 2, 1)
+  untenH = reihen * #UntenH
+  h = fh - untenH - 8
+  If Anordnung = #Anordnung_Neben
+    lw = Int((w - #MitteB - #GriffB) * ClampD(Einst\TeilungQuer, 0.15, 0.85))
+    ResizeGadget(#G_ListeL, x0, 4, lw, h - 4)
+    ResizeGadget(#G_Griff, x0 + lw, 4, #GriffB, h - 4)
+    MitteKnoepfe(x0 + lw + #GriffB, 4, #True, h)
+    ResizeGadget(#G_ListeR, x0 + lw + #GriffB + #MitteB, 4, w - lw - #GriffB - #MitteB, h - 4)
+  Else
+    th = Int((h - #MitteB - #GriffB) * ClampD(Einst\TeilungHoch, 0.15, 0.85))
+    ResizeGadget(#G_ListeL, x0, 4, w, th)
+    ResizeGadget(#G_Griff, x0, 4 + th, w, #GriffB)
+    MitteKnoepfe(x0, 4 + th + #GriffB, #False, w)
+    ResizeGadget(#G_ListeR, x0, 4 + th + #GriffB + #MitteB, w, h - th - #GriffB - #MitteB)
+  EndIf
+  ; untere Funktionsleiste: Breite gleichmäßig verteilen
+  u(0) = #G_Info : u(1) = #G_Editor : u(2) = #G_NeuOrdner : u(3) = #G_NeuDatei : u(4) = #G_Packen : u(5) = #G_Auspacken
+  proReihe = 6 / reihen
+  ub = (w - (proReihe - 1) * 6) / proReihe
+  For i = 0 To 5
+    ux = x0 + (i % proReihe) * (ub + 6)
+    ResizeGadget(u(i), ux, fh - untenH - 2 + (i / proReihe) * #UntenH, ub, #UntenH - 4)
+  Next
+  ; Griff zeichnen
+  If StartDrawing(CanvasOutput(#G_Griff))
+    Box(0, 0, OutputWidth(), OutputHeight(), Farbe\Fenster)
+    Circle(OutputWidth() / 2, OutputHeight() / 2, 2 * Seite(0)\S, Farbe\Gruppe)
+    StopDrawing()
+  EndIf
+  ListenZeichnen()
+  LeisteZeichnen(@Leiste)
+EndProcedure
+
+Procedure GroesseGeaendert()
+  Anordnen()
+EndProcedure
+
+; --- Thema / Einstellungen -------------------------------------------------------------------------------------------
+Procedure ThemaAnwenden()
+  ThemaSetzen(Einst\Thema)
+  ThemaSchriften(Einst\SchriftName, Einst\SchriftGroesse)
+  SetWindowColor(#Fenster, Farbe\Fenster)
+  SetGadgetColor(#G_Frei, #PB_Gadget_FrontColor, Farbe\TextGedimmt)
+  SetGadgetColor(#G_Frei, #PB_Gadget_BackColor, Farbe\Leiste)
+  EinstUebernehmenListe()
+EndProcedure
+
+Procedure EinstFensterOeffnen()
+  Protected y = 14, x = 16
+  If IsWindow(#Fenster_Einst) : SetActiveWindow(#Fenster_Einst) : ProcedureReturn : EndIf
+  OpenWindow(#Fenster_Einst, 0, 0, 380, 380, "Einstellungen", #PB_Window_SystemMenu | #PB_Window_WindowCentered, WindowID(#Fenster))
+  TextGadget(#PB_Any, x, y + 3, 120, 20, "Darstellung")
+  ComboBoxGadget(#E_Thema, 150, y, 210, 24)
+  AddGadgetItem(#E_Thema, -1, "System") : AddGadgetItem(#E_Thema, -1, "Hell") : AddGadgetItem(#E_Thema, -1, "Dunkel")
+  Select Einst\Thema
+    Case "hell" : SetGadgetState(#E_Thema, 1)
+    Case "dunkel" : SetGadgetState(#E_Thema, 2)
+    Default : SetGadgetState(#E_Thema, 0)
+  EndSelect
+  y + 34
+  TextGadget(#PB_Any, x, y + 3, 120, 20, "Schrift")
+  ComboBoxGadget(#E_SchriftName, 150, y, 140, 24)
+  AddGadgetItem(#E_SchriftName, -1, "System")
+  AddGadgetItem(#E_SchriftName, -1, "Avenir Next")
+  AddGadgetItem(#E_SchriftName, -1, "Menlo")
+  AddGadgetItem(#E_SchriftName, -1, "Verdana")
+  SetGadgetState(#E_SchriftName, 0)
+  Protected i
+  For i = 1 To CountGadgetItems(#E_SchriftName) - 1
+    If GetGadgetItemText(#E_SchriftName, i) = Einst\SchriftName : SetGadgetState(#E_SchriftName, i) : EndIf
+  Next
+  SpinGadget(#E_SchriftGroesse, 300, y, 60, 24, 10, 22, #PB_Spin_Numeric)
+  SetGadgetState(#E_SchriftGroesse, IIfI(Bool(Einst\SchriftGroesse > 0), Einst\SchriftGroesse, 13))
+  y + 38
+  CheckBoxGadget(#E_Bequem, x, y, 340, 22, "Bequemer Zeilenabstand") : SetGadgetState(#E_Bequem, Einst\Bequem) : y + 28
+  CheckBoxGadget(#E_Art, x, y, 110, 22, "Spalte Art") : SetGadgetState(#E_Art, Einst\ZeigeArt)
+  CheckBoxGadget(#E_Groesse, x + 115, y, 110, 22, "Größe") : SetGadgetState(#E_Groesse, Einst\ZeigeGroesse)
+  CheckBoxGadget(#E_Datum, x + 230, y, 110, 22, "Datum") : SetGadgetState(#E_Datum, Einst\ZeigeDatum) : y + 28
+  CheckBoxGadget(#E_Versteckte, x, y, 340, 22, "Versteckte Dateien zeigen") : SetGadgetState(#E_Versteckte, Einst\ZeigeVersteckte) : y + 28
+  CheckBoxGadget(#E_Leiste, x, y, 340, 22, "Seitenleiste zeigen") : SetGadgetState(#E_Leiste, Einst\ZeigeSeitenleiste) : y + 28
+  CheckBoxGadget(#E_Auto, x, y, 350, 22, "Bei schmalem Fenster Dateiseiten untereinander") : SetGadgetState(#E_Auto, Einst\AutoAnordnung) : y + 36
+  TextGadget(#E_Hinweis, x, y, 350, 40, "Änderungen gelten sofort und werden gespeichert.")
+  ButtonGadget(#E_Schliessen, 260, 330, 100, 30, "Schließen")
+EndProcedure
+
+Procedure EinstFensterEreignis(g.i)
+  Protected alt.i = Einst\ZeigeVersteckte, altAuto = Einst\AutoAnordnung
+  Select g
+    Case #E_Schliessen : CloseWindow(#Fenster_Einst) : ProcedureReturn
+    Case #E_Thema
+      Select GetGadgetState(#E_Thema)
+        Case 1 : Einst\Thema = "hell"
+        Case 2 : Einst\Thema = "dunkel"
+        Default : Einst\Thema = "system"
+      EndSelect
+    Case #E_SchriftName
+      Einst\SchriftName = IIfS(Bool(GetGadgetState(#E_SchriftName) <= 0), "", GetGadgetText(#E_SchriftName))
+    Case #E_SchriftGroesse : Einst\SchriftGroesse = GetGadgetState(#E_SchriftGroesse)
+    Case #E_Bequem : Einst\Bequem = GetGadgetState(#E_Bequem)
+    Case #E_Art : Einst\ZeigeArt = GetGadgetState(#E_Art)
+    Case #E_Groesse : Einst\ZeigeGroesse = GetGadgetState(#E_Groesse)
+    Case #E_Datum : Einst\ZeigeDatum = GetGadgetState(#E_Datum)
+    Case #E_Versteckte : Einst\ZeigeVersteckte = GetGadgetState(#E_Versteckte)
+    Case #E_Leiste : Einst\ZeigeSeitenleiste = GetGadgetState(#E_Leiste)
+    Case #E_Auto : Einst\AutoAnordnung = GetGadgetState(#E_Auto)
+    Default : ProcedureReturn
+  EndSelect
+  If altAuto <> Einst\AutoAnordnung : ManuellAnordnung = -1 : EndIf
+  ThemaAnwenden()
+  Anordnen()
+  If alt <> Einst\ZeigeVersteckte : Aktualisieren(0) : Aktualisieren(1) : EndIf
+  Speichern()
+EndProcedure
+
+; --- Menüs -----------------------------------------------------------------------------------------------------------
+Procedure SterneMenue()
+  Protected i = 0
+  If IsMenu(#M_Sterne) : FreeMenu(#M_Sterne) : EndIf
+  CreatePopupMenu(#M_Sterne)
+  ForEach Einst\Lesezeichen()
+    MenuItem(#MP_Favorit + i, Einst\Lesezeichen()\Name + "   " + PfadAnzeige(Einst\Lesezeichen()\Pfad, GetHomeDirectory()))
+    i + 1
+  Next
+  If i = 0 : MenuItem(#MP_Favorit + 999, "(noch keine Favoriten)") : DisableMenuItem(#M_Sterne, #MP_Favorit + 999, #True) : EndIf
+  MenuBar()
+  MenuItem(#MP_FavoritHinzu, "Aktuellen Ordner als Favorit (" + IIfS(Bool(Aktiv = 0), IIfS(Bool(Anordnung = #Anordnung_Neben), "links", "oben"), IIfS(Bool(Anordnung = #Anordnung_Neben), "rechts", "unten")) + ")")
+  If i > 0
+    OpenSubMenu("Favorit entfernen")
+    i = 0
+    ForEach Einst\Lesezeichen()
+      MenuItem(#MP_FavoritWeg + i, Einst\Lesezeichen()\Name)
+      i + 1
+    Next
+    CloseSubMenu()
+  EndIf
+  MenuBar()
+  MenuItem(#MP_Aktualisieren, "Aktualisieren")
+  MenuItem(#MP_Versteckte, "Versteckte Dateien zeigen")
+  SetMenuItemState(#M_Sterne, #MP_Versteckte, Einst\ZeigeVersteckte)
+  DisplayPopupMenu(#M_Sterne, WindowID(#Fenster))
+EndProcedure
+
+Procedure KontextMenue()
+  If IsMenu(#M_Kontext) : FreeMenu(#M_Kontext) : EndIf
+  CreatePopupMenu(#M_Kontext)
+  MenuItem(#MP_Oeffnen, "Öffnen")
+  MenuItem(#MP_ImFinder, IIfS(Bool(#PB_Compiler_OS = #PB_OS_MacOS), "Im Finder zeigen", "Im Dateimanager zeigen"))
+  MenuItem(#MP_PfadKopieren, "Pfad kopieren")
+  MenuBar()
+  MenuItem(#MP_AllesMarkieren, "Alles markieren")
+  MenuItem(#MP_MarkAufheben, "Markierung aufheben")
+  MenuBar()
+  MenuItem(#MP_Aktualisieren, "Aktualisieren")
+  MenuItem(#MP_FavoritHinzu, "Ordner als Favorit")
+  DisplayPopupMenu(#M_Kontext, WindowID(#Fenster))
+EndProcedure
+
+Procedure MenueEreignis(m.i)
+  Protected *l.Liste = @Seite(Aktiv), p.s, i
+  Select m
+    Case #MP_Oeffnen : Oeffnen(Aktiv)
+    Case #MP_ImFinder
+      If *l\Cursor >= 0 And *l\Cursor < *l\Anzahl And *l\Zeile(*l\Cursor)\Typ <> #Typ_Hoch
+        p = ListeVoll(*l, *l\Zeile(*l\Cursor)\Name)
+      Else
+        p = *l\Pfad
+      EndIf
+      CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+        RunProgram("/usr/bin/open", "-R " + Chr(34) + p + Chr(34), "")
+      CompilerElse
+        RunProgram("xdg-open", Chr(34) + GetPathPart(p) + Chr(34), "")
+      CompilerEndIf
+    Case #MP_PfadKopieren
+      If *l\Cursor >= 0 And *l\Cursor < *l\Anzahl And *l\Zeile(*l\Cursor)\Typ <> #Typ_Hoch
+        SetClipboardText(ListeVoll(*l, *l\Zeile(*l\Cursor)\Name))
+      Else
+        SetClipboardText(*l\Pfad)
+      EndIf
+    Case #MP_AllesMarkieren
+      For i = 0 To *l\Anzahl - 1 : ListeMarkSetzen(*l, i, #True) : Next
+      ListeZeichnen(*l)
+    Case #MP_MarkAufheben : ClearMap(*l\Korb()) : ListeZeichnen(*l)
+    Case #MP_Aktualisieren : Aktualisieren(0) : Aktualisieren(1) : OrteNeu()
+    Case #MP_Versteckte
+      Einst\ZeigeVersteckte = Bool(Not Einst\ZeigeVersteckte)
+      Aktualisieren(0) : Aktualisieren(1) : Speichern()
+    Case #MP_FavoritHinzu
+      p = *l\Pfad
+      ForEach Einst\Lesezeichen()
+        If Einst\Lesezeichen()\Pfad = p : ProcedureReturn : EndIf
+      Next
+      AddElement(Einst\Lesezeichen())
+      Einst\Lesezeichen()\Pfad = p
+      Einst\Lesezeichen()\Name = IIfS(Bool(PfadName(p) = ""), p, PfadName(p))
+      Speichern() : OrteNeu()
+    Case #PB_Menu_Preferences, #MP_Einstellungen : EinstFensterOeffnen()
+    Case #PB_Menu_About
+      MessageRequester(#APPNAME$, #APPNAME$ + " " + #VERSION$ + #LF$ + "Zweispalten-Dateimanager in PureBasic" + #LF$ + "Schwester von SimpliNC")
+    Case #PB_Menu_Quit : Beenden = #True
+    Default
+      If m >= #MP_FavoritWeg And m < #MP_FavoritWeg + 999
+        If SelectElement(Einst\Lesezeichen(), m - #MP_FavoritWeg)
+          DeleteElement(Einst\Lesezeichen()) : Speichern() : OrteNeu()
+        EndIf
+      ElseIf m >= #MP_Favorit And m < #MP_Favorit + 999
+        If SelectElement(Einst\Lesezeichen(), m - #MP_Favorit)
+          Gehe(Aktiv, Einst\Lesezeichen()\Pfad)
+        EndIf
+      EndIf
+  EndSelect
+EndProcedure
+
+; --- Ereignisse der Listen -------------------------------------------------------------------------------------------
+Global EreignisProtokoll.i = Bool(GetEnvironmentVariable("SIMPLINC_PB_EREIGNISSE") = "1")
+Procedure ListenEreignis(s.i, typ.i)
+  Protected a = ListeEreignis(@Seite(s), #Fenster, typ)
+  If EreignisProtokoll And typ <> #PB_EventType_MouseMove
+    PrintN("Ereignis Seite " + Str(s) + " Typ " + Str(typ) + " → Aktion " + Str(a) + " Cursor " + Str(Seite(s)\Cursor) + " Maus " + Str(GetGadgetAttribute(Seite(s)\Gadget, #PB_Canvas_MouseX)) + "," + Str(GetGadgetAttribute(Seite(s)\Gadget, #PB_Canvas_MouseY)) + " Einheit " + Str(Seite(s)\MausEinheit))
+  EndIf
+  Select a
+    Case #LA_Aktivieren : SeiteAktivieren(s)
+    Case #LA_Oeffnen : Oeffnen(s)
+    Case #LA_Hoch : Hoch(s)
+    Case #LA_SeiteWechseln : SeiteAktivieren(1 - s)
+    Case #LA_Kontext : SeiteAktivieren(s) : ListeZeichnen(@Seite(s)) : KontextMenue()
+    Case #LA_SortGeaendert : ListeZeichnen(@Seite(s)) : Speichern()
+    Case #LA_BreiteGeaendert
+      ListenZeichnen()
+      If typ = #PB_EventType_LeftButtonUp : Speichern() : EndIf
+    Case #LA_Neuzeichnen, #LA_MarkGeaendert : ListeZeichnen(@Seite(s))
+  EndSelect
+EndProcedure
+
+Procedure GriffEreignis(typ.i)
+  Protected x0, w, h, lb, mx, my
+  Select typ
+    Case #PB_EventType_LeftButtonDown : GriffZiehen = #True
+    Case #PB_EventType_LeftButtonUp : GriffZiehen = #False : Speichern()
+    Case #PB_EventType_MouseEnter
+      SetGadgetAttribute(#G_Griff, #PB_Canvas_Cursor, IIfI(Bool(Anordnung = #Anordnung_Neben), #PB_Cursor_LeftRight, #PB_Cursor_UpDown))
+    Case #PB_EventType_MouseMove
+      If GriffZiehen
+        lb = IIfI(Einst\ZeigeSeitenleiste, Einst\SeitenleisteBreite + 4, 0)
+        mx = WindowMouseX(#Fenster) : my = WindowMouseY(#Fenster)
+        If Anordnung = #Anordnung_Neben
+          w = WindowWidth(#Fenster) - lb - 4 - #MitteB - #GriffB
+          If mx >= 0 : Einst\TeilungQuer = ClampD((mx - lb) / MaxD(1, w), 0.15, 0.85) : EndIf
+        Else
+          h = GadgetHeight(#G_ListeL) + GadgetHeight(#G_ListeR)
+          If my >= 0 : Einst\TeilungHoch = ClampD((my - 4) / MaxD(1, h), 0.15, 0.85) : EndIf
+        EndIf
+        Anordnen()
+      EndIf
+  EndSelect
+EndProcedure
+
+; --- Hintergrund-Ergebnisse ------------------------------------------------------------------------------------------
+Procedure OrdnerGelesen(*a.LeseAuftrag)
+  Protected s = *a\Seite
+  If LeserAktuell(*a)
+    ListeUebernehmen(@Seite(s), *a, Ausstehend(s))
+    Ausstehend(s) = ""
+    ListeCursorZeigen(@Seite(s))
+    ListeZeichnen(@Seite(s))
+  EndIf
+  LeserFreigeben(*a)
+EndProcedure
+
+Procedure FreiGelesen(*f.FreiAuftrag)
+  If *f\Ok And PfadNormal(*f\Pfad) = PfadNormal(Seite(Aktiv)\Pfad)
+    SetGadgetText(#G_Frei, "Frei " + FmtGroesse(*f\Frei) + " / " + FmtGroesse(*f\Gesamt))
+  ElseIf Not *f\Ok
+    SetGadgetText(#G_Frei, "")
+  EndIf
+  FreeStructure(*f)
+EndProcedure
+
+; --- Selbsttest (nur mit --selbsttest <ordner> und umgelenkten Einstellungen) ------------------------------------------
+Procedure Pruefe(bedingung.i, text.s)
+  If bedingung
+    PrintN("  ok   " + text)
+  Else
+    PrintN("  FEHL " + text)
+    SelbsttestFehler + 1
+  EndIf
+EndProcedure
+
+Procedure SelbsttestWeiter()
+  Protected *l.Liste = @Seite(0), i, n
+  ; Jeder Schritt wartet, bis beide Seiten fertig gelesen haben
+  If Seite(0)\Laedt Or Seite(1)\Laedt : ProcedureReturn : EndIf
+  SelbsttestSchritt + 1
+  Select SelbsttestSchritt
+    Case 1
+      Gehe(0, SelbsttestOrdner) : Gehe(1, SelbsttestOrdner + "/unter")
+    Case 2
+      Pruefe(Bool(*l\Fehler = ""), "Testordner gelesen")
+      Pruefe(Bool(*l\Anzahl = 1 + 1 + 1000 + 1), "Zeilen: .. + 1 Ordner + 1000 Dateien + Link (" + Str(*l\Anzahl) + ")")
+      Pruefe(Bool(*l\Zeile(0)\Typ = #Typ_Hoch And *l\Zeile(1)\Typ = #Typ_Ordner), ".. oben, Ordner zuerst")
+      Pruefe(Bool(*l\Zeile(2)\Name = "datei0001.txt" And *l\Zeile(11)\Name = "datei0010.txt"), "natürliche Sortierung")
+      Pruefe(Bool(Seite(1)\Anzahl = 2 And Seite(1)\Zeile(1)\Name = "drin.txt"), "rechte Seite liest Unterordner")
+      ; Markieren per Korb
+      ListeMarkSetzen(*l, 2, #True) : ListeMarkSetzen(*l, 3, #True)
+      Pruefe(Bool(MapSize(*l\Korb()) = 2), "2 markiert")
+      ; Filter
+      *l\Filter = "*0007*" : ListeSichtBauen(*l)
+      Pruefe(Bool(*l\Anzahl = 2 And *l\Zeile(1)\Name = "datei0007.txt"), "Filter *0007* → .. + 1 Treffer")
+      Pruefe(Bool(ListeKorbSichtbar(*l) = 0 And MapSize(*l\Korb()) = 2), "Filter blendet nur aus, Korb bleibt")
+      *l\Filter = "" : ListeSichtBauen(*l)
+      ; Sortieren absteigend nach Name
+      *l\SortSpalte = #Spalte_Name : *l\SortAuf = #False : ListeSortieren(*l) : ListeSichtBauen(*l)
+      Pruefe(Bool(*l\Zeile(1)\Typ = #Typ_Ordner And *l\Zeile(2)\Name = "verweis" And *l\Zeile(3)\Name = "datei1000.txt"), "absteigend: Ordner bleibt oben, dann z → a")
+      *l\SortAuf = #True : ListeSortieren(*l) : ListeSichtBauen(*l)
+      ; In den Ordner und wieder hoch: Cursor auf dem Ordner
+      *l\Cursor = 1 : Oeffnen(0)
+    Case 3
+      Pruefe(Bool(PfadName(*l\Pfad) = "unter"), "Ordner betreten")
+      Pruefe(Bool(MapSize(*l\Korb()) = 2), "Korb bleibt beim Ordnerwechsel")
+      Hoch(0)
+    Case 4
+      Pruefe(Bool(*l\Zeile(*l\Cursor)\Name = "unter"), "nach oben: Cursor steht auf dem verlassenen Ordner")
+      SeiteAktivieren(1)
+      Pruefe(Bool(MapSize(Seite(0)\Korb()) = 0 And Aktiv = 1), "Seitenwechsel leert den Korb der verlassenen Seite")
+      Gehe(1, SelbsttestOrdner + "/gibt-es-nicht")
+    Case 5
+      Pruefe(Bool(Seite(1)\Fehler <> ""), "nicht vorhandener Ordner → Fehlerzeile („" + Seite(1)\Fehler + "“)")
+      ; Anordnung: schmal → untereinander, breit → nebeneinander
+      ResizeWindow(#Fenster, #PB_Ignore, #PB_Ignore, 700, 700) : Anordnen()
+      Pruefe(Bool(Anordnung = #Anordnung_Unter), "schmales Fenster → untereinander")
+      ResizeWindow(#Fenster, #PB_Ignore, #PB_Ignore, 1500, 700) : Anordnen()
+      Pruefe(Bool(Anordnung = #Anordnung_Neben), "breites Fenster → nebeneinander")
+      ; Einstellungen speichern und wieder lesen
+      Speichern()
+      Protected e.Einstellungen
+      EinstLaden(@e)
+      Pruefe(Bool(e\PfadLinks = PfadNormal(SelbsttestOrdner) And e\AktivRechts = 1), "Einstellungen gespeichert (Pfad, aktive Seite)")
+    Case 6
+      ; Bildschirmfoto möglich machen: Fenster kurz stehen lassen, dann Ende
+      If ProgramParameter(2) = "--zeigen"
+        Gehe(0, SelbsttestOrdner) : Gehe(1, SelbsttestOrdner + "/unter")
+        SeiteAktivieren(0)
+        ListeMarkSetzen(@Seite(0), 3, #True) : ListeMarkSetzen(@Seite(0), 4, #True)
+      EndIf
+    Case 60
+      If ProgramParameter(2) = "--zeigen"
+        ResizeWindow(#Fenster, #PB_Ignore, #PB_Ignore, 760, 820) : Anordnen()
+      EndIf
+    Default
+      If SelbsttestSchritt >= IIfI(Bool(ProgramParameter(2) = "--zeigen"), 150, 40)
+        PrintN(IIfS(Bool(SelbsttestFehler = 0), "SELBSTTEST BESTANDEN", "SELBSTTEST: " + Str(SelbsttestFehler) + " Fehler"))
+        Beenden = #True
+      EndIf
+  EndSelect
+EndProcedure
+
+; --- Start -----------------------------------------------------------------------------------------------------------
+Procedure Starten()
+  Protected flags = #PB_Window_SystemMenu | #PB_Window_SizeGadget | #PB_Window_MinimizeGadget | #PB_Window_MaximizeGadget | #PB_Window_Invisible
+  Protected x, y, n
+  If ProgramParameter(0) = "--selbsttest"
+    Selbsttest = #True
+    SelbsttestOrdner = PfadNormal(ProgramParameter(1))
+    If GetEnvironmentVariable("SIMPLINC_PB_CONFIG_DIR") = "" Or SelbsttestOrdner = ""
+      PrintN("Selbsttest nur mit SIMPLINC_PB_CONFIG_DIR und Testordner (schützt echte Einstellungen).")
+      End 2
+    EndIf
+  EndIf
+  EinstLaden(@Einst)
+  n = EinstLesezeichenUebernehmen(@Einst)
+  If n Or Not Einst\LesezeichenUebernommen : EinstSpeichern(@Einst) : EndIf
+
+  ThemaSetzen(Einst\Thema)
+  ThemaSchriften(Einst\SchriftName, Einst\SchriftGroesse)
+  ; Fensterposition nur übernehmen, wenn sie noch auf einem Bildschirm liegt
+  x = Einst\FensterX : y = Einst\FensterY
+  If x < 0 Or y < 0 Or ExamineDesktops() = 0 Or x > DesktopUnscaledX(DesktopWidth(0)) + 2000
+    x = #PB_Ignore : y = #PB_Ignore : flags | #PB_Window_ScreenCentered
+  EndIf
+  If Not OpenWindow(#Fenster, IIfI(Bool(x = #PB_Ignore), 0, x), IIfI(Bool(y = #PB_Ignore), 0, y), MaxI(640, Einst\FensterB), MaxI(420, Einst\FensterH), #APPNAME$ + " " + #VERSION$, flags)
+    End 1
+  EndIf
+  WindowBounds(#Fenster, 560, 380, #PB_Ignore, #PB_Ignore)
+  LeserFenster = #Fenster
+
+  CanvasGadget(#G_Leiste, 0, 0, 10, 10)
+  StringGadget(#G_Filter, 0, 0, 10, 10, "")
+  SetGadgetAttribute(#G_Filter, #PB_String_MaximumLength, 200)
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    CocoaMessage(0, GadgetID(#G_Filter), "setPlaceholderString:$", @"Filter …")
+  CompilerEndIf
+  TextGadget(#G_Frei, 0, 0, 10, 10, "")
+  CanvasGadget(#G_ListeL, 0, 0, 10, 10, #PB_Canvas_Keyboard)
+  CanvasGadget(#G_ListeR, 0, 0, 10, 10, #PB_Canvas_Keyboard)
+  CanvasGadget(#G_Griff, 0, 0, 10, 10)
+  ButtonGadget(#G_Stop, 0, 0, 10, 10, "✕")         : GadgetToolTip(#G_Stop, "Kopieren / Verschieben abbrechen (Stufe 2)")
+  ButtonGadget(#G_Kopieren, 0, 0, 10, 10, "⧉")     : GadgetToolTip(#G_Kopieren, "Kopieren (Stufe 2)")
+  ButtonGadget(#G_Verschieben, 0, 0, 10, 10, "✥")  : GadgetToolTip(#G_Verschieben, "Verschieben (Stufe 2)")
+  ButtonGadget(#G_Anfang, 0, 0, 10, 10, "⤒")       : GadgetToolTip(#G_Anfang, "Zum Anfang der aktiven Dateiseite")
+  ButtonGadget(#G_Ende, 0, 0, 10, 10, "⤓")         : GadgetToolTip(#G_Ende, "Zum Ende der aktiven Dateiseite")
+  ButtonGadget(#G_Stern, 0, 0, 10, 10, "☆")        : GadgetToolTip(#G_Stern, "Lesezeichen / Orte")
+  ButtonGadget(#G_Auftraege, 0, 0, 10, 10, "☰")    : GadgetToolTip(#G_Auftraege, "Aufträge (Stufe 2)")
+  ButtonGadget(#G_Papierkorb, 0, 0, 10, 10, "🗑")  : GadgetToolTip(#G_Papierkorb, "In den Papierkorb (Stufe 2)")
+  ButtonGadget(#G_Zahnrad, 0, 0, 10, 10, "⚙")      : GadgetToolTip(#G_Zahnrad, "Einstellungen")
+  ButtonGadget(#G_Ansicht, 0, 0, 10, 10, "↕")
+  ButtonGadget(#G_Info, 0, 0, 10, 10, "Info")
+  ButtonGadget(#G_Editor, 0, 0, 10, 10, "Editor")
+  ButtonGadget(#G_NeuOrdner, 0, 0, 10, 10, "Neuer Ordner")
+  ButtonGadget(#G_NeuDatei, 0, 0, 10, 10, "Neue Datei")
+  ButtonGadget(#G_Packen, 0, 0, 10, 10, "Packen")
+  ButtonGadget(#G_Auspacken, 0, 0, 10, 10, "Auspacken")
+  Global SchriftSymbole = LoadFont(#PB_Any, "Apple Symbols", 20)
+  For n = #G_Stop To #G_Ansicht : SetGadgetFont(n, FontID(SchriftSymbole)) : Next
+  For n = #G_Info To #G_Auspacken : DisableGadget(n, #True) : GadgetToolTip(n, "kommt in Stufe 2") : Next
+  DisableGadget(#G_Stop, #True) : DisableGadget(#G_Kopieren, #True) : DisableGadget(#G_Verschieben, #True)
+  DisableGadget(#G_Auftraege, #True) : DisableGadget(#G_Papierkorb, #True)
+
+  ; Menüleiste (macOS: App-Menü mit Über / Einstellungen / Beenden)
+  If CreateMenu(#M_Haupt, WindowID(#Fenster))
+    MenuTitle("Ablage")
+    CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+      MenuItem(#PB_Menu_About, "Über " + #APPNAME$)
+      MenuItem(#PB_Menu_Preferences, "Einstellungen …")
+      MenuItem(#PB_Menu_Quit, "Beenden")
+    CompilerElse
+      MenuItem(#MP_Einstellungen, "Einstellungen …")
+    CompilerEndIf
+    MenuItem(#MP_Aktualisieren, "Aktualisieren")
+  EndIf
+
+  ListeNeu(@Seite(0), #G_ListeL, 0)
+  ListeNeu(@Seite(1), #G_ListeR, 1)
+  Seite(0)\SortSpalte = Einst\SortLinksSpalte : Seite(0)\SortAuf = Einst\SortLinksAuf
+  Seite(1)\SortSpalte = Einst\SortRechtsSpalte : Seite(1)\SortAuf = Einst\SortRechtsAuf
+  LeisteNeu(@Leiste, #G_Leiste)
+  Aktiv = Bool(Einst\AktivRechts)
+  Seite(Aktiv)\Aktiv = #True
+
+  ThemaAnwenden()
+  BindEvent(#PB_Event_SizeWindow, @GroesseGeaendert(), #Fenster)
+  Anordnen()
+  OrteNeu()
+  HideWindow(#Fenster, #False)
+  If Not Selbsttest
+    Gehe(0, Einst\PfadLinks)
+    Gehe(1, Einst\PfadRechts)
+  Else
+    AddWindowTimer(#Fenster, 1, 150)
+  EndIf
+  SetActiveGadget(Seite(Aktiv)\Gadget)
+  Anordnen()
+EndProcedure
+
+Procedure Ende()
+  Speichern()
+  LeserAnhalten(2000)
+  If Selbsttest : End IIfI(Bool(SelbsttestFehler = 0), 0, 1) : EndIf
+  End 0
+EndProcedure
+
+; --- Ereignisschleife ------------------------------------------------------------------------------------------------
+Starten()
+Define ev, g, typ
+Repeat
+  ev = WaitWindowEvent()
+  Select ev
+    Case #PB_Event_CloseWindow
+      If EventWindow() = #Fenster_Einst
+        CloseWindow(#Fenster_Einst)
+      Else
+        Beenden = #True
+      EndIf
+    Case #PB_Event_Menu
+      MenueEreignis(EventMenu())
+    Case #PB_Event_Timer
+      If Selbsttest : SelbsttestWeiter() : EndIf
+    Case #PB_Event_ActivateWindow
+      If EventWindow() = #Fenster And Not Selbsttest
+        If Not Seite(0)\Laedt : Aktualisieren(0) : EndIf
+        If Not Seite(1)\Laedt : Aktualisieren(1) : EndIf
+        OrteNeu()
+      EndIf
+    Case #Ereignis_OrdnerGelesen
+      OrdnerGelesen(EventData())
+    Case #Ereignis_FreiGelesen
+      FreiGelesen(EventData())
+    Case #PB_Event_Gadget
+      g = EventGadget() : typ = EventType()
+      If EventWindow() = #Fenster_Einst
+        EinstFensterEreignis(g)
+      Else
+        Select g
+          Case #G_ListeL : ListenEreignis(0, typ)
+          Case #G_ListeR : ListenEreignis(1, typ)
+          Case #G_Griff : GriffEreignis(typ)
+          Case #G_Leiste
+            Define ziel.s = LeisteEreignis(@Leiste, #Fenster, typ)
+            If ziel <> "" : Gehe(Aktiv, ziel) : SetActiveGadget(Seite(Aktiv)\Gadget) : EndIf
+          Case #G_Filter
+            If typ = #PB_EventType_Change
+              Seite(Aktiv)\Filter = GetGadgetText(#G_Filter)
+              ListeSichtBauen(@Seite(Aktiv))
+              ListeZeichnen(@Seite(Aktiv))
+            EndIf
+          Case #G_Anfang : Seite(Aktiv)\Cursor = 0 : ListeCursorZeigen(@Seite(Aktiv)) : ListeZeichnen(@Seite(Aktiv))
+          Case #G_Ende : Seite(Aktiv)\Cursor = MaxI(0, Seite(Aktiv)\Anzahl - 1) : ListeCursorZeigen(@Seite(Aktiv)) : ListeZeichnen(@Seite(Aktiv))
+          Case #G_Stern : SterneMenue()
+          Case #G_Zahnrad : EinstFensterOeffnen()
+          Case #G_Ansicht
+            ManuellAnordnung = IIfI(Bool(Anordnung = #Anordnung_Neben), #Anordnung_Unter, #Anordnung_Neben)
+            Anordnen()
+        EndSelect
+      EndIf
+  EndSelect
+Until Beenden
+Ende()

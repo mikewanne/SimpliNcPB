@@ -1,4 +1,4 @@
-; leser.pbi – Ordner im Hintergrund lesen (Claude, 20.12.2026)
+﻿; leser.pbi – Ordner im Hintergrund lesen (Claude, 20.12.2026)
 ; Regeln (FALLSTRICKE 10.1, PLAN „Beenden mit Threads“):
 ;  - Der Thread fasst nie ein Fenster/Gadget an. Er füllt einen eigenen LeseAuftrag und meldet ihn per PostEvent;
 ;    ab dann gehört der Auftrag dem Hauptthread (der ihn mit LeserFreigeben löscht).
@@ -106,7 +106,7 @@ Procedure.i LeserStarten(seite.i, pfad.s, versteckte.i)
   *a\Nummer = LeserNummer(seite)
   *a\Pfad = pfad
   *a\Versteckte = versteckte
-  LeserZaehlen(+1)
+  LeserZaehlen(1)
   If CreateThread(@LeserThread(), *a) = 0
     LeserZaehlen(-1)
     *a\Fehler = "Interner Fehler: kein Thread"
@@ -137,7 +137,7 @@ EndProcedure
 Procedure FreiStarten(pfad.s)
   Protected *f.FreiAuftrag = AllocateStructure(FreiAuftrag)
   *f\Pfad = pfad
-  LeserZaehlen(+1)
+  LeserZaehlen(1)
   If CreateThread(@FreiThread(), *f) = 0
     LeserZaehlen(-1)
     FreeStructure(*f)

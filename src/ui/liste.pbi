@@ -1,0 +1,554 @@
+﻿; liste.pbi – selbst gezeichnete Dateiliste auf einem CanvasGadget (Claude, 20.12.2026)
+; Aufbau von oben: Pfadleiste · Spaltenkopf · Zeilen · Fußzeile. Eigener Rollbalken rechts.
+; Alle Maße in Punkten (pt) werden beim Zeichnen mit dem Faktor S (Pixel je Punkt, Retina = 2 mit -da) skaliert.
+; Markierung: Korb voller Pfade je Seite (Map), unabhängig vom Cursor (PLAN, DeepSeek-Festlegung 2).
+; Die Liste kennt keine Fenster außer ihrem Canvas; Wünsche an das Hauptprogramm gibt sie als Aktion zurück.
+EnableExplicit
+
+Enumeration ListeAktion
+  #LA_Nichts
+  #LA_Neuzeichnen
+  #LA_Aktivieren          ; Klick in die inaktive Seite
+  #LA_Oeffnen             ; Cursorzeile öffnen (Ordner betreten bzw. Datei mit Standardprogramm)
+  #LA_Hoch                ; Ordner darüber
+  #LA_SeiteWechseln       ; Tab
+  #LA_Kontext             ; Rechtsklick
+  #LA_SortGeaendert
+  #LA_BreiteGeaendert
+  #LA_MarkGeaendert
+EndEnumeration
+
+Structure Liste
+  Gadget.i
+  Seite.i
+  Pfad.s
+  Aktiv.i
+  Laedt.i
+  Fehler.s
+  List Alle.Eintrag()       ; gelesen und sortiert (ohne "..")
+  Array Zeile.Eintrag(0)    ; sichtbar: ".." + gefilterte Einträge
+  Anzahl.i                  ; Zeilen in Zeile()
+  Cursor.i
+  Oben.i                    ; erste sichtbare Zeile
+  Map Korb.i()              ; markierte Vollpfade
+  SortSpalte.i
+  SortAuf.i
+  Filter.s
+  ; Interaktion
+  ZiehMark.i                ; -1 aus, 0 demarkieren, 1 markieren (Umschalt+Ziehen)
+  ZiehSpalte.i              ; -1 aus, sonst Grenze 1..3
+  ZiehStartX.i
+  ZiehStartBreiteA.i
+  ZiehStartBreiteB.i
+  ZiehRollen.i              ; Rollbalken wird gezogen
+  ZiehRollY.i
+  ZiehRollOben.i
+  KopfKlickSpalte.i
+  MausEinheit.i             ; -1 unbekannt, 0 Punkte, 1 Pixel (selbst gemessen, siehe ListeMaus)
+  ; zuletzt gezeichnete Geometrie (Pixel)
+  S.d
+  ZeileH.i
+  PfadH.i
+  KopfH.i
+  FussH.i
+  RollB.i
+  Breite.i
+  Hoehe.i
+EndStructure
+
+; Gemeinsame Spaltenbreiten (Punkte) und Sichtbarkeit – kommen aus den Einstellungen
+Global LBreiteArt.i = 56, LBreiteGroesse.i = 92, LBreiteDatum.i = 154
+Global LZeigeArt.i = #True, LZeigeGroesse.i = #True, LZeigeDatum.i = #True
+Global LBequem.i = #False
+Global LHeute.q                ; Zeitpunkt „jetzt“ fürs Datumsformat (beim Zeichnen gesetzt)
+
+#L_MinSpalte = 36              ; Punkte
+#L_IconB = 18
+
+Procedure.s ListeVoll(*l.Liste, name.s)
+  ProcedureReturn PfadVerbinden(*l\Pfad, name)
+EndProcedure
+
+Procedure.i ListeIstWurzel(*l.Liste)
+  ProcedureReturn Bool(PfadNormal(*l\Pfad) = "/")
+EndProcedure
+
+; Baut Zeile() aus Alle() + Filter neu. Merkt sich den Cursor über den Namen.
+Procedure ListeSichtBauen(*l.Liste, cursorName.s = "")
+  Protected n = 0
+  If cursorName = "" And *l\Cursor >= 0 And *l\Cursor < *l\Anzahl
+    cursorName = *l\Zeile(*l\Cursor)\Name
+  EndIf
+  ReDim *l\Zeile(ListSize(*l\Alle()) + 1)
+  If Not ListeIstWurzel(*l)
+    *l\Zeile(0)\Name = ".."
+    *l\Zeile(0)\Typ = #Typ_Hoch
+    *l\Zeile(0)\Groesse = 0
+    *l\Zeile(0)\Datum = 0
+    n = 1
+  EndIf
+  ForEach *l\Alle()
+    If EtrFilterPasst(*l\Alle()\Name, *l\Filter)
+      *l\Zeile(n) = *l\Alle()
+      n + 1
+    EndIf
+  Next
+  *l\Anzahl = n
+  *l\Cursor = 0
+  If cursorName <> ""
+    Protected i
+    For i = 0 To n - 1
+      If *l\Zeile(i)\Name = cursorName : *l\Cursor = i : Break : EndIf
+    Next
+  EndIf
+  If *l\Oben > *l\Cursor : *l\Oben = *l\Cursor : EndIf
+EndProcedure
+
+Procedure ListeSortieren(*l.Liste)
+  EtrSortieren(*l\Alle(), *l\SortSpalte, *l\SortAuf)
+EndProcedure
+
+; Übernimmt ein Leseergebnis (im Hauptthread). Fehler → Fehlerzeile. Korb verliert verschwundene Einträge des Ordners.
+Procedure ListeUebernehmen(*l.Liste, *a.LeseAuftrag, cursorName.s = "")
+  Protected praefix.s, rest.s
+  *l\Laedt = #False
+  *l\Fehler = *a\Fehler
+  ClearList(*l\Alle())
+  ForEach *a\Eintraege()
+    AddElement(*l\Alle())
+    *l\Alle() = *a\Eintraege()
+  Next
+  ; Korb: Einträge dieses Ordners, die es nicht mehr gibt, fallen heraus
+  If *l\Fehler = "" And MapSize(*l\Korb()) > 0
+    Protected NewMap da.i()
+    ForEach *l\Alle() : da(ListeVoll(*l, *l\Alle()\Name)) = 1 : Next
+    praefix = PfadNormal(*l\Pfad)
+    If praefix <> "/" : praefix + "/" : EndIf
+    ForEach *l\Korb()
+      rest = MapKey(*l\Korb())
+      If StartsWith(rest, praefix) And FindString(Mid(rest, Len(praefix) + 1), "/") = 0
+        If FindMapElement(da(), rest) = 0 : DeleteMapElement(*l\Korb()) : EndIf
+      EndIf
+    Next
+  EndIf
+  ListeSortieren(*l)
+  ListeSichtBauen(*l, cursorName)
+EndProcedure
+
+Procedure.i ListeKorbSichtbar(*l.Liste)
+  Protected i, n = 0
+  For i = 0 To *l\Anzahl - 1
+    If *l\Zeile(i)\Typ <> #Typ_Hoch And FindMapElement(*l\Korb(), ListeVoll(*l, *l\Zeile(i)\Name)) : n + 1 : EndIf
+  Next
+  ProcedureReturn n
+EndProcedure
+
+; --- Geometrie -------------------------------------------------------------------------------------------------------
+Procedure.i ListeSichtZeilen(*l.Liste)
+  Protected h = *l\Hoehe - *l\PfadH - *l\KopfH - *l\FussH
+  If *l\ZeileH <= 0 : ProcedureReturn 1 : EndIf
+  ProcedureReturn MaxI(1, h / *l\ZeileH)
+EndProcedure
+
+Procedure ListeCursorZeigen(*l.Liste)
+  Protected sicht = ListeSichtZeilen(*l)
+  If *l\Cursor < *l\Oben : *l\Oben = *l\Cursor : EndIf
+  If *l\Cursor >= *l\Oben + sicht : *l\Oben = *l\Cursor - sicht + 1 : EndIf
+  *l\Oben = ClampI(*l\Oben, 0, MaxI(0, *l\Anzahl - sicht))
+EndProcedure
+
+; Spalten-x (Pixel): gibt die linken Kanten zurück; Name nimmt den Rest.
+Procedure ListeSpalten(*l.Liste, *xArt.Integer, *xGr.Integer, *xDat.Integer, *ende.Integer)
+  Protected S.d = *l\S, rechts = *l\Breite - *l\RollB
+  Protected bDat = IIfI(LZeigeDatum, Int(LBreiteDatum * S), 0)
+  Protected bGr = IIfI(LZeigeGroesse, Int(LBreiteGroesse * S), 0)
+  Protected bArt = IIfI(LZeigeArt, Int(LBreiteArt * S), 0)
+  *ende\i = rechts
+  *xDat\i = rechts - bDat
+  *xGr\i = *xDat\i - bGr
+  *xArt\i = *xGr\i - bArt
+EndProcedure
+
+; --- Zeichnen --------------------------------------------------------------------------------------------------------
+Procedure ListeIcon(x.i, y.i, h.i, typ.i, farbe.i, S.d)
+  Protected b = Int(14 * S), hh = Int(11 * S), oy = y + (h - hh) / 2
+  Select typ
+    Case #Typ_Ordner, #Typ_Hoch
+      If typ = #Typ_Hoch : ProcedureReturn : EndIf
+      RoundBox(x, oy + Int(2 * S), b, hh - Int(2 * S), Int(2 * S), Int(2 * S), farbe)
+      RoundBox(x, oy, b / 2, Int(4 * S), Int(1 * S), Int(1 * S), farbe)
+    Default
+      DrawingMode(#PB_2DDrawing_Outlined)
+      Box(x + Int(2 * S), oy - Int(1 * S), b - Int(4 * S), hh + Int(2 * S), farbe)
+      DrawingMode(#PB_2DDrawing_Transparent)
+      Line(x + Int(4 * S), oy + Int(3 * S), b - Int(8 * S), 1, farbe)
+      Line(x + Int(4 * S), oy + Int(6 * S), b - Int(8 * S), 1, farbe)
+      If typ = #Typ_Link
+        DrawText(x + b - Int(5 * S), oy + hh - Int(6 * S), "↗", farbe)
+      EndIf
+  EndSelect
+EndProcedure
+
+Procedure ListeTextKurz(text.s, breite.i, *gekuerzt.String)
+  Protected t.s = text
+  If TextWidth(t) <= breite Or breite <= 0
+    *gekuerzt\s = t : ProcedureReturn
+  EndIf
+  While Len(t) > 1 And TextWidth(t + "…") > breite
+    t = Left(t, Len(t) - 1)
+  Wend
+  *gekuerzt\s = t + "…"
+EndProcedure
+
+Procedure ListeZeichnen(*l.Liste)
+  Protected S.d, i, y, z, xArt, xGr, xDat, ende, bg, fg, vg, ty, txt.s, k.String, sicht, korb, zaehlO, zaehlD, zaehlL
+  Protected pfadText.s, fuss.s, ziel, rbH, rbY, pad
+  If Not IsGadget(*l\Gadget) : ProcedureReturn : EndIf
+  If Not StartDrawing(CanvasOutput(*l\Gadget)) : ProcedureReturn : EndIf
+  *l\Breite = OutputWidth()
+  *l\Hoehe = OutputHeight()
+  S = *l\Breite / MaxD(1, GadgetWidth(*l\Gadget))
+  If S < 1 : S = 1 : EndIf
+  *l\S = S
+  DrawingFont(FontID(SchriftNormal))
+  pad = IIfI(LBequem, Int(10 * S), Int(6 * S))
+  *l\ZeileH = TextHeight("Ägy") + pad
+  *l\PfadH = TextHeight("Ägy") + Int(6 * S)
+  *l\KopfH = TextHeight("Ägy") + Int(4 * S)
+  *l\FussH = TextHeight("Ägy") + Int(4 * S)
+  *l\RollB = Int(9 * S)
+  LHeute = Date()
+  *l\Oben = ClampI(*l\Oben, 0, MaxI(0, *l\Anzahl - ListeSichtZeilen(*l)))
+  ListeSpalten(*l, @xArt, @xGr, @xDat, @ende)
+
+  bg = IIfI(*l\Aktiv, Farbe\Liste, Farbe\ListeInaktiv)
+  Box(0, 0, *l\Breite, *l\Hoehe, bg)
+  DrawingMode(#PB_2DDrawing_Transparent)
+
+  ; Pfadleiste
+  Box(0, 0, *l\Breite, *l\PfadH, IIfI(*l\Aktiv, Farbe\PfadAktiv, Farbe\PfadInaktiv))
+  pfadText = PfadAnzeige(*l\Pfad, GetHomeDirectory())
+  If *l\Laedt : pfadText + "   · lädt …" : EndIf
+  If *l\Filter <> "" : pfadText + "   · Filter: " + *l\Filter : EndIf
+  DrawingFont(FontID(SchriftKlein))
+  ListeTextKurz(pfadText, *l\Breite - Int(16 * S), @k)
+  DrawText(Int(8 * S), (*l\PfadH - TextHeight(k\s)) / 2, k\s, IIfI(*l\Aktiv, Farbe\Text, Farbe\TextGedimmt))
+
+  ; Spaltenkopf
+  y = *l\PfadH
+  Box(0, y, *l\Breite, *l\KopfH, Farbe\Kopf)
+  Line(0, y + *l\KopfH - 1, *l\Breite, 1, Farbe\Trenner)
+  ty = y + (*l\KopfH - TextHeight("Ä")) / 2
+  txt = "Name" : If *l\SortSpalte = #Spalte_Name : txt + IIfS(*l\SortAuf, " ▲", " ▼") : EndIf
+  DrawText(Int(8 * S), ty, txt, Farbe\KopfText)
+  If LZeigeArt
+    txt = "Art" : If *l\SortSpalte = #Spalte_Art : txt + IIfS(*l\SortAuf, " ▲", " ▼") : EndIf
+    DrawText(xArt + Int(6 * S), ty, txt, Farbe\KopfText)
+    Line(xArt, y + Int(3 * S), 1, *l\KopfH - Int(6 * S), Farbe\Trenner)
+  EndIf
+  If LZeigeGroesse
+    txt = "Größe" : If *l\SortSpalte = #Spalte_Groesse : txt + IIfS(*l\SortAuf, " ▲", " ▼") : EndIf
+    DrawText(xDat - Int(8 * S) - TextWidth(txt), ty, txt, Farbe\KopfText)
+    Line(xGr, y + Int(3 * S), 1, *l\KopfH - Int(6 * S), Farbe\Trenner)
+  EndIf
+  If LZeigeDatum
+    txt = "Datum" : If *l\SortSpalte = #Spalte_Datum : txt + IIfS(*l\SortAuf, " ▲", " ▼") : EndIf
+    DrawText(xDat + Int(8 * S), ty, txt, Farbe\KopfText)
+    Line(xDat, y + Int(3 * S), 1, *l\KopfH - Int(6 * S), Farbe\Trenner)
+  EndIf
+
+  ; Zeilen
+  y = *l\PfadH + *l\KopfH
+  sicht = ListeSichtZeilen(*l)
+  ClipOutput(0, y, *l\Breite - *l\RollB, sicht * *l\ZeileH + *l\ZeileH)
+  If *l\Fehler <> ""
+    DrawingFont(FontID(SchriftNormal))
+    DrawText(Int(12 * S), y + Int(10 * S), "⚠ " + *l\Fehler, Farbe\Fehler)
+    y + *l\ZeileH + Int(10 * S)
+  EndIf
+  For i = *l\Oben To MinI(*l\Anzahl - 1, *l\Oben + sicht)
+    z = y + (i - *l\Oben) * *l\ZeileH
+    korb = Bool(*l\Zeile(i)\Typ <> #Typ_Hoch And FindMapElement(*l\Korb(), ListeVoll(*l, *l\Zeile(i)\Name)))
+    fg = IIfI(Bool(*l\Zeile(i)\Typ = #Typ_Ordner), Farbe\Ordner, Farbe\Text)
+    vg = Farbe\TextGedimmt
+    If korb
+      Box(0, z, *l\Breite - *l\RollB, *l\ZeileH, Farbe\Markiert)
+      fg = Farbe\MarkiertText : vg = Farbe\MarkiertText
+    ElseIf i = *l\Cursor
+      If *l\Aktiv
+        Box(0, z, *l\Breite - *l\RollB, *l\ZeileH, Farbe\Cursor)
+        fg = Farbe\CursorText : vg = Farbe\CursorText
+      Else
+        DrawingMode(#PB_2DDrawing_Outlined)
+        Box(0, z, *l\Breite - *l\RollB, *l\ZeileH, Farbe\Cursor)
+        DrawingMode(#PB_2DDrawing_Transparent)
+      EndIf
+    EndIf
+    Line(0, z + *l\ZeileH - 1, *l\Breite - *l\RollB, 1, Farbe\Trenner)
+    ty = z + (*l\ZeileH - TextHeight("Ä")) / 2
+    If *l\Zeile(i)\Typ = #Typ_Ordner
+      DrawingFont(FontID(SchriftFett))
+    Else
+      DrawingFont(FontID(SchriftNormal))
+    EndIf
+    ; Häkchen bei Markierten
+    If korb : DrawText(Int(4 * S), ty, "✓", fg) : EndIf
+    ListeIcon(Int(16 * S), z, *l\ZeileH, *l\Zeile(i)\Typ, fg, S)
+    ListeTextKurz(*l\Zeile(i)\Name, xArt - Int((16 + #L_IconB + 8) * S), @k)
+    DrawText(Int((16 + #L_IconB + 4) * S), ty, k\s, fg)
+    DrawingFont(FontID(SchriftNormal))
+    If *l\Zeile(i)\Typ <> #Typ_Hoch
+      If LZeigeArt
+        ListeTextKurz(EtrArt(@*l\Zeile(i)), xGr - xArt - Int(10 * S), @k)
+        DrawText(xArt + Int(6 * S), ty, k\s, vg)
+      EndIf
+      If LZeigeGroesse And *l\Zeile(i)\Typ <> #Typ_Ordner
+        txt = FmtGroesse(*l\Zeile(i)\Groesse)
+        DrawText(xDat - Int(8 * S) - TextWidth(txt), ty, txt, vg)
+      EndIf
+      If LZeigeDatum
+        ListeTextKurz(FmtDatum(*l\Zeile(i)\Datum, LHeute), ende - xDat - Int(12 * S), @k)
+        DrawText(xDat + Int(8 * S), ty, k\s, vg)
+      EndIf
+    EndIf
+  Next
+  UnclipOutput()
+
+  ; Rollbalken
+  If *l\Anzahl > sicht
+    rbH = MaxI(Int(24 * S), (sicht * (*l\Hoehe - *l\PfadH - *l\KopfH - *l\FussH)) / *l\Anzahl)
+    rbY = *l\PfadH + *l\KopfH + ((*l\Hoehe - *l\PfadH - *l\KopfH - *l\FussH - rbH) * *l\Oben) / MaxI(1, *l\Anzahl - sicht)
+    RoundBox(*l\Breite - *l\RollB + Int(2 * S), rbY, *l\RollB - Int(4 * S), rbH, Int(3 * S), Int(3 * S), Farbe\Rollbalken)
+  EndIf
+
+  ; Fußzeile
+  y = *l\Hoehe - *l\FussH
+  Box(0, y, *l\Breite, *l\FussH, IIfI(*l\Aktiv, Farbe\PfadAktiv, Farbe\PfadInaktiv))
+  ForEach *l\Alle()
+    Select *l\Alle()\Typ
+      Case #Typ_Ordner : zaehlO + 1
+      Case #Typ_Link : zaehlL + 1
+      Default : zaehlD + 1
+    EndSelect
+  Next
+  fuss = FmtZaehler(zaehlO, zaehlD, zaehlL)
+  If MapSize(*l\Korb())
+    fuss + " · " + Str(MapSize(*l\Korb())) + " markiert"
+    ziel = MapSize(*l\Korb()) - ListeKorbSichtbar(*l)
+    If ziel > 0 : fuss + " (" + Str(ziel) + " hier nicht sichtbar)" : EndIf
+  EndIf
+  DrawingFont(FontID(SchriftKlein))
+  DrawText(Int(8 * S), y + (*l\FussH - TextHeight(fuss)) / 2, fuss, Farbe\TextGedimmt)
+
+  ; Rahmen der aktiven Seite
+  If *l\Aktiv
+    DrawingMode(#PB_2DDrawing_Outlined)
+    Box(0, 0, *l\Breite, *l\Hoehe, Farbe\Rahmen)
+    Box(1, 1, *l\Breite - 2, *l\Hoehe - 2, Farbe\Rahmen)
+  EndIf
+  StopDrawing()
+EndProcedure
+
+; --- Maus ------------------------------------------------------------------------------------------------------------
+; Liefert die Mausposition in Pixeln. Ob der Canvas Punkte oder Pixel meldet, ist nicht dokumentiert: beim ersten
+; eindeutigen Ereignis wird es gegen WindowMouseX (Punkte) gemessen und gemerkt.
+Procedure ListeMaus(*l.Liste, fenster.i, *mx.Integer, *my.Integer)
+  Protected ax = GetGadgetAttribute(*l\Gadget, #PB_Canvas_MouseX), ay = GetGadgetAttribute(*l\Gadget, #PB_Canvas_MouseY)
+  Protected px, S.d = *l\S
+  If S <= 0 : S = 1 : EndIf
+  If *l\MausEinheit = -1 And S > 1.2
+    px = WindowMouseX(fenster) - GadgetX(*l\Gadget, #PB_Gadget_WindowCoordinate)
+    If px > 20 And WindowMouseX(fenster) >= 0
+      If Abs(ax - px * S) < Abs(ax - px) : *l\MausEinheit = 1 : Else : *l\MausEinheit = 0 : EndIf
+    EndIf
+  EndIf
+  If *l\MausEinheit = 1 Or S <= 1.2
+    *mx\i = ax : *my\i = ay
+  Else
+    *mx\i = Int(ax * S) : *my\i = Int(ay * S)
+  EndIf
+EndProcedure
+
+Procedure.i ListeZeileBei(*l.Liste, y.i)
+  Protected oben = *l\PfadH + *l\KopfH
+  If y < oben Or y >= *l\Hoehe - *l\FussH Or *l\ZeileH <= 0 : ProcedureReturn -1 : EndIf
+  If *l\Fehler <> "" : oben + *l\ZeileH + Int(10 * *l\S) : EndIf
+  ProcedureReturn *l\Oben + (y - oben) / *l\ZeileH
+EndProcedure
+
+; Spaltengrenze nahe x (Pixel): 1 = Name|Art, 2 = Art|Größe, 3 = Größe|Datum; 0 = keine
+Procedure.i ListeGrenzeBei(*l.Liste, x.i)
+  Protected xArt, xGr, xDat, ende, tol = Int(5 * *l\S)
+  ListeSpalten(*l, @xArt, @xGr, @xDat, @ende)
+  If LZeigeArt And Abs(x - xArt) <= tol : ProcedureReturn 1 : EndIf
+  If LZeigeGroesse And Abs(x - xGr) <= tol : ProcedureReturn 2 : EndIf
+  If LZeigeDatum And Abs(x - xDat) <= tol : ProcedureReturn 3 : EndIf
+  ProcedureReturn 0
+EndProcedure
+
+Procedure.i ListeSpalteBei(*l.Liste, x.i)
+  Protected xArt, xGr, xDat, ende
+  ListeSpalten(*l, @xArt, @xGr, @xDat, @ende)
+  If x < xArt : ProcedureReturn #Spalte_Name : EndIf
+  If x < xGr : ProcedureReturn #Spalte_Art : EndIf
+  If x < xDat : ProcedureReturn #Spalte_Groesse : EndIf
+  ProcedureReturn #Spalte_Datum
+EndProcedure
+
+Procedure ListeMarkSetzen(*l.Liste, zeile.i, an.i)
+  Protected p.s
+  If zeile < 0 Or zeile >= *l\Anzahl : ProcedureReturn : EndIf
+  If *l\Zeile(zeile)\Typ = #Typ_Hoch : ProcedureReturn : EndIf
+  p = ListeVoll(*l, *l\Zeile(zeile)\Name)
+  If an
+    *l\Korb(p) = 1
+  ElseIf FindMapElement(*l\Korb(), p)
+    DeleteMapElement(*l\Korb(), p)
+  EndIf
+EndProcedure
+
+; Verarbeitet ein Canvas-Ereignis. Rückgabe: #LA_*
+Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
+  Protected mx, my, zeile, grenze, umschalt, d, sicht, spalte, a, b, S.d = *l\S
+  If S <= 0 : S = 1 : EndIf
+  sicht = ListeSichtZeilen(*l)
+  Select typ
+    Case #PB_EventType_LeftButtonDown
+      ListeMaus(*l, fenster, @mx, @my)
+      umschalt = Bool(GetGadgetAttribute(*l\Gadget, #PB_Canvas_Modifiers) & #PB_Canvas_Shift)
+      ; Rollbalken
+      If mx >= *l\Breite - *l\RollB And my > *l\PfadH + *l\KopfH And my < *l\Hoehe - *l\FussH
+        *l\ZiehRollen = #True : *l\ZiehRollY = my : *l\ZiehRollOben = *l\Oben
+        ProcedureReturn IIfI(*l\Aktiv, #LA_Nichts, #LA_Aktivieren)
+      EndIf
+      ; Spaltenkopf: Grenze ziehen oder Sortierklick (bei Loslassen)
+      If my >= *l\PfadH And my < *l\PfadH + *l\KopfH
+        grenze = ListeGrenzeBei(*l, mx)
+        If grenze
+          *l\ZiehSpalte = grenze : *l\ZiehStartX = mx
+          Select grenze
+            Case 1 : *l\ZiehStartBreiteA = 0 : *l\ZiehStartBreiteB = LBreiteArt
+            Case 2 : *l\ZiehStartBreiteA = LBreiteArt : *l\ZiehStartBreiteB = LBreiteGroesse
+            Case 3 : *l\ZiehStartBreiteA = LBreiteGroesse : *l\ZiehStartBreiteB = LBreiteDatum
+          EndSelect
+        Else
+          *l\KopfKlickSpalte = ListeSpalteBei(*l, mx)
+        EndIf
+        ProcedureReturn IIfI(*l\Aktiv, #LA_Nichts, #LA_Aktivieren)
+      EndIf
+      zeile = ListeZeileBei(*l, my)
+      If zeile >= 0 And zeile < *l\Anzahl
+        If umschalt
+          d = Bool(Not FindMapElement(*l\Korb(), ListeVoll(*l, *l\Zeile(zeile)\Name)))
+          ListeMarkSetzen(*l, zeile, d)
+          *l\ZiehMark = d
+        Else
+          *l\Cursor = zeile
+        EndIf
+      EndIf
+      If Not *l\Aktiv : ProcedureReturn #LA_Aktivieren : EndIf
+      ProcedureReturn IIfI(umschalt, #LA_MarkGeaendert, #LA_Neuzeichnen)
+
+    Case #PB_EventType_MouseMove
+      If Not (GetGadgetAttribute(*l\Gadget, #PB_Canvas_Buttons) & #PB_Canvas_LeftButton)
+        ; Mauszeiger über Spaltengrenzen
+        ListeMaus(*l, fenster, @mx, @my)
+        If my >= *l\PfadH And my < *l\PfadH + *l\KopfH And ListeGrenzeBei(*l, mx)
+          SetGadgetAttribute(*l\Gadget, #PB_Canvas_Cursor, #PB_Cursor_LeftRight)
+        Else
+          SetGadgetAttribute(*l\Gadget, #PB_Canvas_Cursor, #PB_Cursor_Default)
+        EndIf
+        ProcedureReturn #LA_Nichts
+      EndIf
+      ListeMaus(*l, fenster, @mx, @my)
+      If *l\ZiehRollen
+        d = ((my - *l\ZiehRollY) * *l\Anzahl) / MaxI(1, *l\Hoehe - *l\PfadH - *l\KopfH - *l\FussH)
+        *l\Oben = ClampI(*l\ZiehRollOben + d, 0, MaxI(0, *l\Anzahl - sicht))
+        *l\Cursor = ClampI(*l\Cursor, *l\Oben, MinI(*l\Anzahl - 1, *l\Oben + sicht - 1))
+        ProcedureReturn #LA_Neuzeichnen
+      EndIf
+      If *l\ZiehSpalte
+        d = Int((mx - *l\ZiehStartX) / S)
+        ; Grenze ändert nur ihre beiden Nachbarn; links von Grenze 1 steht Name (nimmt den Rest)
+        Select *l\ZiehSpalte
+          Case 1 : LBreiteArt = MaxI(#L_MinSpalte, *l\ZiehStartBreiteB - d)
+          Case 2
+            a = *l\ZiehStartBreiteA + d : b = *l\ZiehStartBreiteB - d
+            If a >= #L_MinSpalte And b >= #L_MinSpalte : LBreiteArt = a : LBreiteGroesse = b : EndIf
+          Case 3
+            a = *l\ZiehStartBreiteA + d : b = *l\ZiehStartBreiteB - d
+            If a >= #L_MinSpalte And b >= #L_MinSpalte : LBreiteGroesse = a : LBreiteDatum = b : EndIf
+        EndSelect
+        ProcedureReturn #LA_BreiteGeaendert
+      EndIf
+      If *l\ZiehMark >= 0
+        zeile = ListeZeileBei(*l, my)
+        If zeile >= 0 : ListeMarkSetzen(*l, zeile, *l\ZiehMark) : ProcedureReturn #LA_MarkGeaendert : EndIf
+      EndIf
+      ProcedureReturn #LA_Nichts
+
+    Case #PB_EventType_LeftButtonUp
+      If *l\ZiehSpalte : *l\ZiehSpalte = 0 : ProcedureReturn #LA_BreiteGeaendert : EndIf
+      *l\ZiehRollen = #False
+      *l\ZiehMark = -1
+      If *l\KopfKlickSpalte >= 0
+        spalte = *l\KopfKlickSpalte : *l\KopfKlickSpalte = -1
+        ListeMaus(*l, fenster, @mx, @my)
+        If my >= *l\PfadH And my < *l\PfadH + *l\KopfH And ListeSpalteBei(*l, mx) = spalte
+          If *l\SortSpalte = spalte : *l\SortAuf = Bool(Not *l\SortAuf) : Else : *l\SortSpalte = spalte : *l\SortAuf = #True : EndIf
+          ListeSortieren(*l)
+          ListeSichtBauen(*l)
+          ProcedureReturn #LA_SortGeaendert
+        EndIf
+      EndIf
+      ProcedureReturn #LA_Nichts
+
+    Case #PB_EventType_LeftDoubleClick
+      ListeMaus(*l, fenster, @mx, @my)
+      If GetGadgetAttribute(*l\Gadget, #PB_Canvas_Modifiers) & #PB_Canvas_Shift : ProcedureReturn #LA_Nichts : EndIf
+      zeile = ListeZeileBei(*l, my)
+      If zeile >= 0 And zeile < *l\Anzahl
+        *l\Cursor = zeile
+        ProcedureReturn #LA_Oeffnen
+      EndIf
+
+    Case #PB_EventType_RightButtonDown
+      ListeMaus(*l, fenster, @mx, @my)
+      zeile = ListeZeileBei(*l, my)
+      If zeile >= 0 And zeile < *l\Anzahl : *l\Cursor = zeile : EndIf
+      ProcedureReturn #LA_Kontext
+
+    Case #PB_EventType_MouseWheel
+      d = GetGadgetAttribute(*l\Gadget, #PB_Canvas_WheelDelta)
+      *l\Oben = ClampI(*l\Oben - d * 3, 0, MaxI(0, *l\Anzahl - sicht))
+      ; Cursor bleibt, wo er ist (kann aus dem Bild laufen) – ListeCursorZeigen erst bei Tastatur
+      ProcedureReturn #LA_Neuzeichnen
+
+    Case #PB_EventType_KeyDown
+      Select GetGadgetAttribute(*l\Gadget, #PB_Canvas_Key)
+        Case #PB_Shortcut_Up : *l\Cursor = MaxI(0, *l\Cursor - 1)
+        Case #PB_Shortcut_Down : *l\Cursor = MinI(*l\Anzahl - 1, *l\Cursor + 1)
+        Case #PB_Shortcut_PageUp : *l\Cursor = MaxI(0, *l\Cursor - sicht + 1)
+        Case #PB_Shortcut_PageDown : *l\Cursor = MinI(*l\Anzahl - 1, *l\Cursor + sicht - 1)
+        Case #PB_Shortcut_Home : *l\Cursor = 0
+        Case #PB_Shortcut_End : *l\Cursor = MaxI(0, *l\Anzahl - 1)
+        Case #PB_Shortcut_Return : ProcedureReturn #LA_Oeffnen
+        Case #PB_Shortcut_Back : ProcedureReturn #LA_Hoch
+        Case #PB_Shortcut_Tab : ProcedureReturn #LA_SeiteWechseln
+        Default : ProcedureReturn #LA_Nichts
+      EndSelect
+      ListeCursorZeigen(*l)
+      ProcedureReturn #LA_Neuzeichnen
+  EndSelect
+  ProcedureReturn #LA_Nichts
+EndProcedure
+
+Procedure ListeNeu(*l.Liste, gadget.i, seite.i)
+  *l\Gadget = gadget
+  *l\Seite = seite
+  *l\ZiehMark = -1
+  *l\KopfKlickSpalte = -1
+  *l\MausEinheit = -1
+  *l\SortAuf = #True
+  *l\S = 1
+EndProcedure
