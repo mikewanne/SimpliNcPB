@@ -110,7 +110,9 @@ Procedure ListeSichtBauen(*l.Liste, cursorName.s = "")
       If *l\Zeile(i)\Name = cursorName : *l\Cursor = i : Break : EndIf
     Next
   EndIf
-  If *l\Oben > *l\Cursor : *l\Oben = *l\Cursor : EndIf
+  ; Rollposition bleibt beim Neuladen desselben Ordners stehen (Mike 20.12.2026: beim automatischen Aktualisieren sprang
+  ; die Liste nach oben); nur in den gültigen Bereich holen. Beim Ordnerwechsel sorgt das Hauptprogramm für den Cursor.
+  *l\Oben = ClampI(*l\Oben, 0, MaxI(0, *l\Anzahl - 1))
 EndProcedure
 
 Procedure ListeSortieren(*l.Liste)
@@ -608,7 +610,7 @@ Procedure ListeVerfolgen(*l.Liste, fenster.i)
     If (wx <> altX Or wy <> altY) And wx >= 0 And wy >= 0     ; nur bei echter Bewegung
       altX = wx : altY = wy
       a = ListeBewegung(*l, Int((wx - gx) * *l\S), Int((wy - gy) * *l\S))
-      If a <> #LA_Nichts : ListeZeichnen(*l) : EndIf
+      If a <> #LA_Nichts : ListeZeichnen(*l) : MacJetztAnzeigen(fenster) : EndIf
     EndIf
     Delay(8)
   Wend

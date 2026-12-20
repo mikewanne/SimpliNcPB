@@ -181,6 +181,7 @@ Procedure OrteNeu()
 EndProcedure
 
 ; --- Navigation ------------------------------------------------------------------------------------------------------
+Global Dim CursorZeigen.i(1)
 Procedure Gehe(s.i, pfad.s, cursorName.s = "")
   pfad = PfadNormal(pfad)
   If pfad = "" : pfad = "/" : EndIf
@@ -188,6 +189,7 @@ Procedure Gehe(s.i, pfad.s, cursorName.s = "")
     Seite(s)\Filter = ""
     If s = Aktiv : SetGadgetText(#G_Filter, "") : EndIf
     Seite(s)\Oben = 0
+    CursorZeigen(s) = #True                        ; neuer Ordner: nach dem Laden Cursorzeile ins Bild holen
   EndIf
   Seite(s)\Pfad = pfad
   Seite(s)\Laedt = #True
@@ -203,6 +205,7 @@ Procedure Gehe(s.i, pfad.s, cursorName.s = "")
     EndIf
     schnapp\Seite = s : schnapp\Pfad = pfad : schnapp\Nummer = LeserNummer(s)
     ListeUebernehmen(@Seite(s), @schnapp, cursorName)
+    If CursorZeigen(s) : ListeCursorZeigen(@Seite(s)) : EndIf
     Seite(s)\Laedt = #True
   EndIf
   If s = Aktiv
@@ -369,6 +372,7 @@ EndProcedure
 
 Procedure GroesseGeaendert()
   Anordnen()
+  MacJetztAnzeigen(#Fenster)                 ; Größe und Inhalt gemeinsam zeigen (keine hellen Streifen)
 EndProcedure
 
 ; --- Thema / Einstellungen -------------------------------------------------------------------------------------------
@@ -667,6 +671,7 @@ Procedure GriffVerfolgen()
       altX = mx : altY = my
       start = ElapsedMilliseconds()
       GriffEreignis(#PB_EventType_MouseMove)
+      MacJetztAnzeigen(#Fenster)
       Delay(MaxI(1, 8 - (ElapsedMilliseconds() - start)))
     Else
       Delay(8)
@@ -705,6 +710,7 @@ Procedure OrdnerGelesen(*a.LeseAuftrag)
   If LeserAktuell(*a)
     If *a\Fehler = "" : CacheMerken(*a\Pfad, *a\Eintraege(), *a\DauerMs) : EndIf
     ListeUebernehmen(@Seite(s), *a, Ausstehend(s))
+    If CursorZeigen(s) : ListeCursorZeigen(@Seite(s)) : CursorZeigen(s) = #False : EndIf
     SigBasis(s) = *a\Signatur                      ; Signatur aus demselben Lauf = Basis (Original K-83)
     Ausstehend(s) = ""
     ListeCursorZeigen(@Seite(s))
@@ -874,6 +880,7 @@ Procedure SelbsttestWeiter()
       For i = 1 To 20 : ResizeGadget(#G_ListeL, #PB_Ignore, #PB_Ignore, 600 + (i % 2) * 40, 600 + (i % 2) * 30) : ListeZeichnen(@Seite(0)) : Next
       PrintN("  MESSUNG Canvas-Größe + Neuzeichnen: " + StrD((ElapsedMilliseconds() - tz) / 20.0, 1) + " ms")
       PrintN("  MESSUNG nur Canvas-Größe ändern: " + StrD((ElapsedMilliseconds() - tz) / 20.0, 1) + " ms")
+      ResizeWindow(#Fenster, #PB_Ignore, #PB_Ignore, 1400, 760) : Anordnen()   ; Messung aufräumen
       AuftragFrageHandler = 0
     Case 15
       Gehe(0, d)

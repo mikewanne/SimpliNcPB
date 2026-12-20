@@ -45,3 +45,12 @@ EndProcedure
 Procedure MacFensterFaerben(fenster.i, farbe.i)
   If IsWindow(fenster) : MacEbeneFaerben(CocoaMessage(0, WindowID(fenster), "contentView"), farbe) : EndIf
 EndProcedure
+
+; Während eigener Mausverfolgungs-Schleifen (die Ereignisschleife läuft nicht) Änderungen sofort auf den Bildschirm
+; bringen: Größe und Inhalt der Gadgets gemeinsam, sonst bleiben helle Streifen stehen (Mike 20.12.2026).
+Procedure MacJetztAnzeigen(fenster.i)
+  If IsWindow(fenster)
+    CocoaMessage(0, WindowID(fenster), "displayIfNeeded")
+    CocoaMessage(0, 0, "CATransaction flush")
+  EndIf
+EndProcedure
