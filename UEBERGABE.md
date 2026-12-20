@@ -1,8 +1,8 @@
-# SimpliNcPB · SimpliNC als PureBasic-App (Ersatz für die Python-Fassung)
+﻿# SimpliNcPB · SimpliNC als PureBasic-App (Ersatz für die Python-Fassung)
 
 **Für die nächste Instanz:** Diese Datei ist die vollständige Übergabe. Danach lesen: `FUNKTIONSLISTE.md` (Soll),
 `git log --oneline | head -20` (Ist) und das Wiki `~/Projects/Wissen/programmieren/purebasic/README.md`
-(Werkzeug `pb`, Fallen). Stand: **20.12.2026, Version 0.4.2**, letzter Bearbeiter Claude (Opus) mit Sonnet-Helfer.
+(Werkzeug `pb`, Fallen). Stand: **20.12.2026, Version 0.4.3**, letzter Bearbeiter Claude (Opus) mit Sonnet-Helfer.
 
 ## Auftrag (Mike, wörtlich)
 - 20.12.2026: „erstelle dafür ein Verzeichnis … und ich würde gerne diesen Dateimanager umgesetzt haben mit allen
@@ -201,6 +201,7 @@ Abschnitt 11 aktualisieren). Bekannt offen sind:
   `mikewanne/Wissen`, privat).
 
 ## Verlauf
+- 20.12.2026 · Claude · 0.4.3 · Mike: „springt immer noch“ (0.4.2) – Ursache: zweiter, unbedingter `ListeCursorZeigen` in `OrdnerGelesen` hob den 0.4.1-Fix auf; entfernt. Selbsttest prüft jetzt Rollposition beim Auto-Aktualisieren (alter Stand rot: Oben 0, neu grün). Mike muss bestätigen
 - 20.12.2026 · Claude · 0.4.2 · Weiße Streifen beim Teiler-Ziehen endgültig behoben: Umbau in CATransaction begin/commit (per Video gemessen 40 → 0 Streifenbilder), Teiler per 10-ms-Takt statt Schleife – **von Mike bestätigt: „sauber, sehr gut“**; Messwerkzeug `wackeln` + Video-Auswertung (Wiki bausteine/gui-test)
 - 20.12.2026 · Claude · 0.4.1 · Mike-Rückmeldung: helle Streifen beim Teiler-/Fensterziehen behoben (MacJetztAnzeigen, Ebenenfarbe), Liste springt beim Auto-Aktualisieren nicht mehr nach oben; Mike muss beides noch bestätigen
 - 20.12.2026 · Claude · Übergabe vervollständigt, App in den Projektordner gelegt, Wiki um Bausteine aus diesem Projekt ergänzt

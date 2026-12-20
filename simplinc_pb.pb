@@ -3,7 +3,7 @@
 ; Stufe 1: anschauen und navigieren. Verändernde Dateiaktionen folgen in Stufe 2 (Knöpfe schon sichtbar, ausgegraut).
 EnableExplicit
 
-#VERSION$ = "0.4.2"
+#VERSION$ = "0.4.3"
 #APPNAME$ = "SimpliNC PB"
 
 XIncludeFile "src/werkzeugkasten.pbi"
@@ -726,7 +726,6 @@ Procedure OrdnerGelesen(*a.LeseAuftrag)
     If CursorZeigen(s) : ListeCursorZeigen(@Seite(s)) : CursorZeigen(s) = #False : EndIf
     SigBasis(s) = *a\Signatur                      ; Signatur aus demselben Lauf = Basis (Original K-83)
     Ausstehend(s) = ""
-    ListeCursorZeigen(@Seite(s))
     ListeZeichnen(@Seite(s))
   EndIf
   LeserFreigeben(*a)
@@ -900,11 +899,13 @@ Procedure SelbsttestWeiter()
     Case 16
       ; von außen anlegen: der 2-s-Abgleich muss es ohne Zutun zeigen (Original P-71)
       If CreateFile(0, d + "/von-aussen.txt") : CloseFile(0) : EndIf
+      Seite(0)\Cursor = 0 : Seite(0)\Oben = 500                         ; weggerollt, Auswahl oben (Mike 20.12.2026)
     Case 17 To 119
       ; warten, bis der Abgleich (2 s, im Hintergrund 10 s) die Datei zeigt
       For i = 0 To Seite(0)\Anzahl - 1
         If Seite(0)\Zeile(i)\Name = "von-aussen.txt"
           Pruefe(#True, "automatisch aktualisiert: von außen angelegte Datei erscheint (nach " + Str((SelbsttestSchritt - 16) * 150) + " ms)")
+          Pruefe(Bool(Seite(0)\Oben = 500), "automatisch aktualisiert: Rollposition bleibt stehen (Oben " + Str(Seite(0)\Oben) + ", soll 500)")
           SelbsttestSchritt = 120 : Break
         EndIf
       Next
