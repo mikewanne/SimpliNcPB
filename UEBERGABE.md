@@ -8,6 +8,25 @@ gerne diesen datemanger umgesetzt haben mit allen funktionen“ – dazu ein Bil
 Zweck: erstes echtes PureBasic-Projekt, prüft die neue Kette `pb check/run/build/test` und die Wissensdatenbank
 `~/Projects/Wissen/programmieren/purebasic/`.
 
+## Entscheidungen aus dem Interview (20.12.2026, alle wie empfohlen)
+1. **Dateilisten selbst gezeichnet** (CanvasGadget): Optik wie SimpliNC, auf Mac und Linux gleich. Dazu gehören die
+   orange Dauermarkierung mit Häkchen, der blaue Cursor, der Rahmen der aktiven Seite, das Spaltenziehen und die
+   Drag-Vorschau.
+2. **Bedienung wie SimpliNC plus Navigationstasten:**
+   - Markieren mit Umschalt+Klick oder Umschalt+Ziehen. Aktionen über Knöpfe und Kontextmenü.
+   - Zusätzlich Pfeile, Enter zum Öffnen, Backspace für den Ordner darüber, Tab für den Seitenwechsel.
+   - Keine Kurzbefehle zum Kopieren oder Löschen.
+3. **3 Stufen**, jede endet mit einer lauffähigen App:
+   1. Zwei Listen, Navigation, Seitenleiste, Filter, Anordnung, Einstellungen
+   2. Kopieren, Verschieben, Papierkorb, Umbenennen und Neu als sichere Hintergrundaufträge mit Konfliktfrage
+   3. Drag&Drop, Archive, Cache, Feinschliff
+4. **Plattformneutral schreiben**, die Mac-Teile getrennt halten. Gebaut und getestet wird zuerst auf dem Mac, der
+   Linux-Build folgt, sobald PureBasic auf Zorin liegt (spätestens Stufe 3).
+5. **Name „SimpliNC PB“**, Bundle-ID `de.mikehammerer.simplinc-pb`, Version aus `#VERSION$`, Start bei 0.1.0. Eigene
+   Einstellungen; die Python-Fassung bleibt unberührt.
+6. **Lesezeichen aus SimpliNC einmalig und nur lesend übernehmen.** Alles andere startet mit Standardwerten.
+7. **Ablage:** `build/SimpliNC PB.app` im Projekt. Ins Dock erst nach Mikes Abnahme von Stufe 1.
+
 ## Stand
 - geprüft und läuft: –
 - gebaut, nicht ausprobiert: –
