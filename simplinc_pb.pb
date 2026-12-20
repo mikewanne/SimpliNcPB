@@ -3,7 +3,7 @@
 ; Stufe 1: anschauen und navigieren. Verändernde Dateiaktionen folgen in Stufe 2 (Knöpfe schon sichtbar, ausgegraut).
 EnableExplicit
 
-#VERSION$ = "0.2.0"
+#VERSION$ = "0.3.0"
 #APPNAME$ = "SimpliNC PB"
 
 XIncludeFile "src/werkzeugkasten.pbi"
@@ -14,6 +14,7 @@ XIncludeFile "src/kern/anordnung.pbi"
 XIncludeFile "src/kern/einstellungen.pbi"
 XIncludeFile "src/kern/orte.pbi"
 XIncludeFile "src/kern/leser.pbi"
+XIncludeFile "src/kern/cache.pbi"
 XIncludeFile "src/plattform/posix.pbi"
 XIncludeFile "src/kern/auftraege.pbi"
 XIncludeFile "src/ui/thema.pbi"
@@ -94,6 +95,7 @@ Enumeration MenuePunkte 100
   #MP_Packen
   #MP_Auspacken
   #MP_Auftraege
+  #MP_Terminal
 EndEnumeration
 #MP_Favorit = 1000          ; + Index
 #MP_FavoritWeg = 2000       ; + Index
@@ -175,6 +177,18 @@ Procedure Gehe(s.i, pfad.s, cursorName.s = "")
   Seite(s)\Laedt = #True
   Ausstehend(s) = cursorName
   LeserStarten(s, pfad, Einst\ZeigeVersteckte)
+  ; Großer/langsamer Ordner bekannt? Schnappschuss sofort zeigen, frisches Lesen ersetzt ihn (nur Anzeige)
+  Protected schnapp.LeseAuftrag
+  If CacheLesen(pfad, schnapp\Eintraege())
+    If Not Einst\ZeigeVersteckte
+      ForEach schnapp\Eintraege()
+        If schnapp\Eintraege()\Versteckt : DeleteElement(schnapp\Eintraege()) : EndIf
+      Next
+    EndIf
+    schnapp\Seite = s : schnapp\Pfad = pfad : schnapp\Nummer = LeserNummer(s)
+    ListeUebernehmen(@Seite(s), @schnapp, cursorName)
+    Seite(s)\Laedt = #True
+  EndIf
   If s = Aktiv
     Titel()
     Leiste\AktuellerPfad = pfad
@@ -439,6 +453,7 @@ Procedure KontextMenue()
   MenuItem(#MP_ImFinder, IIfS(Bool(#PB_Compiler_OS = #PB_OS_MacOS), "Im Finder zeigen", "Im Dateimanager zeigen"))
   MenuItem(#MP_PfadKopieren, "Pfad kopieren")
   MenuItem(#MP_Info, "Info …")
+  MenuItem(#MP_Terminal, "Terminal hier öffnen")
   MenuBar()
   MenuItem(#MP_Kopieren, "Kopieren " + IIfS(Bool(Aktiv = 0), "→", "←") + " andere Seite")
   MenuItem(#MP_Verschieben, "Verschieben " + IIfS(Bool(Aktiv = 0), "→", "←") + " andere Seite")
@@ -502,6 +517,7 @@ Procedure MenueEreignis(m.i)
     Case #MP_Packen : AktionPacken()
     Case #MP_Auspacken : AktionAuspacken()
     Case #MP_Auftraege : AuftraegeFensterOeffnen()
+    Case #MP_Terminal : RunProgram("/usr/bin/open", "-a Terminal " + Chr(34) + *l\Pfad + Chr(34), "")
     Case #PB_Menu_Preferences, #MP_Einstellungen : EinstFensterOeffnen()
     Case #PB_Menu_About
       MessageRequester(#APPNAME$, #APPNAME$ + " " + #VERSION$ + #LF$ + "Zweispalten-Dateimanager in PureBasic" + #LF$ + "Schwester von SimpliNC")
@@ -517,6 +533,67 @@ Procedure MenueEreignis(m.i)
         EndIf
       EndIf
   EndSelect
+EndProcedure
+
+; --- Drag & Drop ----------------------------------------------------------------------------------------------------
+; Nach außen nur Kopieren (sonst könnte der Finder auf demselben Laufwerk verschieben – SimpliNC-Regel).
+; Intern zwischen den Seiten: Verschieben, mit Option-Taste Kopieren. Von außen: immer Kopieren.
+Global DragQuelle.i = -1, DragText.s, DragEnde.q
+
+Procedure ZiehenStarten(s.i)
+  Protected *l.Liste = @Seite(s), zeile = *l\ZiehKandidat, p.s, text.s
+  *l\ZiehKandidat = -1
+  If zeile < 0 Or zeile >= *l\Anzahl : ProcedureReturn : EndIf
+  p = ListeVoll(*l, *l\Zeile(zeile)\Name)
+  If FindMapElement(*l\Korb(), p)
+    ForEach *l\Korb()
+      If text <> "" : text + Chr(10) : EndIf
+      text + MapKey(*l\Korb())
+    Next
+  Else
+    text = p
+  EndIf
+  DragQuelle = s : DragText = text
+  DragFiles(text, #PB_Drag_Copy)
+  DragEnde = ElapsedMilliseconds()
+EndProcedure
+
+Procedure.i OptionGedrueckt()
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    ProcedureReturn Bool(CocoaMessage(0, 0, "NSEvent modifierFlags") & (1 << 19))
+  CompilerElse
+    ProcedureReturn #False
+  CompilerEndIf
+EndProcedure
+
+Procedure AblegenVerarbeiten()
+  Protected g = EventGadget(), text.s = EventDropFiles(), ziel, intern, i, n, p.s, art
+  Protected NewList q.s()
+  n = CountString(text, Chr(10)) + 1
+  For i = 1 To n
+    p = StringField(text, i, Chr(10))
+    If p <> "" And FileSize(p) <> -1 : AddElement(q()) : q() = PfadNormal(p) : EndIf
+  Next
+  intern = Bool(DragQuelle >= 0 And text = DragText And ElapsedMilliseconds() - DragEnde < 3000)
+  Select g
+    Case #G_Leiste
+      ForEach q()
+        If FileSize(q()) = -2
+          AddElement(Einst\Lesezeichen()) : Einst\Lesezeichen()\Pfad = q() : Einst\Lesezeichen()\Name = PfadName(q())
+        EndIf
+      Next
+      Speichern() : OrteNeu()
+    Case #G_ListeL, #G_ListeR
+      ziel = Bool(g = #G_ListeR)
+      If ListSize(q()) = 0 : ProcedureReturn : EndIf
+      If intern And ziel = DragQuelle : DragQuelle = -1 : ProcedureReturn : EndIf   ; Ablegen auf sich selbst: nichts
+      art = #Art_Kopieren
+      If intern And Not OptionGedrueckt() : art = #Art_Verschieben : EndIf
+      AuftragNeu(art, Seite(ziel)\Pfad, q())
+      If intern : ClearMap(Seite(DragQuelle)\Korb()) : ListeZeichnen(@Seite(DragQuelle)) : EndIf
+      AuftraegePlanen()
+  EndSelect
+  DragQuelle = -1
 EndProcedure
 
 ; --- Ereignisse der Listen -------------------------------------------------------------------------------------------
@@ -537,6 +614,7 @@ Procedure ListenEreignis(s.i, typ.i)
       ListenZeichnen()
       If typ = #PB_EventType_LeftButtonUp : Speichern() : EndIf
     Case #LA_Neuzeichnen, #LA_MarkGeaendert : ListeZeichnen(@Seite(s))
+    Case #LA_ZiehenStart : ZiehenStarten(s)
   EndSelect
 EndProcedure
 
@@ -567,6 +645,7 @@ EndProcedure
 Procedure OrdnerGelesen(*a.LeseAuftrag)
   Protected s = *a\Seite
   If LeserAktuell(*a)
+    If *a\Fehler = "" : CacheMerken(*a\Pfad, *a\Eintraege(), *a\DauerMs) : EndIf
     ListeUebernehmen(@Seite(s), *a, Ausstehend(s))
     Ausstehend(s) = ""
     ListeCursorZeigen(@Seite(s))
@@ -660,6 +739,10 @@ Procedure SelbsttestWeiter()
       Pruefe(Bool(Seite(1)\Fehler <> ""), "nicht vorhandener Ordner → Fehlerzeile („" + Seite(1)\Fehler + "“)")
       ; Anordnung: schmal → untereinander, breit → nebeneinander
       ResizeWindow(#Fenster, #PB_Ignore, #PB_Ignore, 700, 700) : Anordnen()
+      Protected NewList c.Eintrag()
+      n = CacheLesen(SelbsttestOrdner, c())
+      Pruefe(Bool(n And ListSize(c()) = 1002), "Cache: großer Ordner gemerkt (" + Str(ListSize(c())) + " Einträge)")
+      Pruefe(Bool(Not CacheLesen(SelbsttestOrdner + "/unter", c())), "Cache: kleiner Ordner nicht gemerkt")
       Pruefe(Bool(Anordnung = #Anordnung_Unter), "schmales Fenster → untereinander")
       ResizeWindow(#Fenster, #PB_Ignore, #PB_Ignore, 1500, 700) : Anordnen()
       Pruefe(Bool(Anordnung = #Anordnung_Neben), "breites Fenster → nebeneinander")
@@ -826,6 +909,10 @@ Procedure Starten()
     MenuItem(#MP_Auftraege, "Aufträge …")
   EndIf
 
+  EnableGadgetDrop(#G_ListeL, #PB_Drop_Files, #PB_Drag_Copy | #PB_Drag_Move)
+  EnableGadgetDrop(#G_ListeR, #PB_Drop_Files, #PB_Drag_Copy | #PB_Drag_Move)
+  EnableGadgetDrop(#G_Leiste, #PB_Drop_Files, #PB_Drag_Copy | #PB_Drag_Link)
+  CacheOeffnen()
   ListeNeu(@Seite(0), #G_ListeL, 0)
   ListeNeu(@Seite(1), #G_ListeR, 1)
   Seite(0)\SortSpalte = Einst\SortLinksSpalte : Seite(0)\SortAuf = Einst\SortLinksAuf
@@ -852,6 +939,7 @@ EndProcedure
 Procedure Ende()
   Speichern()
   LeserAnhalten(2000)
+  CacheSchliessen()
   If Selbsttest : End IIfI(Bool(SelbsttestFehler = 0), 0, 1) : EndIf
   End 0
 EndProcedure
@@ -894,6 +982,8 @@ Procedure Verarbeite(ev.i)
       AddElement(FragenOffen()) : FragenOffen() = EventData()
     Case #Ereignis_AuftragFertig
       AktionAuftragFertig(EventData())
+    Case #PB_Event_GadgetDrop
+      If Not DialogOffen : AblegenVerarbeiten() : EndIf
     Case #PB_Event_Gadget
       If DialogOffen : ProcedureReturn : EndIf
       g = EventGadget() : typ = EventType()

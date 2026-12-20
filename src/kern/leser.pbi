@@ -19,6 +19,7 @@ Structure LeseAuftrag
   Pfad.s
   Versteckte.i
   Fehler.s                  ; "" = gelesen
+  DauerMs.i                 ; wie lange das Lesen dauerte (für den Cache)
   List Eintraege.Eintrag()
 EndStructure
 
@@ -89,7 +90,9 @@ Procedure LeserLesen(*a.LeseAuftrag)
 EndProcedure
 
 Procedure LeserThread(*a.LeseAuftrag)
+  Protected start.q = ElapsedMilliseconds()
   LeserLesen(*a)
+  *a\DauerMs = ElapsedMilliseconds() - start
   If LeserHalt
     FreeStructure(*a)                       ; niemand wartet mehr darauf
   Else

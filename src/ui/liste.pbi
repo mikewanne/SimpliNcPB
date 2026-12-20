@@ -16,6 +16,7 @@ Enumeration ListeAktion
   #LA_SortGeaendert
   #LA_BreiteGeaendert
   #LA_MarkGeaendert
+  #LA_ZiehenStart        ; Datei-Drag beginnt (Hauptprogramm ruft DragFiles)
 EndEnumeration
 
 Structure Liste
@@ -44,6 +45,9 @@ Structure Liste
   ZiehRollY.i
   ZiehRollOben.i
   KopfKlickSpalte.i
+  ZiehKandidat.i            ; Zeile, auf der ein normaler Klick begann (-1 = keiner)
+  ZiehX.i
+  ZiehY.i
   MausEinheit.i             ; -1 unbekannt, 0 Punkte, 1 Pixel (selbst gemessen, siehe ListeMaus)
   ; zuletzt gezeichnete Geometrie (Pixel)
   S.d
@@ -444,6 +448,7 @@ Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
           *l\ZiehMark = d
         Else
           *l\Cursor = zeile
+          If *l\Zeile(zeile)\Typ <> #Typ_Hoch : *l\ZiehKandidat = zeile : *l\ZiehX = mx : *l\ZiehY = my : EndIf
         EndIf
       EndIf
       If Not *l\Aktiv : ProcedureReturn #LA_Aktivieren : EndIf
@@ -481,6 +486,10 @@ Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
         EndSelect
         ProcedureReturn #LA_BreiteGeaendert
       EndIf
+      If *l\ZiehKandidat >= 0 And *l\ZiehMark < 0
+        If Abs(mx - *l\ZiehX) + Abs(my - *l\ZiehY) > Int(8 * S) : ProcedureReturn #LA_ZiehenStart : EndIf
+        ProcedureReturn #LA_Nichts
+      EndIf
       If *l\ZiehMark >= 0
         zeile = ListeZeileBei(*l, my)
         If zeile >= 0 : ListeMarkSetzen(*l, zeile, *l\ZiehMark) : ProcedureReturn #LA_MarkGeaendert : EndIf
@@ -491,6 +500,7 @@ Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
       If *l\ZiehSpalte : *l\ZiehSpalte = 0 : ProcedureReturn #LA_BreiteGeaendert : EndIf
       *l\ZiehRollen = #False
       *l\ZiehMark = -1
+      *l\ZiehKandidat = -1
       If *l\KopfKlickSpalte >= 0
         spalte = *l\KopfKlickSpalte : *l\KopfKlickSpalte = -1
         ListeMaus(*l, fenster, @mx, @my)
@@ -548,6 +558,7 @@ Procedure ListeNeu(*l.Liste, gadget.i, seite.i)
   *l\Seite = seite
   *l\ZiehMark = -1
   *l\KopfKlickSpalte = -1
+  *l\ZiehKandidat = -1
   *l\MausEinheit = -1
   *l\SortAuf = #True
   *l\S = 1
