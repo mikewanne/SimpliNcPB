@@ -1,0 +1,193 @@
+﻿; posix.pbi – sichere Dateisystem-Aufrufe für macOS (Claude, 20.12.2026)
+; Grundlage für Stufe 2 (STUFE2_ENTWURF.md + DeepSeek-Befunde):
+;  - Zwischendateien exklusiv anlegen: open(O_CREAT|O_EXCL|O_NOFOLLOW) – über eine C-Hilfsfunktion, weil open()
+;    variadisch ist und variadische Argumente auf Apple Silicon anders übergeben werden (ImportC wäre falsch).
+;  - Veröffentlichen ohne Überschreiben: renamex_np(RENAME_EXCL) → EEXIST ist ein Konflikt, nie ein Überschreiben.
+;  - lstat für Geräte-/Inode-/Größen-/Zeitvergleich (Struktur für arm64 macOS, mit Test geprüft).
+;  - copyfile(COPYFILE_METADATA) für Rechte, Zeiten, xattrs, ACLs.
+EnableExplicit
+
+CompilerIf #PB_Compiler_OS <> #PB_OS_MacOS
+  CompilerError "posix.pbi ist nur für macOS (Linux-Fassung später)"
+CompilerEndIf
+
+#SYS_O_RDONLY = $0000
+#SYS_EEXIST = 17
+#SYS_EXDEV = 18
+#SYS_ENOSPC = 28
+#SYS_ENOTSUP = 45
+#SYS_EINVAL = 22
+#SYS_ENOENT = 2
+#SYS_RENAME_EXCL = $4
+#SYS_COPYFILE_METADATA = 7
+#SYS_LOCK_EX = 2
+#SYS_LOCK_NB = 4
+#SYS_S_IFMT = $F000
+#SYS_S_IFDIR = $4000
+#SYS_S_IFREG = $8000
+#SYS_S_IFLNK = $A000
+
+; struct stat (64-Bit-Inode, arm64 macOS), 144 Bytes
+Structure SysStat
+  Dev.l
+  Mode.w
+  NLink.w
+  Ino.q
+  Uid.l
+  Gid.l
+  RDev.l
+  Pad.l
+  ASek.q : ANano.q
+  MSek.q : MNano.q
+  CSek.q : CNano.q
+  BSek.q : BNano.q
+  Groesse.q
+  Bloecke.q
+  BlockGr.l
+  Flags.l
+  Gen.l
+  LSpare.l
+  QSpare1.q
+  QSpare2.q
+EndStructure
+
+HeaderSection
+  int open(const char *path, int oflag, ...);
+  int sp_open_excl(const char *p, int modus) { return open(p, 0x0001 | 0x0200 | 0x0800 | 0x0100 | 0x01000000, modus); }
+  int sp_open_lesen(const char *p) { return open(p, 0x0000 | 0x0100 | 0x01000000); }
+  int sp_open_sperre(const char *p) { return open(p, 0x0002 | 0x0200 | 0x01000000, 0600); }
+EndHeaderSection
+
+ImportC ""
+  SysRead.i(fd.l, *puffer, anzahl.i) As "_read"
+  SysWrite.i(fd.l, *puffer, anzahl.i) As "_write"
+  SysClose.l(fd.l) As "_close"
+  SysFsync.l(fd.l) As "_fsync"
+  SysFstat.l(fd.l, *st.SysStat) As "_fstat"
+  SysLstat.l(pfad.p-utf8, *st.SysStat) As "_lstat"
+  SysRename.l(alt.p-utf8, neu.p-utf8) As "_rename"
+  SysRenamex.l(alt.p-utf8, neu.p-utf8, flags.l) As "_renamex_np"
+  SysUnlink.l(pfad.p-utf8) As "_unlink"
+  SysRmdir.l(pfad.p-utf8) As "_rmdir"
+  SysMkdir.l(pfad.p-utf8, modus.u) As "_mkdir"
+  SysSymlink.l(ziel.p-utf8, pfad.p-utf8) As "_symlink"
+  SysReadlink.i(pfad.p-utf8, *puffer, groesse.i) As "_readlink"
+  SysCopyfile.l(von.p-utf8, nach.p-utf8, state.i, flags.l) As "_copyfile"
+  SysFlock.l(fd.l, op.l) As "_flock"
+  SysErrnoZeiger.i() As "___error"
+  SysGetpid.l() As "_getpid"
+  SysKill.l(pid.l, signal.l) As "_kill"
+EndImport
+
+Procedure.i SysErrno()
+  Protected *e.Long = SysErrnoZeiger()
+  If *e : ProcedureReturn *e\l : EndIf
+  ProcedureReturn 0
+EndProcedure
+
+; Legt pfad exklusiv an (nie über einen Symlink, nie über eine vorhandene Datei). Rückgabe: fd ≥ 0 oder -1.
+Procedure.i SysAnlegenExklusiv(pfad.s, modus.i = $1A4)   ; 0644
+  Protected *u = UTF8(pfad), fd.l, m.l = modus
+  ! v_fd = sp_open_excl((const char*)p_u, (int)v_m);
+  FreeMemory(*u)
+  ProcedureReturn fd
+EndProcedure
+
+Procedure.i SysOeffnenLesen(pfad.s)
+  Protected *u = UTF8(pfad), fd.l
+  ! v_fd = sp_open_lesen((const char*)p_u);
+  FreeMemory(*u)
+  ProcedureReturn fd
+EndProcedure
+
+Procedure.i SysOeffnenSperrdatei(pfad.s)
+  Protected *u = UTF8(pfad), fd.l
+  ! v_fd = sp_open_sperre((const char*)p_u);
+  FreeMemory(*u)
+  ProcedureReturn fd
+EndProcedure
+
+; Schreibt alles (write kann kürzer schreiben). Rückgabe #True oder #False (errno gesetzt).
+Procedure.i SysAllesSchreiben(fd.i, *puffer, anzahl.i)
+  Protected n, weg = 0
+  While weg < anzahl
+    n = SysWrite(fd, *puffer + weg, anzahl - weg)
+    If n <= 0 : ProcedureReturn #False : EndIf
+    weg + n
+  Wend
+  ProcedureReturn #True
+EndProcedure
+
+Procedure.i SysTyp(*st.SysStat)
+  ProcedureReturn (*st\Mode & $FFFF) & #SYS_S_IFMT
+EndProcedure
+
+; lstat-Hülle: #True wenn vorhanden.
+Procedure.i SysInfo(pfad.s, *st.SysStat)
+  ProcedureReturn Bool(SysLstat(pfad, *st) = 0)
+EndProcedure
+
+; Ziel eines Symlinks lesen ("" bei Fehler).
+Procedure.s SysLinkZiel(pfad.s)
+  Protected *p = AllocateMemory(4097), n, ziel.s
+  n = SysReadlink(pfad, *p, 4096)
+  If n > 0 : ziel = PeekS(*p, n, #PB_UTF8 | #PB_ByteLength) : EndIf
+  FreeMemory(*p)
+  ProcedureReturn ziel
+EndProcedure
+
+; Veröffentlichen ohne Überschreiben. Rückgabe 0 ok, sonst errno (EEXIST = Konflikt).
+; Kann das Dateisystem RENAME_EXCL nicht (ENOTSUP/EINVAL, z. B. manche Netzlaufwerke), wird nur umbenannt,
+; wenn das Ziel nicht existiert – dann ohne Atomaritätszusage (dokumentiert, DeepSeek-Befund 1).
+Procedure.i SysUmbenennenOhneUeberschreiben(alt.s, neu.s)
+  Protected st.SysStat, e
+  If SysRenamex(alt, neu, #SYS_RENAME_EXCL) = 0 : ProcedureReturn 0 : EndIf
+  e = SysErrno()
+  If e = #SYS_ENOTSUP Or e = #SYS_EINVAL
+    If SysInfo(neu, @st) : ProcedureReturn #SYS_EEXIST : EndIf
+    If SysRename(alt, neu) = 0 : ProcedureReturn 0 : EndIf
+    ProcedureReturn SysErrno()
+  EndIf
+  ProcedureReturn e
+EndProcedure
+
+; Ersetzen (nur nach ausdrücklicher Zustimmung). Rückgabe 0 ok, sonst errno.
+Procedure.i SysUmbenennenErsetzen(alt.s, neu.s)
+  If SysRename(alt, neu) = 0 : ProcedureReturn 0 : EndIf
+  ProcedureReturn SysErrno()
+EndProcedure
+
+Procedure.s SysFehlerText(e.i)
+  Select e
+    Case 0 : ProcedureReturn ""
+    Case #SYS_ENOSPC : ProcedureReturn "Kein Platz mehr auf dem Ziel"
+    Case 13, 1 : ProcedureReturn "Keine Berechtigung"
+    Case #SYS_ENOENT : ProcedureReturn "Nicht gefunden"
+    Case #SYS_EEXIST : ProcedureReturn "Ziel existiert bereits"
+    Case #SYS_EXDEV : ProcedureReturn "Anderes Laufwerk"
+    Case 30 : ProcedureReturn "Nur lesbares Laufwerk"
+    Case 63 : ProcedureReturn "Name zu lang"
+    Case 66 : ProcedureReturn "Ordner ist nicht leer"
+    Case 5 : ProcedureReturn "Ein-/Ausgabefehler"
+  EndSelect
+  ProcedureReturn "Systemfehler " + Str(e)
+EndProcedure
+
+; Zufälliger Zwischenname mit festem Merkmal (Startbereinigung erkennt nur diese)
+#SYS_TMP_PRAEFIX$ = ".simplinc-pb-tmp-"
+Procedure.s SysZwischenName()
+  ProcedureReturn #SYS_TMP_PRAEFIX$ + Str(SysGetpid()) + "-" + Hex(Random($7FFFFFFF)) + Hex(Random($7FFFFFFF))
+EndProcedure
+
+; macOS-Papierkorb (NSFileManager), threadfest mit eigenem Autorelease-Pool. Rückgabe #True bei Erfolg.
+Procedure.i SysInDenPapierkorb(pfad.s)
+  Protected pool, fm, url, ok
+  pool = CocoaMessage(0, 0, "NSAutoreleasePool new")
+  fm = CocoaMessage(0, 0, "NSFileManager defaultManager")
+  url = CocoaMessage(0, 0, "NSURL fileURLWithPath:$", @pfad)
+  If fm And url
+    ok = CocoaMessage(0, fm, "trashItemAtURL:", url, "resultingItemURL:", 0, "error:", 0)
+  EndIf
+  CocoaMessage(0, pool, "drain")
+  ProcedureReturn Bool(ok <> 0)
+EndProcedure
