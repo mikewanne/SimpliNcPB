@@ -201,7 +201,7 @@ Abschnitt 11 aktualisieren). Bekannt offen sind:
   `mikewanne/Wissen`, privat).
 
 ## Verlauf
-- 20.12.2026 · Claude · 0.4.2 · Weiße Streifen beim Teiler-Ziehen endgültig behoben: Umbau in CATransaction begin/commit (per Video gemessen 40 → 0 Streifenbilder), Teiler per 10-ms-Takt statt Schleife; Messwerkzeug `wackeln` + Video-Auswertung (Wiki bausteine/gui-test)
+- 20.12.2026 · Claude · 0.4.2 · Weiße Streifen beim Teiler-Ziehen endgültig behoben: Umbau in CATransaction begin/commit (per Video gemessen 40 → 0 Streifenbilder), Teiler per 10-ms-Takt statt Schleife – **von Mike bestätigt: „sauber, sehr gut“**; Messwerkzeug `wackeln` + Video-Auswertung (Wiki bausteine/gui-test)
 - 20.12.2026 · Claude · 0.4.1 · Mike-Rückmeldung: helle Streifen beim Teiler-/Fensterziehen behoben (MacJetztAnzeigen, Ebenenfarbe), Liste springt beim Auto-Aktualisieren nicht mehr nach oben; Mike muss beides noch bestätigen
 - 20.12.2026 · Claude · Übergabe vervollständigt, App in den Projektordner gelegt, Wiki um Bausteine aus diesem Projekt ergänzt
 - 20.12.2026 · Claude + Sonnet · Funktionsliste (475 Funktionen), Umzug nach ~/Projects/SimpliNcPB, 0.4.0 Original-Treue: Konflikt/Fehler/Laufwerk, Kontextmenü, Rückgängig, App-Bündel, Auto-Aktualisieren, Einstellungsdialog (Sonnet), Einstellungen wirksam
