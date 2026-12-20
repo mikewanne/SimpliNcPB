@@ -3,7 +3,7 @@
 ; Stufe 1: anschauen und navigieren. Verändernde Dateiaktionen folgen in Stufe 2 (Knöpfe schon sichtbar, ausgegraut).
 EnableExplicit
 
-#VERSION$ = "0.4.1"
+#VERSION$ = "0.4.2"
 #APPNAME$ = "SimpliNC PB"
 
 XIncludeFile "src/werkzeugkasten.pbi"
@@ -303,7 +303,7 @@ Procedure MitteKnoepfe(x.i, y.i, senkrecht.i, laenge.i)
   Next
 EndProcedure
 
-Procedure Anordnen()
+Procedure AnordnenInnen()
   MitteB = IIfI(Einst\ZeigeMittelsteg, IIfI(Bool(Einst\KnopfGroesse = "small"), 46, 50), 0)
   Protected fb = WindowWidth(#Fenster), fh = WindowHeight(#Fenster), lb, x0, w, h, lw, th, schmal, breit, gewollt
   Protected Dim u.i(5), i, ub, ux, reihen, untenH, proReihe
@@ -370,9 +370,17 @@ Procedure Anordnen()
   EndIf
 EndProcedure
 
+; Der ganze Umbau (Größen ändern + neu zeichnen) geht als EIN Schritt an macOS. Sonst zeigt macOS Zwischenstände:
+; Gadgets schon verschoben, Listen noch nicht neu gezeichnet → weiße Streifen beim Ziehen (Mikes Video 20.12.2026;
+; per Video gemessen: ohne 38–44 Streifenbilder von 180, mit 0).
+Procedure Anordnen()
+  CocoaMessage(0, 0, "CATransaction begin")
+  AnordnenInnen()
+  CocoaMessage(0, 0, "CATransaction commit")
+EndProcedure
+
 Procedure GroesseGeaendert()
   Anordnen()
-  MacJetztAnzeigen(#Fenster)                 ; Größe und Inhalt gemeinsam zeigen (keine hellen Streifen)
 EndProcedure
 
 ; --- Thema / Einstellungen -------------------------------------------------------------------------------------------
@@ -661,24 +669,29 @@ Procedure ListenEreignis(s.i, typ.i)
 EndProcedure
 
 Declare GriffEreignis(typ.i)
+Global GriffAltX.i, GriffAltY.i
 Procedure GriffVerfolgen()
-  ; Teiler ziehen: Mausposition selbst abfragen, solange die linke Taste gedrückt ist
-  Protected altX = -99999, altY = -99999, mx, my, start.q
+  ; Teiler ziehen: Nach DragStart meldet macOS keine MouseMove mehr. Früher hielt hier eine eigene Schleife die
+  ; Ereignisschleife an – dann erscheinen neue Listengrößen vor dem neuen Inhalt (weiße Streifen, Mikes Video
+  ; 20.12.2026). Jetzt führt ein 10-ms-Takt den Teiler nach; die App zeichnet dazwischen normal.
   GriffZiehen = #True
-  While CocoaMessage(0, 0, "NSEvent pressedMouseButtons") & 1
+  GriffAltX = -99999 : GriffAltY = -99999
+  AddWindowTimer(#Fenster, 5, 10)
+EndProcedure
+
+Procedure GriffTakt()
+  Protected mx, my
+  If CocoaMessage(0, 0, "NSEvent pressedMouseButtons") & 1
     mx = WindowMouseX(#Fenster) : my = WindowMouseY(#Fenster)
-    If mx <> altX Or my <> altY                 ; nur bei echter Bewegung neu anordnen
-      altX = mx : altY = my
-      start = ElapsedMilliseconds()
+    If mx <> GriffAltX Or my <> GriffAltY       ; nur bei echter Bewegung neu anordnen
+      GriffAltX = mx : GriffAltY = my
       GriffEreignis(#PB_EventType_MouseMove)
-      MacJetztAnzeigen(#Fenster)
-      Delay(MaxI(1, 8 - (ElapsedMilliseconds() - start)))
-    Else
-      Delay(8)
     EndIf
-  Wend
-  GriffZiehen = #False
-  Speichern()
+  Else
+    RemoveWindowTimer(#Fenster, 5)
+    GriffZiehen = #False
+    Speichern()
+  EndIf
 EndProcedure
 
 Procedure GriffEreignis(typ.i)
@@ -1102,6 +1115,8 @@ Procedure Verarbeite(ev.i)
         AuftraegeFuellen() : AktionTitel()
       ElseIf EventTimer() = 3
         RemoveWindowTimer(#Fenster, 3) : Meldung = "" : AktionTitel()
+      ElseIf EventTimer() = 5
+        GriffTakt()
       ElseIf EventTimer() = 4
         If GetWindowState(#Fenster) <> #PB_Window_Minimize And AuftraegeAktiv() = 0 And Not DialogOffen
           SignaturTakt(Seite(0)\Pfad, Seite(1)\Pfad, Bool(GetActiveWindow() >= 0), Seite(0)\Laedt, Seite(1)\Laedt)

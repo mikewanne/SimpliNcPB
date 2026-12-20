@@ -2,7 +2,7 @@
 
 **Für die nächste Instanz:** Diese Datei ist die vollständige Übergabe. Danach lesen: `FUNKTIONSLISTE.md` (Soll),
 `git log --oneline | head -20` (Ist) und das Wiki `~/Projects/Wissen/programmieren/purebasic/README.md`
-(Werkzeug `pb`, Fallen). Stand: **20.12.2026, Version 0.4.1**, letzter Bearbeiter Claude (Opus) mit Sonnet-Helfer.
+(Werkzeug `pb`, Fallen). Stand: **20.12.2026, Version 0.4.2**, letzter Bearbeiter Claude (Opus) mit Sonnet-Helfer.
 
 ## Auftrag (Mike, wörtlich)
 - 20.12.2026: „erstelle dafür ein Verzeichnis … und ich würde gerne diesen Dateimanager umgesetzt haben mit allen
@@ -172,6 +172,7 @@ Abschnitt 11 aktualisieren). Bekannt offen sind:
 - TAR-Link-Erkennung fehlt; nur für ZIP wird das Zentralverzeichnis ausgewertet.
 - RAR wird mit 7zz in einen neuen Unterordner ausgepackt, weil 7zz sonst überschreiben würde.
 - Meldungen erscheinen 4–5 s im Fenstertitel.
+- Ruckel-/Streifenprüfung nur per **Video** (`screencapture -v`, Einzelbilder mit ffmpeg, helle Spalten zählen). Einzelfotos frischen die Anzeige vorher auf und zeigen den Fehler nicht.
 
 ## Sackgassen und Erkenntnisse (Einzelheiten im Wiki PROBLEME.md)
 - Nach `DragStart` liefert macOS keine MouseMove mehr. Darum DragStart per `BindGadgetEvent` binden und intern selbst
@@ -200,6 +201,7 @@ Abschnitt 11 aktualisieren). Bekannt offen sind:
   `mikewanne/Wissen`, privat).
 
 ## Verlauf
+- 20.12.2026 · Claude · 0.4.2 · Weiße Streifen beim Teiler-Ziehen endgültig behoben: Umbau in CATransaction begin/commit (per Video gemessen 40 → 0 Streifenbilder), Teiler per 10-ms-Takt statt Schleife; Messwerkzeug `wackeln` + Video-Auswertung (Wiki bausteine/gui-test)
 - 20.12.2026 · Claude · 0.4.1 · Mike-Rückmeldung: helle Streifen beim Teiler-/Fensterziehen behoben (MacJetztAnzeigen, Ebenenfarbe), Liste springt beim Auto-Aktualisieren nicht mehr nach oben; Mike muss beides noch bestätigen
 - 20.12.2026 · Claude · Übergabe vervollständigt, App in den Projektordner gelegt, Wiki um Bausteine aus diesem Projekt ergänzt
 - 20.12.2026 · Claude + Sonnet · Funktionsliste (475 Funktionen), Umzug nach ~/Projects/SimpliNcPB, 0.4.0 Original-Treue: Konflikt/Fehler/Laufwerk, Kontextmenü, Rückgängig, App-Bündel, Auto-Aktualisieren, Einstellungsdialog (Sonnet), Einstellungen wirksam
