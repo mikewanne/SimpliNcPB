@@ -70,7 +70,9 @@ Procedure LeserLesen(*a.LeseAuftrag)
     AddElement(*a\Eintraege())
     *a\Eintraege()\Name = name
     *a\Eintraege()\Versteckt = Bool(Left(name, 1) = ".")
-    *a\Eintraege()\Datum = DirectoryEntryDate(verz, #PB_Date_Modified)
+    ; Datum wie Original P-16: Erstellungsdatum, sonst Änderungsdatum
+    *a\Eintraege()\Datum = DirectoryEntryDate(verz, #PB_Date_Created)
+    If *a\Eintraege()\Datum <= 0 : *a\Eintraege()\Datum = DirectoryEntryDate(verz, #PB_Date_Modified) : EndIf
     If DirectoryEntryAttributes(verz) & #PB_FileSystem_Link
       voll = pfad + name
       If FileSize(voll) = -2              ; Link auf einen Ordner: wie ein Ordner öffnen
@@ -81,6 +83,12 @@ Procedure LeserLesen(*a.LeseAuftrag)
       EndIf
     ElseIf DirectoryEntryType(verz) = #PB_DirectoryEntry_Directory
       *a\Eintraege()\Typ = #Typ_Ordner
+      CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+        If LCase(Right(name, 4)) = ".app"            ; App-Bündel: wie Datei, nicht betretbar (Original P-13)
+          *a\Eintraege()\Typ = #Typ_Datei
+          *a\Eintraege()\App = #True
+        EndIf
+      CompilerEndIf
     Else
       *a\Eintraege()\Typ = #Typ_Datei
       *a\Eintraege()\Groesse = DirectoryEntrySize(verz)

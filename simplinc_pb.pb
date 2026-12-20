@@ -472,6 +472,8 @@ Procedure KontextMenue()
   DisplayPopupMenu(#M_Kontext, WindowID(#Fenster))
 EndProcedure
 
+XIncludeFile "src/ui/kontext.pbi"
+
 Procedure MenueEreignis(m.i)
   Protected *l.Liste = @Seite(Aktiv), p.s, i
   Select m
@@ -524,6 +526,7 @@ Procedure MenueEreignis(m.i)
       MessageRequester(#APPNAME$, #APPNAME$ + " " + #VERSION$ + #LF$ + "Zweispalten-Dateimanager in PureBasic" + #LF$ + "Schwester von SimpliNC")
     Case #PB_Menu_Quit : Beenden = #True
     Default
+      If KontextEreignis(m) : ProcedureReturn : EndIf
       If m >= #MP_FavoritWeg And m < #MP_FavoritWeg + 999
         If SelectElement(Einst\Lesezeichen(), m - #MP_FavoritWeg)
           DeleteElement(Einst\Lesezeichen()) : Speichern() : OrteNeu()
@@ -637,7 +640,7 @@ Procedure ListenEreignis(s.i, typ.i)
     Case #LA_Oeffnen : Oeffnen(s)
     Case #LA_Hoch : Hoch(s)
     Case #LA_SeiteWechseln : SeiteAktivieren(1 - s)
-    Case #LA_Kontext : SeiteAktivieren(s) : ListeZeichnen(@Seite(s)) : KontextMenue()
+    Case #LA_Kontext : SeiteAktivieren(s) : ListeZeichnen(@Seite(s)) : KontextMenueZeigen(s, Seite(s)\KontextZeile)
     Case #LA_SortGeaendert : ListeZeichnen(@Seite(s)) : Speichern()
     Case #LA_BreiteGeaendert
       ListenZeichnen()

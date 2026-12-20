@@ -61,6 +61,7 @@ Procedure.s AktionArtText(art.i)
     Case #Art_Papierkorb : ProcedureReturn "Papierkorb"
     Case #Art_Packen : ProcedureReturn "Packen"
     Case #Art_Auspacken : ProcedureReturn "Auspacken"
+    Case #Art_Rueckgaengig : ProcedureReturn "Rückgängig"
   EndSelect
 EndProcedure
 
@@ -403,7 +404,9 @@ Procedure MeldungZeigen(text.s, ms.i = 4000)
   AddWindowTimer(#Fenster, 3, ms)
 EndProcedure
 
+Declare KontextLetzteMerken(*a.Auftrag)
 Procedure AktionAuftragFertig(*a.Auftrag)
+  KontextLetzteMerken(*a)
   If *a\KopiertStattVerschoben : MeldungZeigen("Anderes Laufwerk: kopiert statt verschoben.") : EndIf
   AuftraegePlanen()
   AktionTitel()

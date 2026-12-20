@@ -46,6 +46,7 @@ Structure Liste
   ZiehRollOben.i
   KopfKlickSpalte.i
   ZiehKandidat.i            ; Zeile, auf der ein normaler Klick begann (-1 = keiner)
+  KontextZeile.i            ; Zeile des letzten Rechtsklicks (-1 = freie Fläche)
   ZiehX.i
   ZiehY.i
   MausEinheit.i             ; -1 unbekannt, 0 Punkte, 1 Pixel (selbst gemessen, siehe ListeMaus)
@@ -307,8 +308,15 @@ Procedure ListeZeichnen(*l.Liste)
         ListeTextKurz(EtrArt(@*l\Zeile(i)), xGr - xArt - Int(10 * S), @k)
         DrawText(xArt + Int(6 * S), ty, k\s, vg)
       EndIf
-      If LZeigeGroesse And *l\Zeile(i)\Typ <> #Typ_Ordner
-        txt = FmtGroesse(*l\Zeile(i)\Groesse)
+      If LZeigeGroesse
+        ; wie Original P-14: Ordner „?“, App „—“, Datei Größe
+        If *l\Zeile(i)\Typ = #Typ_Ordner
+          txt = "?"
+        ElseIf *l\Zeile(i)\App
+          txt = "—"
+        Else
+          txt = FmtGroesse(*l\Zeile(i)\Groesse)
+        EndIf
         DrawText(xDat - Int(8 * S) - TextWidth(txt), ty, txt, vg)
       EndIf
       If LZeigeDatum
@@ -534,7 +542,8 @@ Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
     Case #PB_EventType_RightButtonDown
       ListeMaus(*l, fenster, @mx, @my)
       zeile = ListeZeileBei(*l, my)
-      If zeile >= 0 And zeile < *l\Anzahl : *l\Cursor = zeile : EndIf
+      *l\KontextZeile = -1
+      If zeile >= 0 And zeile < *l\Anzahl : *l\Cursor = zeile : *l\KontextZeile = zeile : EndIf
       ProcedureReturn #LA_Kontext
 
     Case #PB_EventType_MouseWheel

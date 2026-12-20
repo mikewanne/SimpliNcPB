@@ -1188,3 +1188,19 @@ ProcedureUnit FreierName_zaehlt_hoch()
   Assert(AuftragFreierName(T + "z", "a.tar.gz") = "a.tar (2).gz", "letzte Endung")
   Assert(AuftragFreierName(T + "z", "neu.txt") = "neu (2).txt", "ohne Vorgänger")
 EndProcedureUnit
+
+ProcedureUnit Rueckgaengig_nach_Verschieben()
+  Protected *a.Auftrag, *u.Auftrag, NewList r.s()
+  Datei(T + "q/eins.txt", "EINS") : Datei(T + "q/zwei.txt", "ZWEI")
+  *a = Neu2(#Art_Verschieben, T + "z", T + "q/eins.txt", T + "q/zwei.txt")
+  AuftragSofort(*a)
+  Assert(ListSize(*a\Rueck()) = 2, "zwei Einträge für Rückgängig gemerkt: " + Str(ListSize(*a\Rueck())))
+  ; zwei.txt wird danach verändert (anderer Inode) → darf NICHT zurückgeschoben werden
+  DeleteFile(T + "z/zwei.txt") : Datei(T + "z/zwei.txt", "NEU")
+  ForEach *a\Rueck() : AddElement(r()) : r() = *a\Rueck() : Next
+  *u = AuftragNeu(#Art_Rueckgaengig, "", r())
+  AuftragSofort(*u)
+  Assert(Bool(Inhalt(T + "q/eins.txt") = "EINS") And Bool(FileSize(T + "z/eins.txt") = -1), "eins zurück am Ursprung")
+  Assert(Bool(Inhalt(T + "z/zwei.txt") = "NEU") And Bool(FileSize(T + "q/zwei.txt") = -1), "veränderte zwei bleibt, nichts überschrieben")
+  Assert(*u\Status = #St_Fehler And ListSize(*u\Probleme()) = 1, "eine Meldung für zwei")
+EndProcedureUnit

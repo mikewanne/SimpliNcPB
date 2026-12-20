@@ -11,6 +11,7 @@ Enumeration AuftragArt
   #Art_Papierkorb
   #Art_Packen
   #Art_Auspacken
+  #Art_Rueckgaengig     ; letzte Verschiebung zurück (Original UndoMoveTask): Quellen = "ziel<TAB>dev:ino<TAB>ursprung"
 EndEnumeration
 
 Enumeration AuftragStatus
@@ -86,6 +87,7 @@ Structure Auftrag
   LetzteMeldung.q
   Uebersprungen.i
   KopiertStattVerschoben.i   ; Verschieben auf ein anderes Laufwerk wurde zum Kopieren (wie Original K-31)
+  List Rueck.s()             ; erfolgreich verschobene Einträge für „Rückgängig“ (ziel, dev:ino, ursprung)
 EndStructure
 
 Prototype.i AuftragFrageProto(*a.Auftrag, *f.Frage)
@@ -845,9 +847,18 @@ Procedure AuftragThread(*a.Auftrag)
           If AuftragFragen(*a, @f) <> #A_Ja : *a\Abbrechen = #True : EndIf
         EndIf
       EndIf
+      Protected qs.SysStat, zs.SysStat, zpfad.s
       ForEach *a\Quellen()
         If *a\Abbrechen : Break : EndIf
+        SysInfo(*a\Quellen(), @qs)
         AuftragElement(*a, *a\Quellen(), *a\ZielOrdner, PfadName(*a\Quellen()), Bool(*a\Art = #Art_Verschieben))
+        ; Für „Rückgängig“ merken: nur wenn am Ziel nachweislich derselbe Eintrag liegt (Gerät + Inode)
+        If *a\Art = #Art_Verschieben
+          zpfad = AuftragVerbinden(*a\ZielOrdner, PfadName(*a\Quellen()))
+          If SysInfo(zpfad, @zs) And zs\Dev = qs\Dev And zs\Ino = qs\Ino And Not SysInfo(*a\Quellen(), @qs)
+            AddElement(*a\Rueck()) : *a\Rueck() = zpfad + Chr(9) + Str(zs\Dev) + ":" + Str(zs\Ino) + Chr(9) + PfadEltern(*a\Quellen())
+          EndIf
+        EndIf
       Next
     Case #Art_Papierkorb
       *a\DateienGesamt = ListSize(*a\Quellen())
@@ -890,6 +901,23 @@ Procedure AuftragThread(*a.Auftrag)
       AuftragPacken(*a)
     Case #Art_Auspacken
       AuftragAuspacken(*a)
+    Case #Art_Rueckgaengig
+      ; Jeden Eintrag nur zurückschieben, wenn er noch derselbe ist; nie etwas am Ursprung überschreiben
+      Protected ziel.s, ident.s, ursprung.s, st.SysStat, e
+      *a\DateienGesamt = ListSize(*a\Quellen())
+      ForEach *a\Quellen()
+        ziel = StringField(*a\Quellen(), 1, Chr(9)) : ident = StringField(*a\Quellen(), 2, Chr(9)) : ursprung = StringField(*a\Quellen(), 3, Chr(9))
+        AuftragAktuell(*a, ziel)
+        If Not SysInfo(ziel, @st) Or Str(st\Dev) + ":" + Str(st\Ino) <> ident
+          AuftragProblem(*a, "Nicht zurückgeschoben (inzwischen verändert oder entfernt): " + ziel) : Continue
+        EndIf
+        e = SysUmbenennenOhneUeberschreiben(ziel, AuftragVerbinden(ursprung, PfadName(ziel)))
+        If e = 0
+          *a\DateienFertig + 1
+        Else
+          AuftragProblem(*a, SysFehlerText(e) + ": " + AuftragVerbinden(ursprung, PfadName(ziel)))
+        EndIf
+      Next
   EndSelect
   *a\EndeMs = ElapsedMilliseconds()
   LockMutex(AuftragMutex)

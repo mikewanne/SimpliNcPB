@@ -1,0 +1,723 @@
+﻿; einstellungen_dialog.pbi – Einstellungsdialog wie SimpliNC (ui/dialogs.py, SettingsDialog), FUNKTIONSLISTE E-01…E-30
+; Claude, 20.12.2026. Modal über DialogOeffnen/DialogWarten (dialoge.pbi, Fenster #D_Fenster); Gadget-Nummern ab 700.
+; Der Dialog arbeitet auf einer Kopie und übernimmt erst bei „Speichern“ die Felder aus E-30 nach *e.
+; Texte und Hinweise sind wörtlich aus dem Original. Voraussetzung: werkzeugkasten, einstellungen, thema, dialoge.
+EnableExplicit
+
+Enumeration EinstDialogGadgets 700
+  #EI_Reiter
+  ; Darstellung
+  #EI_Thema
+  #EI_Vorschau
+  #EI_SystemSchrift
+  #EI_SchriftName
+  #EI_SchriftGroesse
+  #EI_OrdnerFett
+  #EI_DateienFett
+  #EI_SchriftReset
+  #EI_Hervorheben
+  #EI_Kompakt
+  #EI_Komfort
+  ; Fenster
+  #EI_Anzahl
+  #EI_Untereinander
+  #EI_Mittelsteg
+  #EI_Knoepfe
+  #EI_Pfadzeilen
+  #EI_PfadTitel
+  #EI_Spaltenkoepfe
+  #EI_Art
+  #EI_Groesse
+  #EI_Datum
+  #EI_Fusszeilen
+  #EI_Frei
+  ; Seitenleiste
+  #EI_Leiste
+  #EI_LeisteSchrift
+  #EI_Filter
+  ; Programme
+  #EI_Scroll
+  #EI_Schonend
+  #EI_Ablegen
+  #EI_Protokoll
+  #EI_ProtokollOrdner
+  #EI_Editor
+  #EI_EditorWahl
+  #EI_EditorAuto
+  #EI_TermTerminal
+  #EI_TermITerm
+  #EI_ArgsCodex
+  #EI_ArgsClaude
+  #EI_ArgsMuse
+  ; Entwickler
+  #EI_HoehenAnpassen
+  ; Knöpfe
+  #EI_Abbrechen
+  #EI_Speichern
+EndEnumeration
+
+; Layout des Reiters, der gerade gebaut wird (x/Breite der Gruppenrahmen, aktuelle Zeile, laufende Gruppe)
+Global ED_x.i, ED_b.i, ED_Y.i, ED_Top.i, ED_Rahmen.i
+#ED_LabelB = 128
+
+; --- kleine Helfer -----------------------------------------------------------------------------------------------------
+
+; Bricht Text für Tooltips an Wortgrenzen um (harte Zeilenumbrüche bleiben).
+Procedure.s EinstUmbruch(text.s, spalten.i = 70)
+  Protected ergebnis.s, absatz.s, zeile.s, wort.s, a, w, nA, nW
+  nA = CountString(text, #LF$) + 1
+  For a = 1 To nA
+    absatz = StringField(text, a, #LF$)
+    zeile = ""
+    nW = CountString(absatz, " ") + 1
+    For w = 1 To nW
+      wort = StringField(absatz, w, " ")
+      If zeile = ""
+        zeile = wort
+      ElseIf Len(zeile) + 1 + Len(wort) > spalten
+        ergebnis + zeile + #LF$
+        zeile = wort
+      Else
+        zeile + " " + wort
+      EndIf
+    Next
+    ergebnis + zeile
+    If a < nA : ergebnis + #LF$ : EndIf
+  Next
+  ProcedureReturn ergebnis
+EndProcedure
+
+; Höhe eines umbrechenden Textes in der Standardschrift der Gadgets bei gegebener Breite.
+Procedure.i EinstTextHoehe(text.s, breite.i)
+  Protected zeilen = 0, absatz.s, zeile.s, wort.s, probe.s, a, w, nA, nW, th = 16, fid
+  If StartDrawing(WindowOutput(#D_Fenster))
+    fid = GetGadgetFont(#PB_Default)
+    If fid : DrawingFont(fid) : EndIf
+    th = TextHeight("Ägy")
+    nA = CountString(text, #LF$) + 1
+    For a = 1 To nA
+      absatz = StringField(text, a, #LF$)
+      zeilen + 1
+      zeile = ""
+      nW = CountString(absatz, " ") + 1
+      For w = 1 To nW
+        wort = StringField(absatz, w, " ")
+        If zeile = ""
+          zeile = wort
+        Else
+          probe = zeile + " " + wort
+          If TextWidth(probe) > breite - 8
+            zeilen + 1
+            zeile = wort
+          Else
+            zeile = probe
+          EndIf
+        EndIf
+      Next
+    Next
+    StopDrawing()
+  Else
+    zeilen = Len(text) / 60 + 1
+  EndIf
+  ProcedureReturn zeilen * (th + 2) + 4
+EndProcedure
+
+Procedure.s EinstSystemSchrift()
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    ProcedureReturn "Helvetica Neue"
+  CompilerElse
+    ProcedureReturn "Sans"
+  CompilerEndIf
+EndProcedure
+
+; Installierte Schriftfamilien (macOS: NSFontManager availableFontFamilies), alphabetisch ohne Groß/Klein.
+Procedure EinstSchriftenLaden(List familien.s())
+  ClearList(familien())
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    Protected verwalter = CocoaMessage(0, 0, "NSFontManager sharedFontManager")
+    Protected feld = CocoaMessage(0, verwalter, "availableFontFamilies")
+    Protected anzahl = CocoaMessage(0, feld, "count"), i, eintrag, *utf, name.s
+    For i = 0 To anzahl - 1
+      eintrag = CocoaMessage(0, feld, "objectAtIndex:", i)
+      If eintrag
+        *utf = CocoaMessage(0, eintrag, "UTF8String")
+        If *utf
+          name = PeekS(*utf, -1, #PB_UTF8)
+          If name <> "" And Left(name, 1) <> "."
+            AddElement(familien()) : familien() = name
+          EndIf
+        EndIf
+      EndIf
+    Next
+  CompilerElse
+    AddElement(familien()) : familien() = "Sans"
+    AddElement(familien()) : familien() = "Serif"
+    AddElement(familien()) : familien() = "Monospace"
+  CompilerEndIf
+  SortList(familien(), #PB_Sort_Ascending | #PB_Sort_NoCase)
+EndProcedure
+
+; iTerm2 gilt als installiert, wenn in /Applications oder ~/Applications ein Paket „iTerm*.app“ mit der Kennung
+; com.googlecode.iterm2 liegt (E-27).
+Procedure.i EinstITermDa()
+  Protected ordner.s, d, name.s, pfad.s, prog, ausgabe.s, i
+  For i = 0 To 1
+    If i = 0 : ordner = "/Applications/" : Else : ordner = GetHomeDirectory() + "Applications/" : EndIf
+    d = ExamineDirectory(#PB_Any, ordner, "*")
+    If d
+      While NextDirectoryEntry(d)
+        name = DirectoryEntryName(d)
+        If Left(name, 5) = "iTerm" And Right(name, 4) = ".app"
+          pfad = ordner + name + "/Contents/Info.plist"
+          prog = RunProgram("/usr/bin/plutil", "-extract CFBundleIdentifier raw -o - " + Chr(34) + pfad + Chr(34), "", #PB_Program_Open | #PB_Program_Read)
+          If prog
+            ausgabe = ""
+            While ProgramRunning(prog) Or AvailableProgramOutput(prog)
+              If AvailableProgramOutput(prog)
+                ausgabe + ReadProgramString(prog)
+              Else
+                Delay(1)
+              EndIf
+            Wend
+            CloseProgram(prog)
+            If Trim(ausgabe) = "com.googlecode.iterm2"
+              FinishDirectory(d)
+              ProcedureReturn #True
+            EndIf
+          EndIf
+        EndIf
+      Wend
+      FinishDirectory(d)
+    EndIf
+  Next
+  ProcedureReturn #False
+EndProcedure
+
+; Protokollordner (E-25): Testordner → {Konfig}/error-logs, sonst Systemordner für Protokolle.
+Procedure.s EinstProtokollOrdner()
+  Protected d.s = GetEnvironmentVariable("SIMPLINC_PB_CONFIG_DIR")
+  If d <> "" : ProcedureReturn RTrim(d, "/") + "/error-logs" : EndIf
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    ProcedureReturn GetHomeDirectory() + "Library/Logs/SimpliNC PB"
+  CompilerElse
+    d = GetEnvironmentVariable("XDG_STATE_HOME")
+    If d = "" : d = GetHomeDirectory() + ".local/state" : EndIf
+    ProcedureReturn d + "/SimpliNC PB"
+  CompilerEndIf
+EndProcedure
+
+Procedure EinstPlatzhalter(id.i, text.s)
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    CocoaMessage(0, GadgetID(id), "setPlaceholderString:$", @text)
+  CompilerEndIf
+EndProcedure
+
+Procedure.s EinstThemaWert(index.i)
+  Select index
+    Case 1 : ProcedureReturn "light"
+    Case 2 : ProcedureReturn "dark"
+    Case 3 : ProcedureReturn "gruvbox"
+    Case 4 : ProcedureReturn "tokyo-night"
+    Case 5 : ProcedureReturn "dracula"
+  EndSelect
+  ProcedureReturn "system"
+EndProcedure
+
+Procedure.i EinstThemaIndex(wert.s)
+  Select LCase(wert)
+    Case "light", "hell" : ProcedureReturn 1
+    Case "dark", "dunkel" : ProcedureReturn 2
+    Case "gruvbox" : ProcedureReturn 3
+    Case "tokyo-night" : ProcedureReturn 4
+    Case "dracula" : ProcedureReturn 5
+  EndSelect
+  ProcedureReturn 0                       ; unbekannt → erster Eintrag
+EndProcedure
+
+; --- Zeilen und Gruppen -------------------------------------------------------------------------------------------------
+
+Procedure EinstGruppe(titel.s)
+  ED_Top = ED_Y
+  ED_Rahmen = FrameGadget(#PB_Any, ED_x, ED_Y, ED_b, 40, titel)
+  ED_Y + 28
+EndProcedure
+
+Procedure EinstGruppeEnde()
+  Protected h = ED_Y - ED_Top + 2
+  ResizeGadget(ED_Rahmen, #PB_Ignore, #PB_Ignore, #PB_Ignore, h)
+  ED_Y = ED_Top + h + 12
+EndProcedure
+
+Procedure EinstKasten(id.i, text.s, zustand.i, tipp.s = "", zeilen.i = 1)
+  Protected h = 22
+  If zeilen > 1 : h = 38 : EndIf
+  CheckBoxGadget(id, ED_x + 14, ED_Y, ED_b - 28, h, text)
+  SetGadgetState(id, IIfI(Bool(zustand <> 0), #PB_Checkbox_Checked, #PB_Checkbox_Unchecked))
+  If tipp <> "" : GadgetToolTip(id, EinstUmbruch(tipp)) : EndIf
+  ED_Y + h + 10
+EndProcedure
+
+Procedure EinstBeschriftung(text.s, hoehe.i = 24)
+  TextGadget(#PB_Any, ED_x + 14, ED_Y + (hoehe - 17) / 2, #ED_LabelB - 6, 18, text)
+EndProcedure
+
+; Beschriftung links, Auswahlliste rechts (E-03: wächst in der Breite, mindestens 230)
+Procedure EinstAuswahl(id.i, beschriftung.s, tipp.s = "")
+  EinstBeschriftung(beschriftung, 26)
+  ComboBoxGadget(id, ED_x + 14 + #ED_LabelB, ED_Y, ED_b - 28 - #ED_LabelB, 26)
+  If tipp <> "" : GadgetToolTip(id, EinstUmbruch(tipp)) : EndIf
+  ED_Y + 36
+EndProcedure
+
+Procedure EinstFeld(id.i, beschriftung.s, text.s, platzhalter.s = "", tipp.s = "", nurLesen.i = #False)
+  EinstBeschriftung(beschriftung, 24)
+  StringGadget(id, ED_x + 14 + #ED_LabelB, ED_Y, ED_b - 28 - #ED_LabelB, 24, text, IIfI(Bool(nurLesen <> 0), #PB_String_ReadOnly, 0))
+  If platzhalter <> "" : EinstPlatzhalter(id, platzhalter) : EndIf
+  If tipp <> "" : GadgetToolTip(id, EinstUmbruch(tipp)) : EndIf
+  ED_Y + 34
+EndProcedure
+
+; Hinweistext über die ganze Gruppenbreite (umbrechend)
+Procedure EinstHinweis(text.s, einzug.i = 0)
+  Protected b = ED_b - 28 - einzug, h = EinstTextHoehe(text, ED_b - 28 - einzug)
+  TextGadget(#PB_Any, ED_x + 14 + einzug, ED_Y, b, h, text)
+  ED_Y + h + 10
+EndProcedure
+
+; Schriftgrößen-Liste (E-09/E-23): erster Eintrag = 0, dann 10…22 und ein gespeicherter Wert 8–22 einsortiert
+Procedure EinstGroessenFuellen(id.i, nullText.s, gespeichert.i)
+  Protected n, i
+  If gespeichert < 8 Or gespeichert > 22 : gespeichert = 0 : EndIf
+  AddGadgetItem(id, -1, nullText) : SetGadgetItemData(id, 0, 0)
+  For n = 8 To 22
+    If FindString(",10,11,12,13,14,15,16,18,20,22,", "," + Str(n) + ",") Or n = gespeichert
+      AddGadgetItem(id, -1, Str(n) + " pt")
+      SetGadgetItemData(id, CountGadgetItems(id) - 1, n)
+    EndIf
+  Next
+  SetGadgetState(id, 0)
+  For i = 0 To CountGadgetItems(id) - 1
+    If GetGadgetItemData(id, i) = gespeichert : SetGadgetState(id, i) : EndIf
+  Next
+EndProcedure
+
+Procedure.s EinstSchriftWahl()
+  If GetGadgetState(#EI_SystemSchrift) <> 0 Or GetGadgetState(#EI_SchriftName) < 0
+    ProcedureReturn EinstSystemSchrift()
+  EndIf
+  ProcedureReturn GetGadgetText(#EI_SchriftName)
+EndProcedure
+
+; --- Vorschau (E-06) ----------------------------------------------------------------------------------------------------
+
+Procedure EinstVorschauZeichnen()
+  Protected f.Farben, name.s, pt, fN, fF, skala.d, w, h, pad, y, x, th, zh, tw, t.s, rand
+  If Not IsGadget(#EI_Vorschau) : ProcedureReturn : EndIf
+  ThemaVorschauFarben(EinstThemaWert(GetGadgetState(#EI_Thema)), @f)
+  name = EinstSchriftWahl()
+  pt = GetGadgetItemData(#EI_SchriftGroesse, GetGadgetState(#EI_SchriftGroesse))
+  If pt <= 0 : pt = SchriftPunkte : EndIf
+  fN = LoadFont(#PB_Any, name, pt)
+  fF = LoadFont(#PB_Any, name, pt, #PB_Font_Bold)
+  If StartDrawing(CanvasOutput(#EI_Vorschau))
+    w = OutputWidth() : h = OutputHeight()
+    skala = w / MaxD(1, GadgetWidth(#EI_Vorschau))
+    If skala < 1 : skala = 1 : EndIf
+    rand = Int(skala)
+    Box(0, 0, w, h, f\Linie)
+    Box(rand, rand, w - 2 * rand, h - 2 * rand, f\Flaeche)
+    DrawingMode(#PB_2DDrawing_Transparent)
+    pad = Int(8 * skala)
+    DrawingFont(FontID(fN))
+    th = TextHeight("Ägy")
+    zh = th + Int(4 * skala)
+    ; Zeile 1: Ordner · Beispiel.txt · 12,4 MB
+    y = pad : x = pad
+    DrawingFont(FontID(IIfI(Bool(GetGadgetState(#EI_OrdnerFett) <> 0), fF, fN)))
+    DrawText(x, y, "Ordner", f\Ordner) : x + TextWidth("Ordner")
+    DrawingFont(FontID(fN))
+    t = " " + Chr($A0) + "·" + Chr($A0) + " "
+    DrawText(x, y, t, f\Text) : x + TextWidth(t)
+    DrawingFont(FontID(IIfI(Bool(GetGadgetState(#EI_DateienFett) <> 0), fF, fN)))
+    DrawText(x, y, "Beispiel.txt", f\Datei) : x + TextWidth("Beispiel.txt")
+    DrawingFont(FontID(fN))
+    DrawText(x, y, t, f\Text) : x + TextWidth(t)
+    DrawText(x, y, "12,4 MB", f\Info)
+    ; Zeile 2: Cursor (weiß auf select), markiert (#1a1206 auf #f59e0b, fest), Pfad (accent)
+    y + zh : x = pad
+    t = Chr($A0) + "Cursor" + Chr($A0)
+    tw = TextWidth(t)
+    Box(x, y, tw, th, f\Cursor)
+    DrawText(x, y, t, RGB(255, 255, 255)) : x + tw
+    t = Chr($A0) + " "
+    DrawText(x, y, t, f\Text) : x + TextWidth(t)
+    t = Chr($A0) + "markiert" + Chr($A0)
+    tw = TextWidth(t)
+    Box(x, y, tw, th, RGB($F5, $9E, $0B))
+    DrawText(x, y, t, RGB($1A, $12, $06)) : x + tw
+    t = Chr($A0) + " "
+    DrawText(x, y, t, f\Text) : x + TextWidth(t)
+    DrawText(x, y, "Pfad", f\Akzent)
+    ; Zeile 3: Zeichenprobe (zwei Leerzeichen vor den Ziffern)
+    y + zh
+    DrawText(pad, y, "ÄÖÜ äöü ß  0123456789", f\Text)
+    StopDrawing()
+  EndIf
+  If fN : FreeFont(fN) : EndIf
+  If fF : FreeFont(fF) : EndIf
+EndProcedure
+
+Procedure EinstSchriftZuruecksetzen()
+  Protected i, sys.s = EinstSystemSchrift()
+  SetGadgetState(#EI_SystemSchrift, #PB_Checkbox_Checked)
+  DisableGadget(#EI_SchriftName, #True)
+  SetGadgetState(#EI_SchriftGroesse, 0)
+  For i = 0 To CountGadgetItems(#EI_SchriftName) - 1
+    If GetGadgetItemText(#EI_SchriftName, i) = sys : SetGadgetState(#EI_SchriftName, i) : EndIf
+  Next
+EndProcedure
+
+; --- Reiter -------------------------------------------------------------------------------------------------------------
+
+Procedure EinstSeiteDarstellung(*k.Einstellungen, List familien.s())
+  Protected i, wahl = -1
+  EinstGruppe("Farbschema")
+  EinstAuswahl(#EI_Thema, "Farbschema", "Gruvbox: warme, gedämpfte Farben — angenehm bei Kunstlicht und abends. Tokyo Night: tiefes Nachtblau mit klaren Akzenten. Dracula: dunkel mit Lila und Cyan. Markierungen bleiben in jedem Schema bernsteinfarben.")
+  AddGadgetItem(#EI_Thema, -1, "System (hell/dunkel automatisch)")
+  AddGadgetItem(#EI_Thema, -1, "Hell")
+  AddGadgetItem(#EI_Thema, -1, "Dunkel")
+  AddGadgetItem(#EI_Thema, -1, "Gruvbox – warm, für Abend und Halbdunkel")
+  AddGadgetItem(#EI_Thema, -1, "Tokyo Night – tiefes Nachtblau")
+  AddGadgetItem(#EI_Thema, -1, "Dracula – dunkel mit Lila")
+  SetGadgetState(#EI_Thema, EinstThemaIndex(*k\Thema))
+  EinstBeschriftung("Vorschau", 24)
+  CanvasGadget(#EI_Vorschau, ED_x + 14 + #ED_LabelB, ED_Y, ED_b - 28 - #ED_LabelB, 96)
+  ED_Y + 106
+  EinstGruppeEnde()
+
+  EinstGruppe("Schrift")
+  EinstKasten(#EI_SystemSchrift, "Systemschrift verwenden", Bool(*k\SchriftName = ""))
+  EinstAuswahl(#EI_SchriftName, "Schriftart")
+  ForEach familien()
+    AddGadgetItem(#EI_SchriftName, -1, familien())
+  Next
+  If *k\SchriftName <> ""
+    For i = 0 To CountGadgetItems(#EI_SchriftName) - 1
+      If GetGadgetItemText(#EI_SchriftName, i) = *k\SchriftName : wahl = i : EndIf
+    Next
+  EndIf
+  If wahl < 0
+    For i = 0 To CountGadgetItems(#EI_SchriftName) - 1
+      If GetGadgetItemText(#EI_SchriftName, i) = EinstSystemSchrift() : wahl = i : EndIf
+    Next
+  EndIf
+  SetGadgetState(#EI_SchriftName, MaxI(0, wahl))
+  DisableGadget(#EI_SchriftName, Bool(GetGadgetState(#EI_SystemSchrift) <> 0))
+  EinstAuswahl(#EI_SchriftGroesse, "Schriftgröße")
+  EinstGroessenFuellen(#EI_SchriftGroesse, "Systemgröße", *k\SchriftGroesse)
+  EinstKasten(#EI_OrdnerFett, "Ordnernamen fett", *k\OrdnerFett, "Nur Ordnernamen in beiden Dateiseiten fett darstellen.")
+  EinstKasten(#EI_DateienFett, "Dateinamen fett", *k\DateienFett, "Nur Dateinamen in beiden Dateiseiten fett darstellen.")
+  ButtonGadget(#EI_SchriftReset, ED_x + 14 + #ED_LabelB, ED_Y, 170, 28, "Schrift zurücksetzen")
+  ED_Y + 38
+  EinstGruppeEnde()
+
+  EinstGruppe("Dateiliste")
+  EinstKasten(#EI_Hervorheben, "Ordner farblich hervorheben", *k\OrdnerHervorheben, "Ordnersymbol und Name in der Ordnerfarbe des Farbschemas · gilt für alle Dateifenster.")
+  EinstKasten(#EI_Kompakt, "Kompakte Ansicht", *k\Kompakt, "Weniger Abstand zwischen Dateizeilen, gleiche Schriftgröße. Ein kleiner Abstand um Text und Symbole bleibt erhalten.")
+  EinstKasten(#EI_Komfort, "Komfortabler Zeilenabstand", Bool(*k\Bequem <> 0 And *k\Kompakt = 0))
+  EinstGruppeEnde()
+EndProcedure
+
+Procedure EinstSeiteFenster(*k.Einstellungen)
+  EinstGruppe("Anordnung")
+  EinstAuswahl(#EI_Anzahl, "Dateifenster", "Anzahl der Dateifenster. 3 Fenster gibt es nur gestapelt (oben, Mitte, unten); nebeneinander bleibt es bei 2.")
+  AddGadgetItem(#EI_Anzahl, -1, "1 Fenster")
+  AddGadgetItem(#EI_Anzahl, -1, "2 Fenster")
+  AddGadgetItem(#EI_Anzahl, -1, "3 Fenster (nur gestapelt)")
+  If *k\FensterAnzahl >= 1 And *k\FensterAnzahl <= 3
+    SetGadgetState(#EI_Anzahl, *k\FensterAnzahl - 1)
+  Else
+    SetGadgetState(#EI_Anzahl, 1)
+  EndIf
+  EinstKasten(#EI_Untereinander, "Bei schmalem Fenster" + #LF$ + "Dateiseiten untereinander anzeigen", *k\AutoAnordnung, "Anordnung nach Fensterbreite und Schriftgröße. Aus: nebeneinander. Die äußere Fenstergröße bleibt unverändert; der Ansichtsknopf hat für die Sitzung Vorrang. Ändern dieser Option setzt die manuelle Anordnung zurück.", 2)
+  EinstKasten(#EI_Mittelsteg, "Mittelsteg anzeigen", *k\ZeigeMittelsteg, "Den Mittelsteg mit Kopieren, Verschieben, Papierkorb und den runden Funktionsknöpfen ein- oder ausblenden. Aus schafft mehr Dateifläche; alle Funktionen bleiben über das Rechtsklick-Menü erreichbar. Über das Zahnrad dort jederzeit wieder einschaltbar.")
+  EinstAuswahl(#EI_Knoepfe, "Mittlere Knöpfe")
+  AddGadgetItem(#EI_Knoepfe, -1, "Klein")
+  AddGadgetItem(#EI_Knoepfe, -1, "Groß")
+  SetGadgetState(#EI_Knoepfe, IIfI(Bool(*k\KnopfGroesse = "small"), 0, 1))
+  EinstGruppeEnde()
+
+  EinstGruppe("Kopf- und Fußzeilen")
+  EinstKasten(#EI_Pfadzeilen, "Pfadzeilen anzeigen", *k\ZeigePfadzeilen, "Die Pfadzeile über jeder Dateiseite ein- oder ausblenden. Aus schafft mehr Dateifläche; Verzeichnisse bleiben unverändert. Über das Zahnrad jederzeit wieder einschaltbar.")
+  EinstKasten(#EI_PfadTitel, "Pfad des aktiven Fensters in Titelleiste anzeigen", *k\PfadImTitel, "Der Ordnerpfad des aktiven Dateifensters steht hinter dem Programmnamen in der Titelleiste — aber nur, wenn dort nicht gerade die Frei-Anzeige steht. Schaltet zugleich die Pfadzeilen der Fenster aus (mehr Platz für Dateinamen).")
+  EinstKasten(#EI_Spaltenkoepfe, "Spaltenköpfe anzeigen", *k\ZeigeSpaltenkoepfe, "Die Kopfzeile mit Name, Art, Größe und Datum über jeder Dateiliste ein- oder ausblenden. Aus schafft mehr Platz für Dateien; Sortierung und Spaltenbreiten bleiben erhalten.")
+  EinstBeschriftung("Spalten", 22)
+  CheckBoxGadget(#EI_Art, ED_x + 14 + #ED_LabelB, ED_Y, 70, 22, "Art") : SetGadgetState(#EI_Art, IIfI(Bool(*k\ZeigeArt <> 0), #PB_Checkbox_Checked, #PB_Checkbox_Unchecked))
+  CheckBoxGadget(#EI_Groesse, ED_x + 14 + #ED_LabelB + 80, ED_Y, 80, 22, "Größe") : SetGadgetState(#EI_Groesse, IIfI(Bool(*k\ZeigeGroesse <> 0), #PB_Checkbox_Checked, #PB_Checkbox_Unchecked))
+  CheckBoxGadget(#EI_Datum, ED_x + 14 + #ED_LabelB + 170, ED_Y, 80, 22, "Datum") : SetGadgetState(#EI_Datum, IIfI(Bool(*k\ZeigeDatum <> 0), #PB_Checkbox_Checked, #PB_Checkbox_Unchecked))
+  ED_Y + 32
+  EinstHinweis("Name bleibt immer sichtbar. Gilt für beide Dateiseiten.")
+  EinstKasten(#EI_Fusszeilen, "Fußzeilen anzeigen", *k\ZeigeFusszeilen, "Die Fußzeile unter jeder Dateiliste (Ordner-/Dateienzähler und Frei-Anzeige) für alle Fenster ein- oder ausblenden. Aus schafft mehr Dateifläche; die Frei-Anzeige wandert dann in die Programm-Titelleiste.")
+  EinstAuswahl(#EI_Frei, "Frei-Anzeige", "Wo die Frei-Anzeige des aktiven Panels steht, wenn die Fußzeilen ausgeblendet sind: in der Programm-Titelleiste oder fest verankert unten in der Seitenleiste. Ist die Seitenleiste ausgeblendet, steht sie immer in der Titelleiste.")
+  AddGadgetItem(#EI_Frei, -1, "Titelleiste")
+  AddGadgetItem(#EI_Frei, -1, "Seitenleiste")
+  SetGadgetState(#EI_Frei, IIfI(Bool(*k\FreiAnzeige = "sidebar"), 1, 0))
+  EinstGruppeEnde()
+EndProcedure
+
+Procedure EinstSeiteLeiste(*k.Einstellungen)
+  EinstGruppe("Seitenleiste")
+  EinstKasten(#EI_Leiste, "Seitenleiste anzeigen", *k\ZeigeSeitenleiste, "Linke Seitenleiste mit Laufwerken und Favoriten. Ein Klick navigiert immer das aktive Dateifenster dorthin — Ersatz für den Favoriten-Stern bei ausgeblendetem Mittelsteg.")
+  EinstAuswahl(#EI_LeisteSchrift, "Schrift", "Eigene Schriftgröße für Laufwerke, Orte, Favoriten und den Schnellfilter in der Seitenleiste — unabhängig von der Schrift der Dateifenster.")
+  EinstGroessenFuellen(#EI_LeisteSchrift, "Wie Programmschrift", *k\SeitenleisteSchrift)
+  EinstGruppeEnde()
+
+  EinstGruppe("Schnellfilter")
+  EinstAuswahl(#EI_Filter, "Verhalten", "Bis zum Ordnerwechsel behalten: Der Schnellfilter bleibt stehen, wenn du kurz ins andere Dateifenster oder in eine andere App wechselst — erst ein anderer Ordner leert ihn." + #LF$ + "Beim Verlassen zurücksetzen: Ordnerwechsel, Klick ins andere Dateifenster oder Wechsel in eine andere App leeren ihn." + #LF$ + "Ein aktiver Filter steht immer als Hinweis im Dateifenster.")
+  AddGadgetItem(#EI_Filter, -1, "Bis zum Ordnerwechsel behalten")
+  AddGadgetItem(#EI_Filter, -1, "Beim Verlassen zurücksetzen")
+  SetGadgetState(#EI_Filter, IIfI(Bool(*k\FilterModus = "leave"), 1, 0))
+  EinstHinweis("Filterfeld unten in der Seitenleiste: tippen filtert das aktive Fenster, frühere Filter erscheinen grau (Return oder → übernimmt), Esc leert.")
+  EinstGruppeEnde()
+EndProcedure
+
+Procedure EinstSeiteProgramme(*k.Einstellungen)
+  Protected ordner.s, da.i
+  EinstGruppe("Dateioperationen")
+  EinstKasten(#EI_Schonend, "Schonende Dateioperationen" + #LF$ + "Geringe Systemlast", *k\Schonend, "", 2)
+  EinstKasten(#EI_Ablegen, "Beim Ziehen zwischen Fenstern auch auf Ordner ablegen" + #LF$ + "und Ordner nach 1 s Verweilen öffnen", *k\AufOrdnerAblegen, "", 2)
+  EinstKasten(#EI_Protokoll, "Fehlerprotokoll schreiben (maximal 5 Tage)", *k\Fehlerprotokoll)
+  EinstHinweis("Standard aus. Nur lokale Fehler, keine Dateiinhalte. Einträge bleiben maximal fünf Tage.")
+  ordner = EinstProtokollOrdner()
+  EinstFeld(#EI_ProtokollOrdner, "Protokollordner", ordner, "", ordner, #True)
+  EinstGruppeEnde()
+
+  EinstGruppe("Texteditor")
+  EinstFeld(#EI_Editor, "Anwendung", *k\Editor, "Automatisch – Systemeditor")
+  ButtonGadget(#EI_EditorWahl, ED_x + 14 + #ED_LabelB, ED_Y, 180, 28, "Anwendung auswählen …")
+  ButtonGadget(#EI_EditorAuto, ED_x + 14 + #ED_LabelB + 188, ED_Y, 110, 28, "Automatisch")
+  ED_Y + 38
+  EinstGruppeEnde()
+
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    EinstGruppe("Terminal für Agenten")
+    EinstBeschriftung("Terminal", 22)
+    OptionGadget(#EI_TermTerminal, ED_x + 14 + #ED_LabelB, ED_Y, 100, 22, "Terminal")
+    da = EinstITermDa()
+    If da
+      OptionGadget(#EI_TermITerm, ED_x + 14 + #ED_LabelB + 110, ED_Y, 200, 22, "iTerm2")
+      GadgetToolTip(#EI_TermITerm, EinstUmbruch("Agent-Terminals (Codex/Claude/Muse) in iTerm2 öffnen."))
+    Else
+      OptionGadget(#EI_TermITerm, ED_x + 14 + #ED_LabelB + 110, ED_Y, 200, 22, "iTerm2 (nicht installiert)")
+      DisableGadget(#EI_TermITerm, #True)
+      GadgetToolTip(#EI_TermITerm, EinstUmbruch("iTerm2 wurde in /Applications und ~/Applications nicht gefunden. Nach der Installation hier auswählbar."))
+    EndIf
+    If da And *k\Terminal = "iterm2"
+      SetGadgetState(#EI_TermITerm, #True)
+    Else
+      SetGadgetState(#EI_TermTerminal, #True)
+    EndIf
+    ED_Y + 32
+    EinstHinweis("Öffnet im Ordner des aktiven Dateifensters; der Agent arbeitet dort.", #ED_LabelB)
+    EinstGruppeEnde()
+  CompilerEndIf
+
+  EinstGruppe("Agent-Parameter")
+  EinstFeld(#EI_ArgsCodex, "Codex", *k\ArgsCodex, "Leer = ohne Parameter", "Zusätzliche Startparameter für „Terminal mit Codex öffnen“, z. B. --verbose. Leer lassen für normalen Start; mehrere Parameter mit Leerzeichen trennen.")
+  EinstFeld(#EI_ArgsClaude, "Claude", *k\ArgsClaude, "Leer = ohne Parameter", "Zusätzliche Startparameter für „Terminal mit Claude öffnen“, z. B. --verbose. Leer lassen für normalen Start; mehrere Parameter mit Leerzeichen trennen.")
+  EinstFeld(#EI_ArgsMuse, "Muse", *k\ArgsMuse, "Leer = ohne Parameter", "Zusätzliche Startparameter für „Terminal mit Muse öffnen“, z. B. --verbose. Leer lassen für normalen Start; mehrere Parameter mit Leerzeichen trennen.")
+  EinstHinweis("Werden beim Öffnen über „Terminal mit … öffnen“ angehängt; leere Felder starten normal.", #ED_LabelB)
+  EinstGruppeEnde()
+EndProcedure
+
+Procedure EinstSeiteEntwickler(*k.Einstellungen)
+  EinstGruppe("Experimentell")
+  EinstKasten(#EI_HoehenAnpassen, "Fensterhöhen dynamisch an den Inhalt anpassen", *k\HoehenAnpassen)
+  EinstHinweis("Nur untereinander angeordnete Dateifenster: Jedes Fenster ist nur so hoch wie seine Einträge plus zwei Leerzeilen (damit das Listenende sichtbar bleibt). Frei werdender Platz geht zuerst ans Fenster darunter, was unten übrig ist, wandert nach oben. Angepasst wird nach Ordnerwechsel, Filter und Größenänderung — nie beim bloßen Klick ins Fenster. Von Hand gezogene Höhen gelten nur bis zur nächsten Anpassung; aus schaltet die gespeicherten Höhen zurück.")
+  EinstGruppeEnde()
+EndProcedure
+
+; --- Werte zurückschreiben (E-30) ---------------------------------------------------------------------------------------
+
+Procedure EinstDialogLesen(*k.Einstellungen)
+  *k\Thema = EinstThemaWert(GetGadgetState(#EI_Thema))
+  If GetGadgetState(#EI_SystemSchrift) <> 0
+    *k\SchriftName = ""
+  Else
+    *k\SchriftName = GetGadgetText(#EI_SchriftName)
+  EndIf
+  *k\SchriftGroesse = GetGadgetItemData(#EI_SchriftGroesse, GetGadgetState(#EI_SchriftGroesse))
+  *k\OrdnerFett = Bool(GetGadgetState(#EI_OrdnerFett) <> 0)
+  *k\DateienFett = Bool(GetGadgetState(#EI_DateienFett) <> 0)
+  *k\Bequem = Bool(GetGadgetState(#EI_Komfort) <> 0)
+  *k\Kompakt = Bool(GetGadgetState(#EI_Kompakt) <> 0)
+  *k\OrdnerHervorheben = Bool(GetGadgetState(#EI_Hervorheben) <> 0)
+  *k\ZeigePfadzeilen = Bool(GetGadgetState(#EI_Pfadzeilen) <> 0)
+  *k\Schonend = Bool(GetGadgetState(#EI_Schonend) <> 0)
+  *k\AufOrdnerAblegen = Bool(GetGadgetState(#EI_Ablegen) <> 0)
+  *k\Fehlerprotokoll = Bool(GetGadgetState(#EI_Protokoll) <> 0)
+  *k\Editor = Trim(GetGadgetText(#EI_Editor))
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    *k\Terminal = IIfS(Bool(GetGadgetState(#EI_TermITerm) <> 0), "iterm2", "terminal")
+  CompilerEndIf                              ; Linux: Wahl gibt es nicht, gespeicherter Wert bleibt
+  *k\ArgsCodex = Trim(GetGadgetText(#EI_ArgsCodex))
+  *k\ArgsClaude = Trim(GetGadgetText(#EI_ArgsClaude))
+  *k\ArgsMuse = Trim(GetGadgetText(#EI_ArgsMuse))
+  *k\KnopfGroesse = IIfS(Bool(GetGadgetState(#EI_Knoepfe) = 0), "small", "large")
+  *k\ZeigeMittelsteg = Bool(GetGadgetState(#EI_Mittelsteg) <> 0)
+  *k\FensterAnzahl = GetGadgetState(#EI_Anzahl) + 1
+  If *k\FensterAnzahl < 1 Or *k\FensterAnzahl > 3 : *k\FensterAnzahl = 2 : EndIf
+  *k\ZeigeSpaltenkoepfe = Bool(GetGadgetState(#EI_Spaltenkoepfe) <> 0)
+  *k\ZeigeSeitenleiste = Bool(GetGadgetState(#EI_Leiste) <> 0)
+  *k\SeitenleisteSchrift = GetGadgetItemData(#EI_LeisteSchrift, GetGadgetState(#EI_LeisteSchrift))
+  *k\FilterModus = IIfS(Bool(GetGadgetState(#EI_Filter) = 1), "leave", "folder")
+  *k\HoehenAnpassen = Bool(GetGadgetState(#EI_HoehenAnpassen) <> 0)
+  *k\ZeigeFusszeilen = Bool(GetGadgetState(#EI_Fusszeilen) <> 0)
+  *k\FreiAnzeige = IIfS(Bool(GetGadgetState(#EI_Frei) = 1), "sidebar", "title")
+  *k\PfadImTitel = Bool(GetGadgetState(#EI_PfadTitel) <> 0)
+  *k\ZeigeArt = Bool(GetGadgetState(#EI_Art) <> 0)
+  *k\ZeigeGroesse = Bool(GetGadgetState(#EI_Groesse) <> 0)
+  *k\ZeigeDatum = Bool(GetGadgetState(#EI_Datum) <> 0)
+  *k\AutoAnordnung = Bool(GetGadgetState(#EI_Untereinander) <> 0)
+EndProcedure
+
+; Überträgt genau die Felder des Dialogs (E-30) – alles andere in *nach (Fensterlage, Verlauf, …) bleibt unberührt.
+Procedure EinstDialogUebernehmen(*von.Einstellungen, *nach.Einstellungen)
+  *nach\Thema = *von\Thema
+  *nach\SchriftName = *von\SchriftName
+  *nach\SchriftGroesse = *von\SchriftGroesse
+  *nach\OrdnerFett = *von\OrdnerFett
+  *nach\DateienFett = *von\DateienFett
+  *nach\Bequem = *von\Bequem
+  *nach\Kompakt = *von\Kompakt
+  *nach\OrdnerHervorheben = *von\OrdnerHervorheben
+  *nach\ZeigePfadzeilen = *von\ZeigePfadzeilen
+  *nach\Schonend = *von\Schonend
+  *nach\AufOrdnerAblegen = *von\AufOrdnerAblegen
+  *nach\Fehlerprotokoll = *von\Fehlerprotokoll
+  *nach\Editor = *von\Editor
+  *nach\Terminal = *von\Terminal
+  *nach\ArgsCodex = *von\ArgsCodex
+  *nach\ArgsClaude = *von\ArgsClaude
+  *nach\ArgsMuse = *von\ArgsMuse
+  *nach\KnopfGroesse = *von\KnopfGroesse
+  *nach\ZeigeMittelsteg = *von\ZeigeMittelsteg
+  *nach\FensterAnzahl = *von\FensterAnzahl
+  *nach\ZeigeSpaltenkoepfe = *von\ZeigeSpaltenkoepfe
+  *nach\ZeigeSeitenleiste = *von\ZeigeSeitenleiste
+  *nach\SeitenleisteSchrift = *von\SeitenleisteSchrift
+  *nach\FilterModus = *von\FilterModus
+  *nach\HoehenAnpassen = *von\HoehenAnpassen
+  *nach\ZeigeFusszeilen = *von\ZeigeFusszeilen
+  *nach\FreiAnzeige = *von\FreiAnzeige
+  *nach\PfadImTitel = *von\PfadImTitel
+  *nach\ZeigeArt = *von\ZeigeArt
+  *nach\ZeigeGroesse = *von\ZeigeGroesse
+  *nach\ZeigeDatum = *von\ZeigeDatum
+  *nach\AutoAnordnung = *von\AutoAnordnung
+EndProcedure
+
+; --- der Dialog ---------------------------------------------------------------------------------------------------------
+
+; Zeigt den Einstellungsdialog (modal). Rückgabe #True = gespeichert (die Dialogfelder sind in *e übernommen),
+; #False = abgebrochen (*e unverändert). Ob sich „Bei schmalem Fenster …“ geändert hat, vergleicht der Aufrufer
+; (AutoAnordnung vorher/nachher, E-04).
+Procedure.i EinstDialog(*e.Einstellungen)
+  Protected k.Einstellungen, datei.s, g, ergebnis = #False, seite, iw, ih, chrome, panelH, hoehenMax, winH, altH, y
+  Protected NewList familien.s()
+  Protected Dim seitenH.i(4)
+  CopyStructure(*e, @k, Einstellungen)
+  EinstSchriftenLaden(familien())
+
+  DialogOeffnen("SimpliNC PB — Einstellungen", 620, 700)
+  AddKeyboardShortcut(#D_Fenster, #PB_Shortcut_Return, 1)
+  AddKeyboardShortcut(#D_Fenster, #PB_Shortcut_Escape, 2)
+  PanelGadget(#EI_Reiter, 18, 16, 584, 640)
+
+  AddGadgetItem(#EI_Reiter, -1, "Darstellung")
+  iw = GetGadgetAttribute(#EI_Reiter, #PB_Panel_ItemWidth)
+  ih = GetGadgetAttribute(#EI_Reiter, #PB_Panel_ItemHeight)
+  chrome = 640 - ih
+  ED_x = 14 : ED_b = iw - 28 : ED_Y = 14
+  EinstSeiteDarstellung(@k, familien())
+  seitenH(0) = ED_Y + 2
+
+  AddGadgetItem(#EI_Reiter, -1, "Fenster")
+  ED_x = 14 : ED_b = iw - 28 : ED_Y = 14
+  EinstSeiteFenster(@k)
+  seitenH(1) = ED_Y + 2
+
+  AddGadgetItem(#EI_Reiter, -1, "Seitenleiste")
+  ED_x = 14 : ED_b = iw - 28 : ED_Y = 14
+  EinstSeiteLeiste(@k)
+  seitenH(2) = ED_Y + 2
+
+  ; „Programme“ ist als einziger Reiter rollbar (E-01)
+  AddGadgetItem(#EI_Reiter, -1, "Programme")
+  ScrollAreaGadget(#EI_Scroll, 0, 0, iw, ih, iw - 22, 1200, 20, #PB_ScrollArea_BorderLess)
+  ED_x = 14 : ED_b = iw - 22 - 14 - 10 : ED_Y = 14
+  EinstSeiteProgramme(@k)
+  SetGadgetAttribute(#EI_Scroll, #PB_ScrollArea_InnerHeight, ED_Y + 2)
+  CloseGadgetList()
+
+  AddGadgetItem(#EI_Reiter, -1, "Entwickler")
+  ED_x = 14 : ED_b = iw - 28 : ED_Y = 14
+  EinstSeiteEntwickler(@k)
+  seitenH(4) = ED_Y + 2
+  CloseGadgetList()
+
+  ; Fensterhöhe = höchster fester Reiter (wie im Original, das keine feste Höhe hat), begrenzt auf den Bildschirm
+  hoehenMax = 0
+  For seite = 0 To 4
+    If seitenH(seite) > hoehenMax : hoehenMax = seitenH(seite) : EndIf
+  Next
+  panelH = hoehenMax + chrome
+  winH = 16 + panelH + 12 + 28 + 16
+  If ExamineDesktops()
+    If winH > DesktopHeight(0) - 120 : winH = DesktopHeight(0) - 120 : panelH = winH - 16 - 12 - 28 - 16 : EndIf
+  EndIf
+  ResizeGadget(#EI_Reiter, #PB_Ignore, #PB_Ignore, #PB_Ignore, panelH)
+  ResizeGadget(#EI_Scroll, #PB_Ignore, #PB_Ignore, #PB_Ignore, panelH - chrome)
+  altH = WindowHeight(#D_Fenster)
+  y = MaxI(40, WindowY(#D_Fenster) - (winH - altH) / 2)
+  ResizeWindow(#D_Fenster, #PB_Ignore, y, #PB_Ignore, winH)
+
+  ButtonGadget(#EI_Abbrechen, 394, 16 + panelH + 12, 100, 28, "Abbrechen")
+  ButtonGadget(#EI_Speichern, 502, 16 + panelH + 12, 100, 28, "Speichern", #PB_Button_Default)
+  SetActiveGadget(#EI_Speichern)
+  EinstVorschauZeichnen()
+
+  Repeat
+    g = DialogWarten()
+    Select g
+      Case -1, #EI_Abbrechen
+        ergebnis = #False : Break
+      Case #EI_Speichern, #D_Ok
+        ergebnis = #True : Break
+      Case #EI_Thema, #EI_SchriftName, #EI_SchriftGroesse, #EI_OrdnerFett, #EI_DateienFett
+        EinstVorschauZeichnen()
+      Case #EI_SystemSchrift
+        DisableGadget(#EI_SchriftName, Bool(GetGadgetState(#EI_SystemSchrift) <> 0))
+        EinstVorschauZeichnen()
+      Case #EI_SchriftReset
+        EinstSchriftZuruecksetzen()
+        EinstVorschauZeichnen()
+      Case #EI_Kompakt                       ; Kompakt und Komfortabel schließen sich aus (E-12)
+        If GetGadgetState(#EI_Kompakt) <> 0 : SetGadgetState(#EI_Komfort, #PB_Checkbox_Unchecked) : EndIf
+      Case #EI_Komfort
+        If GetGadgetState(#EI_Komfort) <> 0 : SetGadgetState(#EI_Kompakt, #PB_Checkbox_Unchecked) : EndIf
+      Case #EI_EditorWahl
+        datei = OpenFileRequester("Texteditor auswählen", IIfS(Bool(#PB_Compiler_OS = #PB_OS_MacOS), "/Applications/", "/usr/bin/"), "", 0)
+        If datei <> "" : SetGadgetText(#EI_Editor, datei) : EndIf
+      Case #EI_EditorAuto
+        SetGadgetText(#EI_Editor, "")
+    EndSelect
+  ForEver
+
+  If ergebnis
+    EinstDialogLesen(@k)
+    EinstDialogUebernehmen(@k, *e)
+  EndIf
+  DialogSchliessen()
+  ProcedureReturn ergebnis
+EndProcedure

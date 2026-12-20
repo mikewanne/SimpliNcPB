@@ -1,0 +1,210 @@
+﻿; dialog_probe.pb – Probe für thema.pbi + einstellungen_dialog.pbi (Claude, 20.12.2026)
+; Öffnet ein unsichtbares Hauptfenster und lässt den Einstellungsdialog per Timer bedienen:
+;  1) nach 1 s PostEvent(#PB_Event_CloseWindow) = Abbrechen → Rückgabe #False, *e unverändert
+;  2) Eingaben setzen, Kompakt/Komfort-Ausschluss prüfen, „Speichern“ → #True, Felder in *e, Rest unberührt
+;  3) Altwerte (Thema „hell“, unbekannter Wert, Schriftgröße 17, Seitenleiste 9) → richtige Vorbelegung
+;  4) Farbtabellen aller Schemata als Text ausgeben (Vergleich mit appearance.py geschieht außerhalb)
+; Aufruf: pb run tests/dialog_probe.pb   (Rückgabe 0 = alles ok)
+; Zum Ansehen: SIMPLINC_PB_PROBE_HALTEN=<Sekunden> [SIMPLINC_PB_PROBE_REITER=0..4] [SIMPLINC_PB_PROBE_THEMA=dracula]
+EnableExplicit
+
+XIncludeFile "../src/werkzeugkasten.pbi"
+XIncludeFile "../src/kern/pfade.pbi"
+XIncludeFile "../src/kern/format.pbi"
+XIncludeFile "../src/kern/eintraege.pbi"
+XIncludeFile "../src/kern/anordnung.pbi"
+XIncludeFile "../src/kern/einstellungen.pbi"
+XIncludeFile "../src/kern/orte.pbi"
+XIncludeFile "../src/kern/leser.pbi"
+XIncludeFile "../src/kern/cache.pbi"
+XIncludeFile "../src/plattform/posix.pbi"
+XIncludeFile "../src/kern/auftraege.pbi"
+XIncludeFile "../src/ui/thema.pbi"
+XIncludeFile "../src/ui/dialoge.pbi"
+XIncludeFile "../src/ui/einstellungen_dialog.pbi"
+
+#Haupt = 1
+Global Phase.i, Tick.i, Fehler.i, Halten.i, Reiter.i
+Global E.Einstellungen
+
+Procedure Pruefe(ok.i, text.s)
+  If ok
+    PrintN("ok   " + text)
+  Else
+    PrintN("FEHL " + text)
+    Fehler + 1
+  EndIf
+EndProcedure
+
+Procedure.i Gruppe(id.i, daten.i)
+  Protected i
+  For i = 0 To CountGadgetItems(id) - 1
+    If GetGadgetItemData(id, i) = daten : ProcedureReturn i : EndIf
+  Next
+  ProcedureReturn -1
+EndProcedure
+
+Procedure Neben(ev.i)
+  Protected i, f.s
+  If ev <> #PB_Event_Timer : ProcedureReturn : EndIf
+  Tick + 1
+  Select Phase
+    Case 1                                        ; Abbrechen: erst etwas ändern, dann wie vom Auftrag: nach 1 s CloseWindow
+      If Tick = 2
+        SetGadgetState(#EI_Thema, 5) : SetGadgetState(#EI_Mittelsteg, 0) : SetGadgetText(#EI_Editor, "/x/y")
+      EndIf
+      If Tick >= 4 : PostEvent(#PB_Event_CloseWindow, #D_Fenster, 0) : EndIf
+    Case 2                                        ; Speichern
+      Select Tick
+        Case 1
+          Pruefe(Bool(GetGadgetState(#EI_Komfort) = 1 And GetGadgetState(#EI_Kompakt) = 0), "Start: Komfortabel an, Kompakt aus")
+          Pruefe(Bool(GetGadgetState(#EI_SystemSchrift) = 1 And IsGadget(#EI_SchriftName)), "Start: Systemschrift an")
+          Pruefe(Bool(CountGadgetItems(#EI_SchriftName) > 5), "Schriftliste gefüllt (" + Str(CountGadgetItems(#EI_SchriftName)) + " Familien)")
+          Pruefe(Bool(CountGadgetItems(#EI_Thema) = 6 And GetGadgetItemText(#EI_Thema, 4) = "Tokyo Night – tiefes Nachtblau"), "Farbschema-Liste: 6 Einträge, Text wörtlich")
+        Case 2
+          SetGadgetState(#EI_Kompakt, 1)
+          PostEvent(#PB_Event_Gadget, #D_Fenster, #EI_Kompakt)
+        Case 3
+          Pruefe(Bool(GetGadgetState(#EI_Komfort) = 0 And GetGadgetState(#EI_Kompakt) = 1), "Kompakt an hakt Komfortabel ab")
+          SetGadgetState(#EI_Komfort, 1)
+          PostEvent(#PB_Event_Gadget, #D_Fenster, #EI_Komfort)
+        Case 4
+          Pruefe(Bool(GetGadgetState(#EI_Komfort) = 1 And GetGadgetState(#EI_Kompakt) = 0), "Komfortabel an hakt Kompakt ab")
+          SetGadgetState(#EI_Kompakt, 1) : PostEvent(#PB_Event_Gadget, #D_Fenster, #EI_Kompakt)
+        Case 5
+          ; Eingaben
+          SetGadgetState(#EI_Thema, 3)                                   ; gruvbox
+          PostEvent(#PB_Event_Gadget, #D_Fenster, #EI_Thema)
+          SetGadgetState(#EI_SystemSchrift, 0) : PostEvent(#PB_Event_Gadget, #D_Fenster, #EI_SystemSchrift)
+          For i = 0 To CountGadgetItems(#EI_SchriftName) - 1
+            If GetGadgetItemText(#EI_SchriftName, i) = "Menlo" : SetGadgetState(#EI_SchriftName, i) : EndIf
+          Next
+          SetGadgetState(#EI_SchriftGroesse, Gruppe(#EI_SchriftGroesse, 14))
+          SetGadgetState(#EI_OrdnerFett, 0) : SetGadgetState(#EI_DateienFett, 1)
+          SetGadgetState(#EI_Hervorheben, 0)
+          SetGadgetState(#EI_Anzahl, 2) : SetGadgetState(#EI_Untereinander, 0) : SetGadgetState(#EI_Mittelsteg, 0)
+          SetGadgetState(#EI_Knoepfe, 0) : SetGadgetState(#EI_Pfadzeilen, 0) : SetGadgetState(#EI_PfadTitel, 1)
+          SetGadgetState(#EI_Spaltenkoepfe, 0) : SetGadgetState(#EI_Art, 0) : SetGadgetState(#EI_Groesse, 0) : SetGadgetState(#EI_Datum, 0)
+          SetGadgetState(#EI_Fusszeilen, 0) : SetGadgetState(#EI_Frei, 1)
+          SetGadgetState(#EI_Leiste, 1) : SetGadgetState(#EI_LeisteSchrift, Gruppe(#EI_LeisteSchrift, 18)) : SetGadgetState(#EI_Filter, 1)
+          SetGadgetState(#EI_Schonend, 1) : SetGadgetState(#EI_Ablegen, 1) : SetGadgetState(#EI_Protokoll, 1)
+          SetGadgetText(#EI_Editor, "  /Applications/Zed.app  ")
+          SetGadgetText(#EI_ArgsCodex, " --a ") : SetGadgetText(#EI_ArgsClaude, "--verbose  ") : SetGadgetText(#EI_ArgsMuse, "")
+          SetGadgetState(#EI_HoehenAnpassen, 1)
+          E\FensterB = 777                                                ; Hauptprogramm ändert *e, während der Dialog offen ist
+        Case 6
+          PostEvent(#PB_Event_Gadget, #D_Fenster, #EI_Speichern)
+      EndSelect
+    Case 3                                        ; Vorbelegung aus Altwerten
+      Select Tick
+        Case 1
+          Pruefe(Bool(GetGadgetState(#EI_Thema) = 1), "Altwert Thema „hell“ → Eintrag „Hell“")
+          Pruefe(Bool(GetGadgetItemText(#EI_SchriftGroesse, GetGadgetState(#EI_SchriftGroesse)) = "17 pt"), "Schriftgröße 17 (nicht in der Liste) wird einsortiert und gewählt")
+          Pruefe(Bool(GetGadgetItemText(#EI_SchriftGroesse, 0) = "Systemgröße" And GetGadgetItemText(#EI_SchriftGroesse, 7) = "16 pt" And GetGadgetItemText(#EI_SchriftGroesse, 8) = "17 pt" And GetGadgetItemText(#EI_SchriftGroesse, 9) = "18 pt" And CountGadgetItems(#EI_SchriftGroesse) = 12), "…aufsteigend zwischen 16 und 18, 12 Einträge")
+          Pruefe(Bool(GetGadgetItemText(#EI_LeisteSchrift, 0) = "Wie Programmschrift" And GetGadgetItemText(#EI_LeisteSchrift, GetGadgetState(#EI_LeisteSchrift)) = "9 pt" And GetGadgetItemText(#EI_LeisteSchrift, 1) = "9 pt"), "Seitenleiste 9 pt einsortiert, Eintrag 0 = Wie Programmschrift")
+          Pruefe(Bool(GetGadgetState(#EI_SystemSchrift) = 0 And GetGadgetText(#EI_SchriftName) = "Menlo" And GetGadgetAttribute(#EI_Reiter, #PB_Panel_ItemWidth) > 0), "Schriftart Menlo vorbelegt, Systemschrift aus")
+          Pruefe(Bool(GetGadgetState(#EI_Komfort) = 0 And GetGadgetState(#EI_Kompakt) = 1), "gespeichert Kompakt+Bequem → nur Kompakt angehakt")
+          Pruefe(Bool(GetGadgetState(#EI_Anzahl) = 1 And GetGadgetState(#EI_Frei) = 0 And GetGadgetState(#EI_Filter) = 0 And GetGadgetState(#EI_Knoepfe) = 1), "ungültige Werte → Standard (2 Fenster, Titelleiste, folder, Groß)")
+        Case 2
+          PostEvent(#PB_Event_CloseWindow, #D_Fenster, 0)
+      EndSelect
+    Case 4                                        ; Vorbelegung: unbekanntes Thema → erster Eintrag; Fenstergröße
+      If Tick = 1
+        Pruefe(Bool(GetGadgetState(#EI_Thema) = 0), "unbekanntes Thema → „System“ (erster Eintrag)")
+        Pruefe(Bool(GetGadgetState(#EI_Anzahl) = 0 And GetGadgetState(#EI_Frei) = 1 And GetGadgetState(#EI_Filter) = 1 And GetGadgetState(#EI_Knoepfe) = 0), "gespeichert 1 Fenster / sidebar / leave / small")
+        Pruefe(Bool(GetGadgetState(#EI_SchriftGroesse) = 0), "Schriftgröße 99 → Systemgröße")
+      EndIf
+      If Tick >= 2 : PostEvent(#PB_Event_CloseWindow, #D_Fenster, 0) : EndIf
+    Case 9                                        ; Ansehen
+      If Tick = 1 : SetGadgetState(#EI_Reiter, Reiter) : EndIf
+      If Tick >= Halten * 4 : PostEvent(#PB_Event_CloseWindow, #D_Fenster, 0) : EndIf
+  EndSelect
+EndProcedure
+
+Procedure FarbenAusgeben()
+  Protected f.Farben, i, n.s
+  For i = 0 To 6
+    Select i
+      Case 0 : n = "light"
+      Case 1 : n = "dark"
+      Case 2 : n = "gruvbox"
+      Case 3 : n = "tokyo-night"
+      Case 4 : n = "dracula"
+      Case 5 : n = "hell"
+      Case 6 : n = "dunkel"
+    EndSelect
+    ThemaVorschauFarben(n, @f)
+    PrintN("FARBEN " + n + " " + Hex(f\Fenster, #PB_Long) + " " + Hex(f\Flaeche, #PB_Long) + " " + Hex(f\Wechsel, #PB_Long) + " " + Hex(f\Feld, #PB_Long) + " " + Hex(f\Linie, #PB_Long) + " " + Hex(f\Text, #PB_Long) + " " + Hex(f\Datei, #PB_Long) + " " + Hex(f\Ordner, #PB_Long) + " " + Hex(f\TextGedimmt, #PB_Long) + " " + Hex(f\Akzent, #PB_Long) + " " + Hex(f\Cursor, #PB_Long) + " " + Hex(f\Hover, #PB_Long) + " " + Hex(f\Gefahr, #PB_Long) + " " + Hex(f\Erfolg, #PB_Long) + " " + Hex(f\KopfAktiv, #PB_Long) + " " + Hex(f\ListeInaktiv, #PB_Long) + " " + Hex(f\WechselInaktiv, #PB_Long) + " " + Hex(f\Gitter, #PB_Long) + " " + Hex(f\Trenner, #PB_Long) + " " + Hex(f\Info, #PB_Long) + " " + Hex(f\Funktion, #PB_Long))
+  Next
+EndProcedure
+
+Procedure Einstellen(thema.s)
+  EinstStandard(@E)
+  E\Thema = thema
+  E\PfadLinks = "/tmp/links"
+EndProcedure
+
+Define ok.i, vorher.Einstellungen, t.s
+OpenConsole()
+If OpenWindow(#Haupt, 0, 0, 300, 200, "Probe", #PB_Window_Invisible) = 0
+  PrintN("FEHL Hauptfenster") : End 1
+EndIf
+DialogHaupt = #Haupt
+DialogNebenbei = @Neben()
+AddWindowTimer(#Haupt, 1, 250)
+Halten = Val(GetEnvironmentVariable("SIMPLINC_PB_PROBE_HALTEN"))
+Reiter = Val(GetEnvironmentVariable("SIMPLINC_PB_PROBE_REITER"))
+
+If Halten > 0
+  Einstellen(GetEnvironmentVariable("SIMPLINC_PB_PROBE_THEMA"))
+  If E\Thema = "" : E\Thema = "system" : EndIf
+  Phase = 9 : Tick = 0
+  ok = EinstDialog(@E)
+  End 0
+EndIf
+
+; 1) Abbrechen
+Einstellen("hell") : E\Bequem = #True
+Phase = 1 : Tick = 0
+CopyStructure(@E, @vorher, Einstellungen)
+ok = EinstDialog(@E)
+Pruefe(Bool(ok = #False), "Abbrechen (CloseWindow nach 1 s) liefert #False")
+Pruefe(Bool(E\Thema = vorher\Thema And E\ZeigeMittelsteg = vorher\ZeigeMittelsteg And E\Editor = vorher\Editor), "Abbrechen lässt *e unverändert")
+Pruefe(Bool(IsWindow(#D_Fenster) = 0 And IsWindow(#Haupt) <> 0), "Dialog geschlossen, Hauptfenster da")
+
+; 2) Speichern
+Einstellen("system") : E\Bequem = #True
+E\FensterX = 12 : E\FensterH = 555 : E\SortLinksSpalte = 2
+AddElement(E\FilterVerlauf()) : E\FilterVerlauf() = "abc"
+Phase = 2 : Tick = 0
+ok = EinstDialog(@E)
+Pruefe(Bool(ok = #True), "Speichern liefert #True")
+Pruefe(Bool(E\Thema = "gruvbox"), "Thema → gruvbox (Original-Schlüssel)")
+Pruefe(Bool(E\SchriftName = "Menlo" And E\SchriftGroesse = 14), "Schrift Menlo / 14")
+Pruefe(Bool(E\OrdnerFett = #False And E\DateienFett = #True And E\OrdnerHervorheben = #False), "fett/hervorheben")
+Pruefe(Bool(E\Kompakt = #True And E\Bequem = #False), "Kompakt an, Komfortabel aus")
+Pruefe(Bool(E\FensterAnzahl = 3 And E\AutoAnordnung = #False And E\ZeigeMittelsteg = #False And E\KnopfGroesse = "small"), "Anordnung 3 Fenster / untereinander aus / Mittelsteg aus / small")
+Pruefe(Bool(E\ZeigePfadzeilen = #False And E\PfadImTitel = #True And E\ZeigeSpaltenkoepfe = #False And E\ZeigeFusszeilen = #False And E\FreiAnzeige = "sidebar"), "Kopf-/Fußzeilen")
+Pruefe(Bool(E\ZeigeArt = #False And E\ZeigeGroesse = #False And E\ZeigeDatum = #False), "Spalten Art/Größe/Datum aus")
+Pruefe(Bool(E\ZeigeSeitenleiste = #True And E\SeitenleisteSchrift = 18 And E\FilterModus = "leave"), "Seitenleiste an / 18 pt / leave")
+Pruefe(Bool(E\Schonend And E\AufOrdnerAblegen And E\Fehlerprotokoll And E\HoehenAnpassen), "Programme/Entwickler-Schalter")
+Pruefe(Bool(E\Editor = "/Applications/Zed.app" And E\ArgsCodex = "--a" And E\ArgsClaude = "--verbose" And E\ArgsMuse = ""), "Editor/Agent-Parameter ohne Randleerzeichen")
+Pruefe(Bool(E\Terminal = "terminal"), "Terminal = terminal")
+Pruefe(Bool(E\FensterB = 777 And E\PfadLinks = "/tmp/links" And E\FensterX = 12 And E\FensterH = 555 And E\SortLinksSpalte = 2 And ListSize(E\FilterVerlauf()) = 1), "Felder außerhalb des Dialogs unberührt (auch während des Dialogs geänderte)")
+
+; 3) Altwerte
+Einstellen("hell") : E\SchriftName = "Menlo" : E\SchriftGroesse = 17 : E\SeitenleisteSchrift = 9
+E\Kompakt = #True : E\Bequem = #True
+E\FensterAnzahl = 7 : E\FreiAnzeige = "quatsch" : E\FilterModus = "x" : E\KnopfGroesse = "mittel"
+Phase = 3 : Tick = 0
+ok = EinstDialog(@E)
+Pruefe(Bool(ok = #False), "Phase 3 geschlossen = #False")
+
+; 3b) unbekanntes Thema, Außergewöhnliches
+Einstellen("blabla") : E\SchriftGroesse = 99 : E\FensterAnzahl = 1 : E\FreiAnzeige = "sidebar" : E\FilterModus = "leave" : E\KnopfGroesse = "small"
+Phase = 4 : Tick = 0
+ok = EinstDialog(@E)
+
+FarbenAusgeben()
+PrintN(IIfS(Bool(Fehler = 0), "ALLES OK", "FEHLER: " + Str(Fehler)))
+End IIfI(Bool(Fehler = 0), 0, 1)

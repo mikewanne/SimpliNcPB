@@ -28,6 +28,7 @@ Structure Eintrag
   Groesse.q
   Datum.q
   Versteckt.i
+  App.i          ; macOS-App-Bündel (Ordner „*.app“): wie eine Datei behandelt, nicht betretbar (Original P-13)
 EndStructure
 
 ; --- Natürlicher Vergleich ---------------------------------------------------------------------------------------------
@@ -89,8 +90,10 @@ EndProcedure
 ; die ".."-Zeile ergeben "". Bei "a.tar.gz" zählt nur "GZ".
 Procedure.s EtrArt(*e.Eintrag)
   Protected name.s, punkt.i, i.i
-  If *e\Typ = #Typ_Ordner : ProcedureReturn "DIR" : EndIf
+  ; wie Original P-12: „..“ leer · App „App“ · Ordner „DIR“ · Datei: Endung klein, ohne Endung „Datei“
   If *e\Typ = #Typ_Hoch : ProcedureReturn "" : EndIf
+  If *e\App : ProcedureReturn "App" : EndIf
+  If *e\Typ = #Typ_Ordner : ProcedureReturn "DIR" : EndIf
   name = *e\Name
   For i = Len(name) To 1 Step -1
     If Mid(name, i, 1) = "."
@@ -99,9 +102,9 @@ Procedure.s EtrArt(*e.Eintrag)
     EndIf
   Next
   If punkt > 1 And punkt < Len(name)
-    ProcedureReturn UCase(Mid(name, punkt + 1))
+    ProcedureReturn LCase(Mid(name, punkt + 1))
   EndIf
-  ProcedureReturn ""
+  ProcedureReturn "Datei"
 EndProcedure
 
 ; --- Sortieren ---------------------------------------------------------------------------------------------------------
