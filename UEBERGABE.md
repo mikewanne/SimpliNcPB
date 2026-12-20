@@ -1,104 +1,205 @@
-# SimpliNcPB · SimpliNC in PureBasic (Ersatz für die Python-Fassung)
+# SimpliNcPB · SimpliNC als PureBasic-App (Ersatz für die Python-Fassung)
 
-## Auftrag (Mike, 20.12.2026, wörtlich)
-„sag mir wenn du soweit bist dann bauen wir was erstelle dafür ein verzeichniss/projekte/purebasic test und ich würde
-gerne diesen datemanger umgesetzt haben mit allen funktionen“ – dazu ein Bildschirmfoto von SimpliNC 0.5.38
-(Python/Qt, `~/Projects/SimpliNC`).
+**Für die nächste Instanz:** Diese Datei ist die vollständige Übergabe. Danach lesen: `FUNKTIONSLISTE.md` (Soll),
+`git log --oneline | head -20` (Ist) und das Wiki `~/Projects/Wissen/programmieren/purebasic/README.md`
+(Werkzeug `pb`, Fallen). Stand: **20.12.2026, Version 0.4.0**, letzter Bearbeiter Claude (Opus) mit Sonnet-Helfer.
 
-Zweck: erstes echtes PureBasic-Projekt, prüft die neue Kette `pb check/run/build/test` und die Wissensdatenbank
-`~/Projects/Wissen/programmieren/purebasic/`.
+## Auftrag (Mike, wörtlich)
+- 20.12.2026: „erstelle dafür ein Verzeichnis … und ich würde gerne diesen Dateimanager umgesetzt haben mit allen
+  Funktionen“ (Bild von SimpliNC 0.5.38).
+- „mal ganz ehrlich lass uns das mal fertig bauen, das ist saueschnell und sieht verdammt gut aus“
+- „ich möchte es genau so bauen und es soll ein Ersatz werden“ – `/Users/mikehammerer/Projects/SimpliNC` analysieren,
+  fehlende Funktionen ergänzen, nach `~/Projects/SimpliNcPB` umziehen, die Python-Fassung dauerhaft ersetzen
+  („wesentlich ressourcenfreundlicher“).
+- „Linux ist noch nicht relevant, ich möchte erstmal schauen, was überhaupt geht“ → **nur macOS**.
+- „Erkenntnisse und Lösungen, die wir uns erarbeiten, gehören ins Wiki.“
 
-## Entscheidungen aus dem Interview (20.12.2026, alle wie empfohlen)
-1. **Dateilisten selbst gezeichnet** (CanvasGadget): Optik wie SimpliNC, auf Mac und Linux gleich. Dazu gehören die
-   orange Dauermarkierung mit Häkchen, der blaue Cursor, der Rahmen der aktiven Seite, das Spaltenziehen und die
-   Drag-Vorschau.
-2. **Bedienung wie SimpliNC plus Navigationstasten:**
-   - Markieren mit Umschalt+Klick oder Umschalt+Ziehen. Aktionen über Knöpfe und Kontextmenü.
-   - Zusätzlich Pfeile, Enter zum Öffnen, Backspace für den Ordner darüber, Tab für den Seitenwechsel.
-   - Keine Kurzbefehle zum Kopieren oder Löschen.
-3. **3 Stufen**, jede endet mit einer lauffähigen App:
-   1. Zwei Listen, Navigation, Seitenleiste, Filter, Anordnung, Einstellungen
-   2. Kopieren, Verschieben, Papierkorb, Umbenennen und Neu als sichere Hintergrundaufträge mit Konfliktfrage
-   3. Drag&Drop, Archive, Cache, Feinschliff
-4. **Plattformneutral schreiben**, die Mac-Teile getrennt halten. Gebaut und getestet wird zuerst auf dem Mac, der
-   Linux-Build folgt, sobald PureBasic auf Zorin liegt (spätestens Stufe 3).
-5. **Name „SimpliNC PB“**, Bundle-ID `de.mikehammerer.simplinc-pb`, Version aus `#VERSION$`, Start bei 0.1.0. Eigene
-   Einstellungen; die Python-Fassung bleibt unberührt.
-6. **Lesezeichen aus SimpliNC einmalig und nur lesend übernehmen.** Alles andere startet mit Standardwerten.
-7. **Ablage:** `build/SimpliNC PB.app` im Projekt. Ins Dock erst nach Mikes Abnahme von Stufe 1.
+## Entscheidungen
+**Aus dem Interview:**
+1. Die Dateilisten sind **selbst gezeichnet** (CanvasGadget).
+2. **Bedienung wie SimpliNC:** Markieren nur mit Umschalt+Maus, zusätzlich Pfeile, Enter, Rücktaste und Tab.
+3. Gebaut wurde in Stufen; inzwischen ist das Ziel „Ersatz“.
+4. **Nur macOS.**
+5. Name **„SimpliNC PB“**, Bundle-ID `de.mikehammerer.simplinc-pb`, Version nur in `#VERSION$` (`simplinc_pb.pb`).
+6. Beim ersten Start werden die SimpliNC-Einstellungen **einmalig und nur lesend** übernommen.
+7. Die App liegt im Projekt (`./SimpliNC PB.app`, Bau unter `build/`). Ins Dock erst nach Mikes Abnahme.
 
-## Ziel und Entscheidungen zum Ersatz (Mike, 20.12.2026)
-Mike: „ich möchte es genau so bauen und es soll ein Ersatz werden“. Grundlage: `FUNKTIONSLISTE.md` (475 Funktionen
-aus dem Python-Code, mit Fundstellen und Abgleich). Abweichungen vom Original nur nach diesen Entscheidungen:
-1. **Verschieben auf ein anderes Laufwerk:** wie im Original nur kopieren, die Quelle bleibt. Meldung „Anderes
-   Laufwerk: kopiert statt verschoben.“
-2. **Sortierung:** natürlich wie im Finder (datei2 vor datei10). Das Original sortiert Zeichen für Zeichen, meinte
-   laut Kommentar aber „natürlich“.
-3. **Datumsspalte:** Erstellungsdatum wie im Original. Das Änderungsdatum steht im Info-Dialog.
-4. **Extras behalten:** Pfeile, Enter, Rücktaste, Tab und die Menüleiste (Über, Einstellungen, Beenden).
-Plan: zwei Wochen beide parallel, danach SimpliNC PB im Dock. Die Python-Fassung bleibt als Rückweg im Archiv.
-Zorin behält vorerst Python.
+**Zum Ersatz:** Abweichungen vom Original gibt es nur bei diesen Punkten:
+- **Anderes Laufwerk:** nur kopieren, die Quelle bleibt. Meldung „Anderes Laufwerk: kopiert statt verschoben.“
+- **Sortierung:** natürlich wie im Finder (datei2 vor datei10).
+- **Datumsspalte:** Erstellungsdatum wie im Original. Das Änderungsdatum steht im Info-Dialog.
+- **Extras bleiben:** Pfeiltasten, Enter, Rücktaste, Tab und die Menüleiste (Über, Einstellungen, Beenden).
+- **Spalten wie im Original:** Art, Größe und Datum gelten für beide Seiten gemeinsam, Name je Seite. Mike: „im
+  Original machen beide Seiten dasselbe, was ja auch Sinn macht“.
+- **Einstellungsdialog genau wie im Original** (5 Reiter).
 
-## Wissen sichern (Mike, 20.12.2026: „Erkenntnisse und Lösungen gehören ins Wiki“)
-Das Wiki ist `~/Projects/Wissen/programmieren/purebasic/`. **Sofort** eintragen, nicht erst am Ende:
-- gelöster Fehler → `PROBLEME.md` (Symptom, Ursache, Lösung)
-- neue Falle → `FALLSTRICKE.md` mit [Geprüft] und Ausgabe
-- im Projekt getesteter, wiederverwendbarer Baustein → `bausteine/` samt Tests, mit Verweis auf dieses Projekt
-  (Kandidaten: einstellungen.pbi, orte.pbi `OrtDfAuswerten`, leser.pbi, später die Canvas-Liste)
+**Plan:** zwei Wochen beide Fassungen parallel. Danach kommt SimpliNC PB ins Dock, die Python-Fassung bleibt als
+Rückweg im Archiv. Zorin behält vorerst Python.
 
-## Stand (20.12.2026, Version 0.4.0 – Annäherung an das Original nach FUNKTIONSLISTE.md)
-- **geprüft und läuft:**
-  - 113 PureUnit-Tests grün, darunter Motor 44 (mit Rückgängig) und Einstellungen 8 (mit Übernahme aller
-    SimpliNC-Einstellungen).
-  - GUI-Selbsttest bestanden. Neu darin: automatisches Aktualisieren und Auspacken direkt in den Zielordner.
-- **seit 0.3.0 wie im Original umgebaut:**
-  - Konfliktdialog mit Texten wie im Original: Standard „Überspringen“, „Zusammenführen“ bei Ordnern.
-  - Fehler-Rückfrage mit Wiederholen, Überspringen und Auftrag abbrechen.
-  - Anderes Laufwerk = kopieren, mit Meldung.
-  - Packen und Auspacken in den Ordner der anderen Seite, Packdialog mit „Klein“.
-  - **Kontextmenü genau wie im Original:**
-    - Nur „X“ …, n markierte Einträge …
-    - Verschieben nach und Kopieren nach mit Unterordnern, „..“, anderem Fenster, Favoriten und „Anderer Ordner …“
-    - Neuer Ordner mit Auswahl, Rückgängig (prüft Gerät und Inode), Löschen, Pfad kopieren
-    - Terminal mit Codex, Claude oder Muse (Skripte wie im Original, Terminal oder iTerm2, Agent-Parameter)
-    - Neue Datei, Neuer Ordner, Paketinhalt zeigen, Symbolischen Link erstellen
-    - Menü ohne Mittelsteg, Sortieren nach
-  - .app gilt als App (Doppelklick startet sie). Art, Größe und Datum (Erstellungsdatum) werden wie im Original
-    angezeigt.
-  - Automatisches Aktualisieren: 2-s-Signatur wie im Original, im Hintergrund alle 10 s; ist der Ordner weg,
-    springt die Seite zurück.
-  - Der erste Klick ins inaktive Fenster wirkt sofort (acceptsFirstMouse).
-  - Ablegen auf Ordnerzeilen und „..“ im selben Fenster; zwischen den Fenstern nur mit der Einstellung.
-  - **Einstellungsdialog wie im Original:** 5 Reiter, Abbrechen und Speichern, 5 Farbschemata (von Sonnet). Alle
-    Darstellungs-Einstellungen wirken: Ordnerfarbe, fette Namen, kompakt/bequem, Spaltenköpfe, Pfad- und
-    Fußzeilen, Mittelsteg und Knopfgröße, Schrift der Seitenleiste, Pfad und Frei-Anzeige im Titel, Schonmodus.
-  - Beim ersten Start werden alle SimpliNC-Einstellungen einmalig übernommen.
-- **noch offen (Priorität 1/2 aus FUNKTIONSLISTE Abschnitt 11):**
-  - federnde Ordner. Der Mac liefert während DragFiles keine Zwischenereignisse, dafür braucht es ein natives
-    Drag-Ziel.
-  - Drag-Vorschau mit Namen
-  - Seitenleisten-Kontextmenü mit Auswerfen
-  - Laufwerke live erkennen
-  - 3-Fenster-Modus
-  - Filterverlauf und -vorschlag
-  - Autobreite der Seitenleiste
-  - dynamische Fensterhöhen
-  - Fehlerprotokoll
-  - Statuszeile (Meldungen erscheinen bisher im Titel)
-  - Papierkorb-Rückfrage je Datei wie im Original
-- **Hinweis:** Läuft eine Instanz aus der PureBasic-IDE (`/tmp/PureBasic.0.app`), meldet die gebaute App zu Recht
-  „läuft bereits“, weil die Einzelinstanz-Sperre im Einstellungsordner liegt.
+**DeepSeek-Prüfungen** (beide übernommen): Plan Stufe 1 (TCC-Texte, Markierungskorb, Beenden mit Threads) und
+Entwurf Stufe 2 (RENAME_EXCL, Byte-Prüfung vor dem Löschen der Quelle, Journal + Einzelinstanz). Siehe `PLAN.md`
+und `STUFE2_ENTWURF.md`.
 
-## Start und Prüfen
-- Bauen: `./build.sh` → `build/SimpliNC PB.app` (öffnen mit `open "build/SimpliNC PB.app"`)
-- Tests: `for f in tests/test_*.pb; do pb test $f; done` · GUI: `./tests/selbsttest.sh` (`--zeigen` hält das Fenster offen, `--zeigen --dialoge` führt Auftragsfenster und Konfliktdialog vor)
-- Ereignisse mitschreiben: `SIMPLINC_PB_EREIGNISSE=1`
+## Start, Bauen, Prüfen
+- **Bauen:** `./build.sh` → `build/SimpliNC PB.app` (mit `-da`, Bundle-ID, Version, Erlaubnistexte aus
+  `simplinc_pb.info.plist`, ad-hoc signiert). Kopie für Mike: `ditto "build/SimpliNC PB.app" "./SimpliNC PB.app"`.
+- **Starten:** `open "./SimpliNC PB.app"`. Läuft schon eine Instanz, auch eine aus der IDE als `/tmp/PureBasic.0.app`,
+  meldet die App zu Recht „läuft bereits“ (Sperre `~/Library/Application Support/SimpliNC PB/instanz.lock`).
+- **Unit-Tests:** `for f in tests/test_*.pb; do pb test $f; done`. Das sind **113 Tests**: Motor 44, Einstellungen 8,
+  Einträge 18, Format 13, Pfade 9, Anordnung 6, Orte 5, posix 9, Rauch 1. Alle laufen in Wegwerf-Ordnern; die
+  Motor-Tests hängen kurz eine RAM-Disk ein.
+- **GUI-Selbsttest:** `./tests/selbsttest.sh`, etwa 25 s. Er baut die App und bedient sie selbst in einem Wegwerf-Ordner
+  mit Wegwerf-Einstellungen: Navigation, Sortieren, Filter, Korb, Anordnung, Einstellungen, Cache, Kopieren, Konflikt,
+  Verschieben, Papierkorb, Packen, Auspacken, automatisches Aktualisieren, keine Reste.
+  - `./tests/selbsttest.sh --zeigen` hält das Fenster für Fotos offen.
+  - `--zeigen --dialoge` führt zusätzlich Auftragsfenster und Konfliktdialog vor.
+  - `SIMPLINC_PB_EREIGNISSE=1` protokolliert die Canvas-Ereignisse.
+- **Echte Mausklicks** (Werkzeuge im Sitzungs-Zwischenordner, bei Bedarf neu bauen, siehe Wiki README „Oberflächen
+  automatisch testen“): nur klicken, wenn genau die Test-PID vorne liegt. Künstliches Drag&Drop löst **kein**
+  Ablegen aus; das prüft nur Mike von Hand.
+- **Helfer:** `python3 ~/.claude/tools/lokaler_helfer.py status`. Sonnet über das API-Guthaben hat bisher 3 Läufe
+  gemacht: Kern-Bausteine, Motor-Tests (fand 3 echte Fehler) und Einstellungsdialog.
 
-## Nächste Schritte
-1. Mike nimmt ab (Liste oben, vor allem Drag&Drop und Dialoge).
-2. Danach ins Dock (Entscheidung 7).
+## Aufbau
+```
+simplinc_pb.pb              Hauptprogramm: Fenster, Anordnung, Ereignisse (Verarbeite), Navigation, Selbsttest
+simplinc_pb.info.plist      Erlaubnistexte (Schreibtisch/Dokumente/Downloads/Wechsel-/Netzlaufwerke)
+src/werkzeugkasten.pbi      Min/Max/Clamp, IIf, StringSplit/Join … (Kopie aus dem Wiki)
+src/kern/format.pbi         Größe (wie human_size), Datum, Zähler
+src/kern/eintraege.pbi      Struktur Eintrag (inkl. App), natürliche Sortierung (eigener Merge-Sort), Filter, Art
+src/kern/pfade.pbi          Pfad-Hilfen      src/kern/anordnung.pbi  neben/untereinander mit Hysterese
+src/kern/einstellungen.pbi  JSON atomar, alle 56 Original-Schlüssel, Übernahme aus SimpliNC
+src/kern/orte.pbi           Laufwerke (/Volumes), Orte, Favoriten, freier Platz (df -Pk)
+src/kern/leser.pbi          Ordner im Thread lesen (Auftragsnummer verwirft Veraltetes, Signatur im selben Lauf)
+src/kern/cache.pbi          SQLite-Verzeichnis-Cache (nur Anzeige)
+src/kern/auftraege.pbi      SICHERER MOTOR: Kopieren/Verschieben/Papierkorb/Packen/Auspacken/Rückgängig, Journal
+src/kern/beobachter.pbi     automatisches Aktualisieren (2-s-Signatur)
+src/plattform/posix.pbi     Systemaufrufe: O_EXCL-Anlegen (C-Hülle), RENAME_EXCL, lstat, copyfile, realpath, NFC,
+                            Papierkorb (NSFileManager), Ortszeit
+src/plattform/mac.pbi       acceptsFirstMouse (erster Klick wirkt)
+src/ui/thema.pbi            5 Farbschemata wie Original (Sonnet), Schriften
+src/ui/liste.pbi            selbst gezeichnete Dateiliste (Pixel mit -da, Korb, Spalten, eigene Mausverfolgung)
+src/ui/seitenleiste.pbi     Seitenleiste (Canvas)      src/ui/dialoge.pbi  modale Dialoge mit Weiterreichen
+src/ui/einstellungen_dialog.pbi  Einstellungsdialog wie Original (Sonnet)
+src/ui/aktionen.pbi         Knöpfe, Auftragsfenster, Titel-Fortschritt, Fragen der Aufträge, Meldung
+src/ui/kontext.pbi          Kontextmenü wie Original, Agenten-Terminal, Rückgängig-Merker
+tests/                      PureUnit-Tests + selbsttest.sh
+FUNKTIONSLISTE.md           Soll: 475 Funktionen des Originals mit Fundstellen + Abgleich (Stand 0.3.0!)
+```
+
+## Stand (0.4.0)
+**Geprüft und läuft:** alle oben genannten Tests und der Selbsttest; Bildschirmfotos aller Ansichten und Dialoge;
+echte Klicks (Cursor, Umschalt-Markieren, Doppelklick, Umschalt+Ziehen-Markieren, Start eines Drags).
+
+**Wie im Original umgesetzt:**
+- Konfliktdialog mit Original-Texten: Standard „Überspringen“, „Zusammenführen“ bei Ordnern.
+- Fehler-Rückfrage mit Wiederholen, Überspringen und Auftrag abbrechen.
+- Anderes Laufwerk = kopieren.
+- Packen und Auspacken in die andere Seite.
+- Kontextmenü komplett: Verschieben nach und Kopieren nach, Neuer Ordner mit Auswahl, Rückgängig, Nur „X“,
+  Terminal mit Codex/Claude/Muse, Symlink, Paketinhalt, Sortieren.
+- App-Bündel; Art, Größe und Datum wie im Original.
+- Automatisches Aktualisieren und „Ordner weg“.
+- Der erste Klick wirkt.
+- Ablegen auf Ordnerzeilen und „..“.
+- Einstellungsdialog mit 5 Reitern; alle Darstellungs-Einstellungen wirken.
+- Übernahme aller SimpliNC-Einstellungen.
+
+**Gebaut, nicht von Mike erprobt:** Ablegen bei Drag&Drop (intern, vom Finder, auf die Seitenleiste), Spalten und
+Teiler ziehen, Dialoge per Hand, RAR (braucht 7zz), Agenten-Terminal, Datenschutzabfragen, Einstellungsdialog per
+Hand, „Anwendung auswählen …“.
+
+## Offene Punkte – vollständig, nach Wichtigkeit
+Die Tabelle in `FUNKTIONSLISTE.md` Abschnitt 11 stammt von **0.3.0**. Viele Zeilen sind inzwischen erledigt (siehe
+oben). **Erste Aufgabe der nächsten Instanz:** den Abgleich für 0.4.0 neu machen (Helfer mit derselben Vorgabe,
+Abschnitt 11 aktualisieren). Bekannt offen sind:
+
+**Priorität 1 – merkt Mike sofort:**
+1. **Federnde Ordner** (P-90/F-120): Beim Ziehen über einer Ordnerzeile soll sich der Ordner nach 1000 ms öffnen.
+   Der Mac liefert während `DragFiles()` keine Zwischenereignisse. Nötig ist ein natives `NSDraggingDestination`
+   (draggingUpdated:) auf dem Canvas-View, etwa per `class_addMethod`, wie bei acceptsFirstMouse in `mac.pbi`.
+2. **Drag-Vorschau** (P-81, P-88): Karte mit bis zu 5 Namen am Mauszeiger und Rückmeldung „Verschieben/Kopieren
+   nach …“ mit Zielrahmen. Möglich über NSDraggingItem bzw. ein eigenes Drag-Bild.
+3. **Mike-Abnahme 0.4.0**, vor allem Drag&Drop, Spalten und Dialoge.
+
+**Priorität 2 – sichtbarer Unterschied im Alltag:**
+- **Statuszeile** (F-06) statt Meldung im Titel, dazu alle Statusmeldungen des Originals (Pfad kopiert,
+  Lesezeichen gesetzt, Auswerfen …). Rückgängig-Meldungen (H-10).
+- **Seitenleiste:**
+  - Kontextmenü mit Auswerfen, Aktualisieren, Entfernen (S-14, S-15, S-16, M-31, M-35, K-101, K-102)
+  - Laufwerke live erkennen, 2-s-Abgleich der Einhängepunkte (F-42, H-06, H-07, K-98, S-17)
+  - Autobreite 100–420 px (F-110, F-111, S-20, S-21)
+  - Orte umsortieren per Ziehen (F-04)
+  - Orte im Hintergrund mit Zeitlimit gegen hängende Laufwerke (S-06, S-07, K-97)
+  - weitere Cloud-Ordner: Google Drive, OneDrive, Nextcloud, pCloud, alle `~/Library/CloudStorage/*` (S-05, K-94, K-99)
+- **Filter:**
+  - Verlauf mit 20 Einträgen und grauem Vorschlag (F-106, S-27 bis S-29)
+  - Return springt in die Liste, Esc leert (F-108)
+  - Modus „leave“ (P-77)
+  - klickbarer Hinweis „Filter „x“ · n von m ✕“ (P-62)
+- **Stern- bzw. Orte-Menü wie Original** (M-28, M-29, S-19): alle Orte, Cloud, Laufwerke, Favoriten,
+  „★ Lesezeichen entfernen“.
+- **Auftragsfenster wie Original** (F-34, F-35): Zeilen mit Balken, „Aktuell:“, Tempo, Abbrechen je Zeile,
+  „Erledigte ausblenden“, „Keine Aufträge“. Dazu:
+  - Stopp nur für Kopieren und Verschieben (F-65)
+  - Texte von Abbruch und Kurzfassung (F-66, F-66a)
+  - Konfliktdialog nicht modal (D-05)
+  - Papierkorb-Rückfrage je Datei mit „Papierkorb erneut versuchen“ (K-20)
+- **Info-Dialog wie Original** (D-11, A-20, A-02, D-12): Format, erste Markierung, Ordnergröße im Hintergrund statt 2-s-Grenze.
+- **Editor-Knopf ohne Datei:** ungespeicherter neuer Text statt einer angelegten Datei; Editor-Wahl beim Knopf (A-03, K-88).
+- **Liste:**
+  - Tooltip für abgeschnittene Namen (P-45)
+  - Auto-Scroll beim Umschalt-Ziehen am Rand (P-48)
+  - Schrumpf-Automatik der Spalten bis 44 px (P-25)
+  - Pfadanzeige mit „ › “ statt „/“ (P-03)
+  - Fußzeile mit Frei-Balken 70×10 (P-07)
+  - Zählertext wie Original plus Größensumme der Markierung (P-73)
+  - App-Symbole aus dem Bundle (P-42)
+  - Zeilenhöhe +7, mindestens 26 (P-43)
+  - Cursor nach einem Auftrag auf die erste angekommene Datei (H-13, K-42)
+  - Spalten-Formel für paarweises Ziehen gegen das Original prüfen (P-21)
+- **Mittelsteg:** SVG-Symbole des Originals statt Unicode-Zeichen (D-26, F-30b), Trennlinien (F-30a), Fenster-Mindestbreite 320 (F-22).
+- **Hell/Dunkel des Systems live übernehmen** (F-71); Ausnahmen beim Seitenwechsel (F-80).
+
+**Priorität 3:** etwa 155 kleinere Punkte (Optik, seltene Optionen) in `FUNKTIONSLISTE.md` Abschnitt 11, darunter:
+- **3-Fenster-Modus** (`panel_count`, „Nächstes Panel anzeigen“)
+- **dynamische Fensterhöhen** (Entwickler-Einstellung, `auto_fit_panel_heights`)
+- **Fehlerprotokoll** (`error_logging`, 5 Tage)
+- Breite der Seitenleiste ziehen
+
+**Bekannte Eigenheiten:**
+- TAR-Link-Erkennung fehlt; nur für ZIP wird das Zentralverzeichnis ausgewertet.
+- RAR wird mit 7zz in einen neuen Unterordner ausgepackt, weil 7zz sonst überschreiben würde.
+- Meldungen erscheinen 4–5 s im Fenstertitel.
+
+## Sackgassen und Erkenntnisse (Einzelheiten im Wiki PROBLEME.md)
+- Nach `DragStart` liefert macOS keine MouseMove mehr. Darum DragStart per `BindGadgetEvent` binden und intern selbst
+  verfolgen (`ListeVerfolgen`, `GriffVerfolgen`).
+- Künstliche CGEvent-Drags erzeugen kein `GadgetDrop`; das ist auch im Minimalprogramm so.
+- Ein zweiter `ExaminePack`-Durchlauf bricht bei ZIP-Link-Einträgen ab (PureBasic-Fehler). Deshalb wird für jeden
+  Durchlauf `OpenPack` neu aufgerufen.
+- `open()` ist variadisch und braucht deshalb eine C-Hülle. ImportC-Namen brauchen einen Unterstrich davor.
+- lstat liefert UTC, PureBasic rechnet in Ortszeit → `SysOrtszeit`.
+- Dateinamen liegen als NFD vor → Filter vergleicht in NFC.
+- Die Reihenfolge, in der Argumente ausgewertet werden, ist nicht festgelegt.
+- Modale Dialoge müssen Hintergrund-Ereignisse weiterreichen.
+
+## Offene Fragen an Mike
+- Wie ist die Abnahme von 0.4.0 ausgefallen, vor allem Drag&Drop und Spalten?
+- Soll RAR wie im Original direkt in die andere Seite gehen? Das ginge nur über Auspacken in einen Zwischenordner
+  mit anschließendem sicheren Verschieben.
+- Wann kommt die App ins Dock, und wann wandert SimpliNC (Python) ins Archiv? Geplant ist das nach zwei Wochen
+  Parallelbetrieb.
+
+## Wissen sichern (Mike: „Erkenntnisse und Lösungen gehören ins Wiki“)
+- Gelöster Fehler → `~/Projects/Wissen/programmieren/purebasic/PROBLEME.md`.
+- Neue Falle → `FALLSTRICKE.md`.
+- Wiederverwendbarer, getesteter Baustein → `bausteine/` mit Verweis hierher.
+- Danach `wissen-sichern` aufrufen (sonst sichert ein Hintergrunddienst alle 2 h automatisch nach GitHub
+  `mikewanne/Wissen`, privat).
 
 ## Verlauf
+- 20.12.2026 · Claude · Übergabe vervollständigt, App in den Projektordner gelegt, Wiki um Bausteine aus diesem Projekt ergänzt
 - 20.12.2026 · Claude + Sonnet · Funktionsliste (475 Funktionen), Umzug nach ~/Projects/SimpliNcPB, 0.4.0 Original-Treue: Konflikt/Fehler/Laufwerk, Kontextmenü, Rückgängig, App-Bündel, Auto-Aktualisieren, Einstellungsdialog (Sonnet), Einstellungen wirksam
 - 20.12.2026 · Claude + Sonnet · 3 Motorfehler aus Sonnet-Tests behoben (Symlink-Ziel, unerlaubtes Ersetzen, ZIP-Links + PB-Zählfehler), DragStart gebunden + eigene Mausverfolgung, NFC-Filter, Zeitzone
 - 20.12.2026 · Claude + Sonnet · Stufe 2+3 (0.3.0): Systemschicht posix, Auftragsmotor nach DeepSeek-Prüfung (RENAME_EXCL, Byte-Prüfung, Journal, Einzelinstanz), Dialoge, Auftragsfenster, Drag&Drop, Cache, Terminal
