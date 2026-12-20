@@ -898,7 +898,8 @@ Procedure Starten()
   EndIf
   Global ResteGeloescht = JournalAufraeumen(EinstOrdner() + "journal.json")
   n = EinstLesezeichenUebernehmen(@Einst)
-  If n Or Not Einst\LesezeichenUebernommen : EinstSpeichern(@Einst) : EndIf
+  If EinstAllesUebernehmen(@Einst) : n + 1 : EndIf          ; einmalig alle SimpliNC-Einstellungen (Ersatz)
+  If n Or Not Einst\LesezeichenUebernommen Or Not Einst\AllesUebernommen : EinstSpeichern(@Einst) : EndIf
 
   ThemaSetzen(Einst\Thema)
   ThemaSchriften(Einst\SchriftName, Einst\SchriftGroesse)
