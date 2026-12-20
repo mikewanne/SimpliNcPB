@@ -296,7 +296,682 @@ ProcedureUnitAfter Aufraeumen()
   RamWeg()
   If StartsWith(T, GetTemporaryDirectory() + "simplinc-pb-")
     Sh("chmod -R u+rwx " + T)
+    Sh("rm -rf " + T)                         ; rm kommt auch mit sehr langen Pfaden zurecht
     DeleteDirectory(T, "", #PB_FileSystem_Recursive | #PB_FileSystem_Force)
   EndIf
+EndProcedureUnit
+
+; === Kopieren ============================================================================================================
+ProcedureUnit Datei_kopieren_byte_gleich()
+  Protected *a.Auftrag, q.SysStat, z.SysStat, gr.q = 3 * #Mi + 12345, crc.s
+  Gross(T + "q/gross.bin", gr, 1)
+  SetFileDate(T + "q/gross.bin", #PB_Date_Modified, Date(2020, 1, 2, 3, 4, 5))
+  Sh("chmod 750 " + T + "q/gross.bin")
+  crc = Crc(T + "q/gross.bin")
+  *a = Neu1(#Art_Kopieren, T + "z", T + "q/gross.bin")
+  AuftragSofort(*a)
+  Assert(*a\Status = #St_Fertig, "Status fertig, ist " + Str(*a\Status) + Probleme(*a))
+  Assert(ListSize(*a\Probleme()) = 0, "keine Probleme" + Probleme(*a))
+  Assert(DateiGleich(T + "q/gross.bin", T + "z/gross.bin"), "Ziel byte-gleich")
+  Assert(Bool(Crc(T + "q/gross.bin") = crc), "Quelle unverändert")
+  Assert(*a\DateienGesamt = 1 And *a\DateienFertig = 1 And *a\BytesGesamt = gr And *a\BytesFertig = gr, "Zähler")
+  Assert(FrageAnzahl = 0, "ohne Konflikt keine Frage")
+  Assert(SysInfo(T + "q/gross.bin", @q) And SysInfo(T + "z/gross.bin", @z), "beide da")
+  Assert(Bool((z\Mode & $FFF) = (q\Mode & $FFF)) And Bool((q\Mode & $FFF) = $1E8), "Rechte übernommen (750)")
+  Assert(Bool(z\MSek = q\MSek), "Änderungszeit übernommen")
+  Assert(BaumListe(T + "z") = "F gross.bin" + #LF$, "im Ziel nur die Datei")
+EndProcedureUnit
+
+ProcedureUnit Randgroessen_byte_gleich()
+  Protected *a.Auftrag, i, n, name.s
+  NewList q.s()
+  Protected Dim g.q(5)
+  g(0) = 0 : g(1) = 1 : g(2) = #Mi - 1 : g(3) = #Mi : g(4) = #Mi + 1 : g(5) = 2 * #Mi
+  For i = 0 To 5
+    Gross(T + "q/r" + Str(i) + ".bin", g(i), 10 + i)
+    AddElement(q()) : q() = T + "q/r" + Str(i) + ".bin"
+  Next
+  *a = AuftragNeu(#Art_Kopieren, T + "z", q())
+  AuftragSofort(*a)
+  Assert(*a\Status = #St_Fertig, "Status fertig" + Probleme(*a))
+  For i = 0 To 5
+    name = "r" + Str(i) + ".bin"
+    Assert(Bool(FileSize(T + "z/" + name) = g(i)), name + ": Größe " + Str(FileSize(T + "z/" + name)) + " statt " + Str(g(i)))
+    Assert(DateiGleich(T + "q/" + name, T + "z/" + name), name + " byte-gleich")
+  Next
+EndProcedureUnit
+
+ProcedureUnit Ordnerbaum_kopieren()
+  Protected *a.Auftrag
+  BaumAnlegen(T + "q/baum")
+  *a = Neu1(#Art_Kopieren, T + "z", T + "q/baum")
+  AuftragSofort(*a)
+  Assert(*a\Status = #St_Fertig, "Status fertig" + Probleme(*a))
+  Assert(BaumGleich(T + "q/baum", T + "z/baum"), "Baum gleich: " + BaumFehler)
+  Assert(*a\DateienGesamt = 7 And *a\DateienFertig = 7, "7 Dateien (inkl. Link), Zähler " + Str(*a\DateienFertig) + "/" + Str(*a\DateienGesamt))
+  Assert(Bool(*a\BytesFertig = *a\BytesGesamt) And Bool(*a\BytesGesamt > 2 * #Mi), "Bytezähler")
+  Assert(Bool(FileSize(T + "z/baum/leer") = -2), "leerer Ordner da")
+  Assert(Bool(FileSize(T + "z/baum/.versteckt") = 6), "versteckte Datei da")
+  Assert(Bool(FileSize(T + "z/baum/Größe über Ärger (1).txt") > 0), "Umlaute im Namen")
+  Assert(Bool(FileSize(T + "q/baum/unter/b.bin") = 2 * #Mi + 500000), "Quelle bleibt")
+EndProcedureUnit
+
+ProcedureUnit Leerer_Ordner_kopieren()
+  Protected *a.Auftrag, st.SysStat
+  CreateDirectory(T + "q/leer")
+  *a = Neu1(#Art_Kopieren, T + "z", T + "q/leer")
+  AuftragSofort(*a)
+  Assert(*a\Status = #St_Fertig, "Status fertig" + Probleme(*a))
+  Assert(SysInfo(T + "z/leer", @st) And SysTyp(@st) = #SYS_S_IFDIR, "leerer Ordner angelegt")
+  Protected NewList n.s()
+  Eintraege(T + "z/leer", n())
+  Assert(ListSize(n()) = 0, "und leer")
+  Assert(Bool(FileSize(T + "q/leer") = -2), "Quelle bleibt")
+EndProcedureUnit
+
+ProcedureUnit Symlink_bleibt_Link()
+  Protected *a.Auftrag, st.SysStat
+  CreateDirectory(T + "q/zielordner") : Datei(T + "q/zielordner/in.txt", "drin")
+  Datei(T + "q/ziel.txt", "Ziel")
+  SysSymlink("ziel.txt", T + "q/rel")
+  SysSymlink(T + "q/zielordner", T + "q/dirlink")
+  SysSymlink("gibt-es-nicht", T + "q/kaputt")
+  *a = Neu3(#Art_Kopieren, T + "z", T + "q/rel", T + "q/dirlink", T + "q/kaputt")
+  AuftragSofort(*a)
+  Assert(*a\Status = #St_Fertig, "Status fertig" + Probleme(*a))
+  Assert(SysInfo(T + "z/rel", @st) And SysTyp(@st) = #SYS_S_IFLNK, "rel ist ein Link")
+  Assert(Bool(SysLinkZiel(T + "z/rel") = "ziel.txt"), "rel zeigt auf ziel.txt")
+  Assert(SysInfo(T + "z/dirlink", @st) And SysTyp(@st) = #SYS_S_IFLNK, "Link auf Ordner bleibt Link (nicht aufgelöst)")
+  Assert(Bool(SysLinkZiel(T + "z/dirlink") = T + "q/zielordner"), "dirlink zeigt auf denselben Ordner")
+  Assert(SysInfo(T + "z/kaputt", @st) And SysTyp(@st) = #SYS_S_IFLNK, "hängender Link bleibt Link")
+  Assert(Bool(SysLinkZiel(T + "z/kaputt") = "gibt-es-nicht"), "kaputt zeigt ins Leere")
+  Assert(BaumListe(T + "z") = "L dirlink" + #LF$ + "L kaputt" + #LF$ + "L rel" + #LF$, "nur Links, kein Inhalt des Ordners: " + BaumListe(T + "z"))
+  Assert(SysInfo(T + "q/rel", @st) And SysTyp(@st) = #SYS_S_IFLNK, "Quelle bleibt Link")
+EndProcedureUnit
+
+; === Konflikte ===========================================================================================================
+ProcedureUnit Konflikt_Ersetzen()
+  Protected *a.Auftrag
+  Datei(T + "q/a.txt", "NEU-QUELLE-LANGER") : Datei(T + "z/a.txt", "alt")
+  FrageAntwort = #A_Ersetzen
+  *a = Neu1(#Art_Kopieren, T + "z", T + "q/a.txt")
+  AuftragSofort(*a)
+  Assert(*a\Status = #St_Fertig, "Status fertig" + Probleme(*a))
+  Assert(Bool(Inhalt(T + "z/a.txt") = "NEU-QUELLE-LANGER"), "Ziel ersetzt: " + Inhalt(T + "z/a.txt"))
+  Assert(Bool(Inhalt(T + "q/a.txt") = "NEU-QUELLE-LANGER"), "Quelle bleibt")
+  Assert(FrageKonflikte = 1, "genau eine Frage")
+  Assert(Bool(FrageLetzte\Quelle = PfadNormal(T + "q/a.txt")) And Bool(FrageLetzte\Ziel = PfadNormal(T + "z/a.txt")), "Frage nennt Quelle und Ziel")
+  Assert(FrageLetzte\QGroesse = 17 And FrageLetzte\ZGroesse = 3, "Frage zeigt Bytes " + Str(FrageLetzte\QGroesse) + "/" + Str(FrageLetzte\ZGroesse))
+  Assert(FrageLetzte\ErsetzenErlaubt And Not FrageLetzte\QOrdner And Not FrageLetzte\ZOrdner, "Datei gegen Datei: Ersetzen erlaubt")
+  Assert(BaumListe(T + "z") = "F a.txt" + #LF$, "keine Nebenprodukte")
+EndProcedureUnit
+
+ProcedureUnit Konflikt_Ueberspringen_beim_Kopieren()
+  Protected *a.Auftrag
+  Datei(T + "q/a.txt", "QUELLE") : Datei(T + "z/a.txt", "ZIEL-ORIGINAL")
+  FrageAntwort = #A_Ueberspringen
+  *a = Neu1(#Art_Kopieren, T + "z", T + "q/a.txt")
+  AuftragSofort(*a)
+  Assert(Bool(Inhalt(T + "z/a.txt") = "ZIEL-ORIGINAL"), "Ziel unverändert")
+  Assert(Bool(Inhalt(T + "q/a.txt") = "QUELLE"), "Quelle bleibt")
+  Assert(*a\Uebersprungen = 1 And FrageKonflikte = 1, "als übersprungen gezählt")
+  Assert(Bool(*a\Status <> #St_Abgebrochen), "Überspringen ist kein Abbruch")
+  Assert(BaumListe(T + "z") = "F a.txt" + #LF$, "keine Nebenprodukte")
+EndProcedureUnit
+
+ProcedureUnit Konflikt_Ueberspringen_beim_Verschieben_behaelt_Quelle()
+  Protected *a.Auftrag
+  Datei(T + "q/a.txt", "QUELLE-A") : Datei(T + "q/b.txt", "QUELLE-B") : Datei(T + "z/a.txt", "ZIEL-A")
+  FrageAntwort = #A_Ueberspringen
+  *a = Neu2(#Art_Verschieben, T + "z", T + "q/a.txt", T + "q/b.txt")
+  AuftragSofort(*a)
+  Assert(Bool(Inhalt(T + "z/a.txt") = "ZIEL-A"), "Ziel a unverändert")
+  Assert(Bool(Inhalt(T + "q/a.txt") = "QUELLE-A"), "übersprungene Quelle bleibt erhalten")
+  Assert(Bool(Inhalt(T + "z/b.txt") = "QUELLE-B") And Bool(FileSize(T + "q/b.txt") = -1), "b ohne Konflikt verschoben")
+  Assert(*a\Uebersprungen = 1 And FrageKonflikte = 1, "eine Frage, eine übersprungen")
+EndProcedureUnit
+
+ProcedureUnit Verschieben_Zusammenfuehren_behaelt_Uebersprungenes()
+  Protected *a.Auftrag
+  CreateDirectory(T + "q/baum") : CreateDirectory(T + "z/baum")
+  Datei(T + "q/baum/a.txt", "QUELLE-A") : Datei(T + "q/baum/b.txt", "QUELLE-B") : Datei(T + "z/baum/a.txt", "ZIEL-A")
+  FrageAntwort = #A_Ueberspringen
+  *a = Neu1(#Art_Verschieben, T + "z", T + "q/baum")
+  AuftragSofort(*a)
+  Assert(Bool(Inhalt(T + "z/baum/a.txt") = "ZIEL-A"), "Ziel a unverändert")
+  Assert(Bool(Inhalt(T + "q/baum/a.txt") = "QUELLE-A"), "übersprungene Datei bleibt in der Quelle")
+  Assert(Bool(Inhalt(T + "z/baum/b.txt") = "QUELLE-B") And Bool(FileSize(T + "q/baum/b.txt") = -1), "b zusammengeführt")
+  Assert(Bool(FileSize(T + "q/baum") = -2), "Quellordner bleibt, weil nicht leer (nichts verloren)")
+  Assert(BaumListe(T + "z") = "D baum" + #LF$ + "F baum/a.txt" + #LF$ + "F baum/b.txt" + #LF$, "Ziel: " + BaumListe(T + "z"))
+EndProcedureUnit
+
+ProcedureUnit Konflikt_Beide_behalten()
+  Protected *a.Auftrag
+  Datei(T + "q/a.txt", "QUELLE-1") : Datei(T + "z/a.txt", "ZIEL-ORIGINAL")
+  Datei(T + "q/README", "QUELLE-R") : Datei(T + "z/README", "ZIEL-R")
+  FrageAntwort = #A_Beide
+  *a = Neu2(#Art_Kopieren, T + "z", T + "q/a.txt", T + "q/README")
+  AuftragSofort(*a)
+  Assert(*a\Status = #St_Fertig, "Status fertig" + Probleme(*a))
+  Assert(Bool(Inhalt(T + "z/a.txt") = "ZIEL-ORIGINAL") And Bool(Inhalt(T + "z/README") = "ZIEL-R"), "Originale unverändert")
+  Assert(Bool(Inhalt(T + "z/a (2).txt") = "QUELLE-1"), "a (2).txt mit Quellinhalt")
+  Assert(Bool(Inhalt(T + "z/README (2)") = "QUELLE-R"), "ohne Endung: README (2)")
+  ; zweites Mal: nächster freier Name
+  Datei(T + "q/a.txt", "QUELLE-2")
+  *a = Neu1(#Art_Kopieren, T + "z", T + "q/a.txt")
+  AuftragSofort(*a)
+  Assert(Bool(Inhalt(T + "z/a (3).txt") = "QUELLE-2") And Bool(Inhalt(T + "z/a (2).txt") = "QUELLE-1"), "a (3).txt, a (2).txt nicht überschrieben")
+  ; Verschieben (gleiches Laufwerk): Quelle weg, unter freiem Namen im Ziel
+  *a = Neu1(#Art_Verschieben, T + "z", T + "q/a.txt")
+  AuftragSofort(*a)
+  Assert(Bool(Inhalt(T + "z/a (4).txt") = "QUELLE-2") And Bool(FileSize(T + "q/a.txt") = -1), "Verschieben + Beide: a (4).txt, Quelle weg")
+  Assert(Bool(Inhalt(T + "z/a.txt") = "ZIEL-ORIGINAL"), "Original weiter unverändert")
+EndProcedureUnit
+
+ProcedureUnit Konflikt_Abbrechen()
+  Protected *a.Auftrag
+  Datei(T + "q/a.txt", "QUELLE-A") : Datei(T + "q/b.txt", "QUELLE-B") : Datei(T + "z/a.txt", "ZIEL-A")
+  FrageAntwort = #A_Abbrechen
+  *a = Neu2(#Art_Kopieren, T + "z", T + "q/a.txt", T + "q/b.txt")
+  AuftragSofort(*a)
+  Assert(*a\Status = #St_Abgebrochen, "Status abgebrochen, ist " + Str(*a\Status))
+  Assert(Bool(Inhalt(T + "z/a.txt") = "ZIEL-A"), "Ziel unverändert")
+  Assert(Bool(FileSize(T + "z/b.txt") = -1), "danach wird nichts mehr kopiert")
+  Assert(Bool(Inhalt(T + "q/a.txt") = "QUELLE-A") And Bool(Inhalt(T + "q/b.txt") = "QUELLE-B"), "Quellen intakt")
+  Assert(FrageKonflikte = 1, "nur eine Frage")
+  ; Abbrechen beim Verschieben: nichts geht verloren
+  *a = Neu2(#Art_Verschieben, T + "z", T + "q/a.txt", T + "q/b.txt")
+  AuftragSofort(*a)
+  Assert(*a\Status = #St_Abgebrochen, "Verschieben: abgebrochen")
+  Assert(Bool(Inhalt(T + "q/a.txt") = "QUELLE-A") And Bool(Inhalt(T + "q/b.txt") = "QUELLE-B") And Bool(FileSize(T + "z/b.txt") = -1), "Verschieben: alles noch an Ort und Stelle")
+EndProcedureUnit
+
+ProcedureUnit Konflikt_FuerAlle_Regel()
+  Protected *a.Auftrag, i, n.s
+  ; --- Überspringen für alle
+  CreateDirectory(T + "q/baum") : CreateDirectory(T + "z/baum")
+  For i = 1 To 3
+    n = Chr(96 + i) + ".txt"
+    Datei(T + "q/baum/" + n, "QUELLE-" + n) : Datei(T + "z/baum/" + n, "ZIEL-ALT")
+  Next
+  FrageAntwort = #A_Ueberspringen : FrageFuerAlle = #True
+  *a = Neu1(#Art_Kopieren, T + "z", T + "q/baum")
+  AuftragSofort(*a)
+  Assert(FrageKonflikte = 1, "Überspringen+Für alle: nur eine Frage, waren " + Str(FrageKonflikte))
+  Assert(*a\Uebersprungen = 3, "drei übersprungen: " + Str(*a\Uebersprungen))
+  For i = 1 To 3 : Assert(Bool(Inhalt(T + "z/baum/" + Chr(96 + i) + ".txt") = "ZIEL-ALT"), "Ziel " + Str(i) + " unverändert") : Next
+  ; --- Ersetzen für alle
+  FrageKonflikte = 0
+  FrageAntwort = #A_Ersetzen
+  *a = Neu1(#Art_Kopieren, T + "z", T + "q/baum")
+  AuftragSofort(*a)
+  Assert(FrageKonflikte = 1, "Ersetzen+Für alle: nur eine Frage, waren " + Str(FrageKonflikte))
+  For i = 1 To 3 : Assert(Bool(Inhalt(T + "z/baum/" + Chr(96 + i) + ".txt") = "QUELLE-" + Chr(96 + i) + ".txt"), "Ziel " + Str(i) + " ersetzt") : Next
+  ; --- Beide für alle
+  NeuerZiel() : CreateDirectory(T + "z/baum")
+  For i = 1 To 3 : Datei(T + "z/baum/" + Chr(96 + i) + ".txt", "ZIEL-ALT") : Next
+  FrageKonflikte = 0
+  FrageAntwort = #A_Beide
+  *a = Neu1(#Art_Kopieren, T + "z", T + "q/baum")
+  AuftragSofort(*a)
+  Assert(FrageKonflikte = 1, "Beide+Für alle: nur eine Frage, waren " + Str(FrageKonflikte))
+  Assert(BaumListe(T + "z") = "D baum" + #LF$ + "F baum/a (2).txt" + #LF$ + "F baum/a.txt" + #LF$ + "F baum/b (2).txt" + #LF$ + "F baum/b.txt" + #LF$ + "F baum/c (2).txt" + #LF$ + "F baum/c.txt" + #LF$, "sechs Dateien: " + BaumListe(T + "z"))
+  Assert(Bool(Inhalt(T + "z/baum/b.txt") = "ZIEL-ALT") And Bool(Inhalt(T + "z/baum/b (2).txt") = "QUELLE-b.txt"), "Originale heil, Kopien daneben")
+EndProcedureUnit
+
+ProcedureUnit Regel_Ersetzen_gilt_nicht_fuer_Ordner_gegen_Datei()
+  Protected *a.Auftrag
+  CreateDirectory(T + "q/baum") : CreateDirectory(T + "q/baum/x") : CreateDirectory(T + "z/baum")
+  Datei(T + "q/baum/x/in.txt", "drin") : Datei(T + "z/baum/x", "ICH-BIN-EINE-DATEI")
+  Datei(T + "q/baum/a.txt", "NEU") : Datei(T + "z/baum/a.txt", "alt")
+  FrageAntwort = #A_Ueberspringen
+  *a = Neu1(#Art_Kopieren, T + "z", T + "q/baum")
+  *a\Regel = #A_Ersetzen                    ; wie nach „Ersetzen, für alle“
+  AuftragSofort(*a)
+  Assert(Bool(Inhalt(T + "z/baum/a.txt") = "NEU"), "Datei-Konflikt gemäß Regel ersetzt")
+  Assert(FrageKonflikte = 1 And Not FrageLetzte\ErsetzenErlaubt And FrageLetzte\QOrdner, "Ordner gegen Datei wird trotz Regel gefragt, Ersetzen nicht erlaubt")
+  Assert(Bool(Inhalt(T + "z/baum/x") = "ICH-BIN-EINE-DATEI"), "Datei x nicht durch den Ordner ersetzt")
+EndProcedureUnit
+
+ProcedureUnit Ordner_gegen_Datei_Ersetzen_nicht_erlaubt()
+  Protected *a.Auftrag, art
+  For art = #Art_Kopieren To #Art_Verschieben
+    NeuerZiel() : DeleteDirectory(T + "q", "", #PB_FileSystem_Recursive | #PB_FileSystem_Force) : CreateDirectory(T + "q")
+    FrageKonflikte = 0
+    ; a) Quelle Ordner, Ziel gleichnamige Datei
+    CreateDirectory(T + "q/x") : Datei(T + "q/x/in.txt", "drin") : Datei(T + "z/x", "ICH-BIN-EINE-DATEI")
+    FrageAntwort = #A_Ersetzen
+    *a = Neu1(art, T + "z", T + "q/x")
+    AuftragSofort(*a)
+    Assert(FrageKonflikte = 1 And Not FrageLetzte\ErsetzenErlaubt And FrageLetzte\QOrdner And Not FrageLetzte\ZOrdner, "Art " + Str(art) + ": Ersetzen nicht erlaubt gemeldet")
+    Assert(Bool(Inhalt(T + "z/x") = "ICH-BIN-EINE-DATEI"), "Art " + Str(art) + ": Zieldatei bleibt, Ordner ersetzt sie nicht")
+    Assert(Bool(Inhalt(T + "q/x/in.txt") = "drin"), "Art " + Str(art) + ": Quellordner intakt")
+    Assert(Bool(ListSize(*a\Probleme()) > 0 Or *a\Status = #St_Fehler), "Art " + Str(art) + ": verweigertes Ersetzen wird gemeldet (Problem/Fehler), Status " + Str(*a\Status))
+    ; b) Beide behalten geht: Ordner wird "x (2)"
+    FrageAntwort = #A_Beide
+    *a = Neu1(art, T + "z", T + "q/x")
+    AuftragSofort(*a)
+    Assert(Bool(Inhalt(T + "z/x (2)/in.txt") = "drin") And Bool(Inhalt(T + "z/x") = "ICH-BIN-EINE-DATEI"), "Art " + Str(art) + ": Beide → x (2)")
+    ; c) Quelle Datei, Ziel gleichnamiger Ordner mit Inhalt
+    Datei(T + "q/y", "NEUE-DATEI") : CreateDirectory(T + "z/y") : Datei(T + "z/y/wichtig.txt", "wichtig")
+    FrageAntwort = #A_Ersetzen : FrageKonflikte = 0
+    *a = Neu1(art, T + "z", T + "q/y")
+    AuftragSofort(*a)
+    Assert(FrageKonflikte >= 1 And Not FrageLetzte\ErsetzenErlaubt And FrageLetzte\ZOrdner, "Art " + Str(art) + ": Datei gegen Ordner: Ersetzen nicht erlaubt")
+    Assert(Bool(Inhalt(T + "z/y/wichtig.txt") = "wichtig"), "Art " + Str(art) + ": Zielordner samt Inhalt intakt")
+    Assert(Bool(Inhalt(T + "q/y") = "NEUE-DATEI"), "Art " + Str(art) + ": Quelldatei intakt")
+    Assert(Bool(ListSize(*a\Probleme()) > 0 Or *a\Status = #St_Fehler), "Art " + Str(art) + ": verweigertes Ersetzen wird gemeldet, Status " + Str(*a\Status))
+  Next
+EndProcedureUnit
+
+ProcedureUnit Ziel_hat_sich_seit_der_Frage_geaendert_fragt_erneut()
+  Protected *a.Auftrag
+  Datei(T + "q/a.txt", "QUELLE") : Datei(T + "z/a.txt", "alt")
+  FrageAendern = T + "z/a.txt"             ; im Handler: Ziel wird während der ersten Frage durch etwas Neues ersetzt
+  FrageAntwort = #A_Ersetzen
+  FrageSkript(2) = #A_Ueberspringen        ; zweite Frage: überspringen
+  *a = Neu1(#Art_Kopieren, T + "z", T + "q/a.txt")
+  AuftragSofort(*a)
+  Assert(FrageKonflikte = 2, "Konflikt wird erneut gefragt, Fragen: " + Str(FrageKonflikte))
+  Assert(Bool(Inhalt(T + "z/a.txt") = "ZWISCHENDURCH-GEAENDERT"), "das neue Ziel wurde NICHT still überschrieben: " + Inhalt(T + "z/a.txt"))
+  Assert(FrageLetzte\ZGroesse = Len("ZWISCHENDURCH-GEAENDERT"), "zweite Frage zeigt das neue Ziel")
+  Assert(BaumListe(T + "z") = "F a.txt" + #LF$, "keine Nebenprodukte")
+EndProcedureUnit
+
+; === Abweisungen =========================================================================================================
+ProcedureUnit Ziel_in_Quelle_abgewiesen()
+  Protected *a.Auftrag, vorher.s, art
+  BaumAnlegen(T + "q/baum")
+  vorher = BaumListe(T + "q")
+  For art = #Art_Kopieren To #Art_Verschieben
+    ; Ziel liegt in der Quelle (existiert)
+    *a = Neu1(art, T + "q/baum/unter", T + "q/baum")
+    AuftragSofort(*a)
+    Assert(*a\Status = #St_Fehler And ListSize(*a\Probleme()) = 1, "Art " + Str(art) + ": Ziel in Quelle gemeldet, Status " + Str(*a\Status))
+    ; Ziel = Quelle selbst
+    *a = Neu1(art, T + "q/baum", T + "q/baum")
+    AuftragSofort(*a)
+    Assert(*a\Status = #St_Fehler, "Art " + Str(art) + ": Ziel = Quelle gemeldet")
+    ; Ziel im Quellbaum, aber noch nicht vorhanden
+    *a = Neu1(art, T + "q/baum/gibts/noch/nicht", T + "q/baum")
+    AuftragSofort(*a)
+    Assert(*a\Status = #St_Fehler, "Art " + Str(art) + ": künftiges Ziel im Quellbaum gemeldet")
+    ; Ziel über ".." zurück in die Quelle
+    *a = Neu1(art, T + "z/../q/baum/unter", T + "q/baum")
+    AuftragSofort(*a)
+    Assert(*a\Status = #St_Fehler, "Art " + Str(art) + ": Ziel über '..' (Pfadtext zeigt nicht in die Quelle) gemeldet")
+  Next
+  Assert(Bool(BaumListe(T + "q") = vorher), "Quellbaum nach allen Versuchen unverändert")
+  Assert(BaumListe(T + "z") = "", "im Ziel z nichts angelegt")
+EndProcedureUnit
+
+ProcedureUnit Ziel_ueber_Symlink_in_die_Quelle_abgewiesen()
+  Protected *a.Auftrag, vorher.s, art
+  BaumAnlegen(T + "q/baum")
+  SysSymlink(T + "q/baum/unter", T + "lnk")        ; Umweg über einen Link auf einen Unterordner der Quelle
+  vorher = BaumListe(T + "q")
+  For art = #Art_Kopieren To #Art_Verschieben
+    *a = Neu1(art, T + "lnk", T + "q/baum")
+    AuftragSofort(*a)
+    Assert(Bool(BaumListe(T + "q") = vorher), "Art " + Str(art) + ": Quellbaum unverändert (kein baum/unter/baum/unter/… angelegt)")
+    Assert(*a\Status = #St_Fehler And Contains(Probleme(*a), "Ziel liegt in der Quelle"), "Art " + Str(art) + ": als Ziel-in-Quelle gemeldet, nicht als Folgefehler: " + Left(Probleme(*a), 120))
+    Sh("rm -rf " + T + "q/baum/unter/baum")        ; Aufräumen, falls doch angelegt
+  Next
+EndProcedureUnit
+
+ProcedureUnit Quelle_ist_Zielordner_abgewiesen()
+  Protected *a.Auftrag, vorher.s, art
+  Datei(T + "q/a.txt", "A")
+  vorher = BaumListe(T + "q")
+  FrageAntwort = #A_Beide                    ; würde sonst "a (2).txt" erzeugen
+  For art = #Art_Kopieren To #Art_Verschieben
+    *a = Neu1(art, T + "q", T + "q/a.txt")
+    AuftragSofort(*a)
+    Assert(*a\Status = #St_Fehler And ListSize(*a\Probleme()) = 1, "Art " + Str(art) + ": derselbe Ordner gemeldet" + Probleme(*a))
+    *a = Neu1(art, T + "q/", T + "q/a.txt")  ; mit Schrägstrich am Ende
+    AuftragSofort(*a)
+    Assert(*a\Status = #St_Fehler, "Art " + Str(art) + ": auch mit abschließendem /")
+  Next
+  Assert(Bool(BaumListe(T + "q") = vorher) And Bool(Inhalt(T + "q/a.txt") = "A"), "nichts angelegt, Quelle intakt: " + BaumListe(T + "q"))
+  Assert(FrageAnzahl = 0, "keine Frage")
+EndProcedureUnit
+
+ProcedureUnit Quelle_verschwunden_wird_gemeldet()
+  Protected *a.Auftrag
+  Datei(T + "q/da.txt", "da")
+  *a = Neu2(#Art_Kopieren, T + "z", T + "q/weg.txt", T + "q/da.txt")
+  AuftragSofort(*a)
+  Assert(*a\Status = #St_Fehler And ListSize(*a\Probleme()) = 1, "Problem gemeldet: " + Probleme(*a))
+  Assert(Bool(Inhalt(T + "z/da.txt") = "da"), "die übrige Quelle wird trotzdem kopiert")
+  Assert(Bool(FileSize(T + "z/weg.txt") = -1), "nichts erfunden")
+EndProcedureUnit
+
+; === Verschieben =========================================================================================================
+ProcedureUnit Verschieben_gleiches_Laufwerk_per_rename()
+  Protected *a.Auftrag, ino.q, st.SysStat, st2.SysStat, geraet.l
+  BaumAnlegen(T + "q/baum")
+  Datei(T + "q/datei.txt", "Inhalt der Einzeldatei")
+  Assert(Bool(Sh("cp -Rp " + T + "q/baum " + T + "ref") = "") And Bool(ShCode = 0), "Referenzkopie per cp")
+  SysInfo(T + "q/baum", @st) : ino = st\Ino : geraet = st\Dev
+  SysInfo(T + "z", @st2)
+  Assert(Bool(st2\Dev = geraet), "Voraussetzung: gleiches Laufwerk")
+  SysInfo(T + "q/datei.txt", @st) : Protected ino2.q = st\Ino
+  *a = Neu2(#Art_Verschieben, T + "z", T + "q/baum", T + "q/datei.txt")
+  AuftragSofort(*a)
+  Assert(*a\Status = #St_Fertig, "Status fertig" + Probleme(*a))
+  Assert(Bool(FileSize(T + "q/baum") = -1) And Bool(FileSize(T + "q/datei.txt") = -1), "Quellen weg")
+  Assert(BaumGleich(T + "ref", T + "z/baum"), "Baum im Ziel gleich dem Original: " + BaumFehler)
+  Assert(Bool(Inhalt(T + "z/datei.txt") = "Inhalt der Einzeldatei"), "Datei verschoben")
+  SysInfo(T + "z/baum", @st)
+  Assert(Bool(st\Ino = ino), "derselbe Inode: es war ein rename, keine Kopie")
+  SysInfo(T + "z/datei.txt", @st)
+  Assert(Bool(st\Ino = ino2), "Datei: derselbe Inode")
+  Assert(*a\DateienFertig = 8 And Bool(*a\BytesFertig = *a\BytesGesamt), "Zähler " + Str(*a\DateienFertig) + " von " + Str(*a\DateienGesamt))
+  Assert(FrageAnzahl = 0, "keine Frage")
+EndProcedureUnit
+
+ProcedureUnit Verschieben_ueber_Laufwerksgrenze()
+  Protected *a.Auftrag, st.SysStat, st2.SysStat
+  Assert(RamAnlegen(), "RAM-Disk anlegen: " + RamFehler)
+  If RamPfad = "" : ProcedureReturn : EndIf
+  CreateDirectory(RamPfad + "/z")
+  BaumAnlegen(T + "q/baum")
+  Sh("cp -Rp " + T + "q/baum " + T + "ref")
+  SysInfo(T + "q", @st) : SysInfo(RamPfad + "/z", @st2)
+  Assert(Bool(st\Dev <> st2\Dev), "Voraussetzung: anderes Laufwerk")
+  *a = Neu1(#Art_Verschieben, RamPfad + "/z", T + "q/baum")
+  AuftragSofort(*a)
+  Assert(*a\Status = #St_Fertig, "Status fertig" + Probleme(*a))
+  Assert(BaumGleich(T + "ref", RamPfad + "/z/baum"), "Baum auf der RAM-Disk byte-gleich: " + BaumFehler)
+  Assert(Bool(FileSize(T + "q/baum") = -1), "Quellordner samt Inhalt weg: " + BaumListe(T + "q"))
+  Assert(*a\DateienFertig = 7 And Bool(*a\BytesFertig = *a\BytesGesamt), "Zähler")
+  Assert(ZwischenAnzahl(RamPfad) = 0, "keine Zwischendatei im Ziel")
+EndProcedureUnit
+
+ProcedureUnit Verschieben_ueber_Laufwerksgrenze_mit_Konflikten()
+  Protected *a.Auftrag, crcDup.s
+  Assert(RamAnlegen(), "RAM-Disk anlegen: " + RamFehler)
+  If RamPfad = "" : ProcedureReturn : EndIf
+  CreateDirectory(RamPfad + "/z")
+  Datei(T + "q/erste.txt", "ERSTE") : Datei(T + "q/dup.txt", "QUELLE-DUP") : Datei(T + "q/dritte.txt", "DRITTE")
+  Datei(RamPfad + "/z/dup.txt", "ZIEL-DUP")
+  ; a) Überspringen: Quelle der übersprungenen Datei bleibt, die anderen werden verschoben
+  FrageAntwort = #A_Ueberspringen
+  *a = Neu3(#Art_Verschieben, RamPfad + "/z", T + "q/erste.txt", T + "q/dup.txt", T + "q/dritte.txt")
+  AuftragSofort(*a)
+  Assert(Bool(Inhalt(RamPfad + "/z/dup.txt") = "ZIEL-DUP") And Bool(Inhalt(T + "q/dup.txt") = "QUELLE-DUP"), "Überspringen: Ziel unverändert, Quelle bleibt")
+  Assert(Bool(Inhalt(RamPfad + "/z/erste.txt") = "ERSTE") And Bool(FileSize(T + "q/erste.txt") = -1), "erste verschoben")
+  Assert(Bool(Inhalt(RamPfad + "/z/dritte.txt") = "DRITTE") And Bool(FileSize(T + "q/dritte.txt") = -1), "dritte verschoben")
+  ; b) Ersetzen: Ziel bekommt den Quellinhalt, Quelle erst dann weg
+  FrageAntwort = #A_Ersetzen
+  *a = Neu1(#Art_Verschieben, RamPfad + "/z", T + "q/dup.txt")
+  AuftragSofort(*a)
+  Assert(Bool(Inhalt(RamPfad + "/z/dup.txt") = "QUELLE-DUP") And Bool(FileSize(T + "q/dup.txt") = -1), "Ersetzen: Ziel neu, Quelle weg")
+  ; c) Abbrechen mitten in der Liste: Verschobenes bleibt verschoben, der Rest unberührt
+  Datei(T + "q/a1.txt", "A1") : Datei(T + "q/a2.txt", "A2") : Datei(T + "q/a3.txt", "A3")
+  Datei(RamPfad + "/z/a2.txt", "ZIEL-A2")
+  FrageAntwort = #A_Abbrechen
+  *a = Neu3(#Art_Verschieben, RamPfad + "/z", T + "q/a1.txt", T + "q/a2.txt", T + "q/a3.txt")
+  AuftragSofort(*a)
+  Assert(*a\Status = #St_Abgebrochen, "abgebrochen")
+  Assert(Bool(Inhalt(RamPfad + "/z/a1.txt") = "A1") And Bool(FileSize(T + "q/a1.txt") = -1), "a1 blieb verschoben")
+  Assert(Bool(Inhalt(T + "q/a2.txt") = "A2") And Bool(Inhalt(RamPfad + "/z/a2.txt") = "ZIEL-A2"), "a2 (Konflikt) unberührt")
+  Assert(Bool(Inhalt(T + "q/a3.txt") = "A3") And Bool(FileSize(RamPfad + "/z/a3.txt") = -1), "a3 unberührt in der Quelle")
+EndProcedureUnit
+
+; === Volles / geschütztes Ziel ===========================================================================================
+ProcedureUnit Volles_Ziel_ENOSPC_Quelle_bleibt_intakt()
+  Protected *a.Auftrag, frei0.q, frei1.q, gesamt.q, gr.q = 30 * #Mi, crc.s, art
+  Assert(RamAnlegen(), "RAM-Disk anlegen: " + RamFehler)
+  If RamPfad = "" : ProcedureReturn : EndIf
+  CreateDirectory(RamPfad + "/z")
+  Gross(T + "q/riesig.bin", gr, 9)
+  crc = Crc(T + "q/riesig.bin")
+  OrtFreiErmitteln(RamPfad, @frei0, @gesamt)
+  Assert(Bool(frei0 > 0 And frei0 < gr), "Voraussetzung: RAM-Disk kleiner als die Datei, frei " + Str(frei0))
+  FragePlatzAntwort = #A_Ja                  ; „trotzdem versuchen“, damit der Schreibfehler wirklich eintritt
+  For art = #Art_Kopieren To #Art_Verschieben
+    *a = Neu1(art, RamPfad + "/z", T + "q/riesig.bin")
+    AuftragSofort(*a)
+    Assert(FragePlatzAnz = art + 1, "Art " + Str(art) + ": Platzwarnung gestellt")
+    Assert(*a\Status = #St_Fehler And ListSize(*a\Probleme()) >= 1, "Art " + Str(art) + ": Fehler gemeldet, Status " + Str(*a\Status))
+    Assert(Contains(Probleme(*a), "Kein Platz"), "Art " + Str(art) + ": Ursache genannt: " + Probleme(*a))
+    Assert(BaumListe(RamPfad + "/z") = "", "Art " + Str(art) + ": im Ziel bleibt nichts liegen (keine halbe Datei): " + BaumListe(RamPfad + "/z"))
+    Assert(Bool(FileSize(T + "q/riesig.bin") = gr) And Bool(Crc(T + "q/riesig.bin") = crc), "Art " + Str(art) + ": Quelle intakt (Größe und Prüfsumme)")
+  Next
+  OrtFreiErmitteln(RamPfad, @frei1, @gesamt)
+  Assert(Bool(frei1 >= frei0 - #Mi), "der Platz wurde wieder freigegeben, vorher " + Str(frei0) + ", nachher " + Str(frei1))
+EndProcedureUnit
+
+ProcedureUnit Volles_Ziel_Ersetzen_laesst_altes_Ziel_heil()
+  Protected *a.Auftrag, gr.q = 30 * #Mi, frei0.q, gesamt.q
+  Assert(RamAnlegen(), "RAM-Disk anlegen: " + RamFehler)
+  If RamPfad = "" : ProcedureReturn : EndIf
+  CreateDirectory(RamPfad + "/z")
+  Gross(T + "q/riesig.bin", gr, 4)
+  Datei(RamPfad + "/z/riesig.bin", "ALTER-INHALT")
+  ; a) Platzwarnung mit „Nein“: nichts wird versucht
+  FragePlatzAntwort = #A_Nein
+  *a = Neu1(#Art_Kopieren, RamPfad + "/z", T + "q/riesig.bin")
+  AuftragSofort(*a)
+  Assert(*a\Status = #St_Abgebrochen And FragePlatzAnz = 1, "Nein: abgebrochen")
+  Assert(Bool(*a\BytesFertig = 0) And FrageKonflikte = 0, "nichts geschrieben, keine Konfliktfrage")
+  Assert(Bool(Inhalt(RamPfad + "/z/riesig.bin") = "ALTER-INHALT"), "Ziel unverändert")
+  ; b) trotzdem + Ersetzen, aber der Platz reicht nicht: das alte Ziel darf nicht verloren gehen
+  FragePlatzAntwort = #A_Ja : FrageAntwort = #A_Ersetzen
+  *a = Neu1(#Art_Kopieren, RamPfad + "/z", T + "q/riesig.bin")
+  AuftragSofort(*a)
+  Assert(*a\Status = #St_Fehler, "Fehler gemeldet, Status " + Str(*a\Status))
+  Assert(Bool(Inhalt(RamPfad + "/z/riesig.bin") = "ALTER-INHALT"), "altes Ziel nach gescheitertem Ersetzen unverändert")
+  Assert(Bool(FileSize(T + "q/riesig.bin") = gr), "Quelle intakt")
+  Assert(BaumListe(RamPfad + "/z") = "F riesig.bin" + #LF$, "im Ziel nur das alte Original")
+EndProcedureUnit
+
+ProcedureUnit Schreibgeschuetztes_Ziel_Datei()
+  Protected *a.Auftrag, art
+  If Trim(Sh("id -u")) = "0" : ProcedureReturn : EndIf     ; als root wirkt chmod nicht
+  Datei(T + "q/a.txt", "QUELLE-A")
+  Sh("chmod 555 " + T + "z")
+  For art = #Art_Kopieren To #Art_Verschieben
+    *a = Neu1(art, T + "z", T + "q/a.txt")
+    AuftragSofort(*a)
+    Assert(*a\Status = #St_Fehler And ListSize(*a\Probleme()) >= 1, "Art " + Str(art) + ": Fehler gemeldet, Status " + Str(*a\Status))
+    Assert(Contains(Probleme(*a), "Berechtigung"), "Art " + Str(art) + ": Ursache Berechtigung: " + Probleme(*a))
+    Assert(Bool(Inhalt(T + "q/a.txt") = "QUELLE-A"), "Art " + Str(art) + ": Quelle intakt")
+  Next
+  Assert(BaumListe(T + "z") = "", "im geschützten Ziel entstand nichts")
+  Sh("chmod 755 " + T + "z")
+  ; danach (Rechte zurück) klappt es
+  *a = Neu1(#Art_Kopieren, T + "z", T + "q/a.txt")
+  AuftragSofort(*a)
+  Assert(*a\Status = #St_Fertig And Bool(Inhalt(T + "z/a.txt") = "QUELLE-A"), "nach chmod 755 geht es")
+EndProcedureUnit
+
+ProcedureUnit Schreibgeschuetztes_Ziel_Ordner()
+  Protected *a.Auftrag, art
+  If Trim(Sh("id -u")) = "0" : ProcedureReturn : EndIf
+  BaumAnlegen(T + "q/baum")
+  Sh("chmod 555 " + T + "z")
+  ; a) Ordner kann im geschützten Ziel nicht angelegt werden
+  For art = #Art_Kopieren To #Art_Verschieben
+    *a = Neu1(art, T + "z", T + "q/baum")
+    AuftragSofort(*a)
+    Assert(*a\Status = #St_Fehler And ListSize(*a\Probleme()) >= 1, "Art " + Str(art) + ": Ordner anlegen scheitert gemeldet, Status " + Str(*a\Status))
+    Assert(Bool(FileSize(T + "q/baum/a.txt") = 10) And Bool(FileSize(T + "q/baum/unter/b.bin") = 2 * #Mi + 500000), "Art " + Str(art) + ": Quelle intakt")
+  Next
+  Assert(BaumListe(T + "z") = "", "im geschützten Ziel entstand nichts")
+  ; b) vorhandener Zielordner ist geschützt: bestehende Dateien bleiben, Neues wird gemeldet
+  Sh("chmod 755 " + T + "z")
+  CreateDirectory(T + "z/baum") : Datei(T + "z/baum/a.txt", "ZIEL-ORIGINAL")
+  Sh("chmod 555 " + T + "z/baum")
+  FrageAntwort = #A_Ersetzen
+  *a = Neu1(#Art_Kopieren, T + "z", T + "q/baum")
+  AuftragSofort(*a)
+  Assert(*a\Status = #St_Fehler, "geschützter Zielordner: Fehler gemeldet, Status " + Str(*a\Status))
+  Assert(Bool(Inhalt(T + "z/baum/a.txt") = "ZIEL-ORIGINAL"), "bestehende Zieldatei unverändert (Ersetzen scheitert, Original bleibt)")
+  Assert(Bool(Inhalt(T + "q/baum/a.txt") = "Hallo Welt"), "Quelle intakt")
+EndProcedureUnit
+
+ProcedureUnit Unlesbare_Quelle_laesst_Ziel_heil()
+  Protected *a.Auftrag
+  If Trim(Sh("id -u")) = "0" : ProcedureReturn : EndIf
+  Datei(T + "q/a.txt", "QUELLE") : Datei(T + "z/a.txt", "ZIEL-ORIGINAL")
+  Sh("chmod 000 " + T + "q/a.txt")
+  FrageAntwort = #A_Ersetzen
+  *a = Neu1(#Art_Kopieren, T + "z", T + "q/a.txt")
+  AuftragSofort(*a)
+  Assert(*a\Status = #St_Fehler And ListSize(*a\Probleme()) >= 1, "Fehler gemeldet, Status " + Str(*a\Status))
+  Assert(Bool(Inhalt(T + "z/a.txt") = "ZIEL-ORIGINAL"), "Ziel nicht angetastet, obwohl Ersetzen bestätigt war")
+  Sh("chmod 644 " + T + "q/a.txt")
+  Assert(Bool(Inhalt(T + "q/a.txt") = "QUELLE"), "Quelle intakt")
+  Assert(BaumListe(T + "z") = "F a.txt" + #LF$, "keine Nebenprodukte")
+EndProcedureUnit
+
+; === Abbruch =============================================================================================================
+ProcedureUnit Abbruch_mitten_in_grosser_Datei()
+  Protected *a.Auftrag, th, t0.q, crcVor.s, gr.q = 120 * #Mi, imGange, noch
+  Gross(T + "q/riesig.bin", gr, 5)
+  crcVor = Crc(T + "q/riesig.bin")
+  AuftragSchonend = #True                    ; kurze Pausen je Block, damit der Abbruch sicher mitten in der Datei trifft
+  *a = Neu1(#Art_Kopieren, T + "z", T + "q/riesig.bin")
+  *a\Status = #St_Laeuft
+  th = CreateThread(@AuftragThread(), *a)
+  t0 = ElapsedMilliseconds()
+  While Bool(*a\BytesFertig < 2 * #Mi) And Bool(ElapsedMilliseconds() - t0 < 20000) : Delay(1) : Wend
+  Assert(Bool(*a\BytesFertig >= 2 * #Mi), "Kopie läuft, Bytes " + Str(*a\BytesFertig))
+  ; mitten in der Datei: Zwischendatei liegt im Ziel und steht im Journal (auf der Platte)
+  Assert(ZwischenAnzahl(T + "z") = 1, "während des Kopierens genau eine Zwischendatei")
+  LockMutex(JournalMutex) : imGange = MapSize(JournalOffen()) : UnlockMutex(JournalMutex)
+  Assert(imGange = 1 And Bool(JournalAnzahl() = 1), "Journal führt die offene Zwischendatei (Speicher " + Str(imGange) + ", Datei " + Str(JournalAnzahl()) + ")")
+  *a\Abbrechen = #True
+  WaitThread(th, 30000)
+  If IsThread(th) : KillThread(th) : noch = #True : EndIf
+  Assert(Bool(noch = #False), "Thread beendet sich nach dem Abbruch")
+  Assert(*a\Status = #St_Abgebrochen, "Status abgebrochen, ist " + Str(*a\Status))
+  Assert(Bool(*a\BytesFertig < gr), "nicht fertig kopiert, Bytes " + Str(*a\BytesFertig))
+  Assert(ZwischenAnzahl(T + "z") = 0, "keine .simplinc-pb-tmp-* übrig")
+  Assert(BaumListe(T + "z") = "", "im Ziel liegt auch keine halbe Datei: " + BaumListe(T + "z"))
+  Assert(Bool(FileSize(T + "q/riesig.bin") = gr) And Bool(Crc(T + "q/riesig.bin") = crcVor), "Quelle intakt (Größe und Prüfsumme)")
+  Assert(Bool(JournalAnzahl() = 0), "Journal nach Abbruch leer")
+EndProcedureUnit
+
+ProcedureUnit Abbruch_vor_dem_Start_tut_nichts()
+  Protected *a.Auftrag
+  Datei(T + "q/a.txt", "A")
+  *a = Neu1(#Art_Verschieben, T + "z", T + "q/a.txt")
+  *a\Abbrechen = #True
+  AuftragSofort(*a)
+  Assert(*a\Status = #St_Abgebrochen, "abgebrochen")
+  Assert(Bool(Inhalt(T + "q/a.txt") = "A") And BaumListe(T + "z") = "", "nichts bewegt")
+EndProcedureUnit
+
+; === Zwischendateien und Journal =========================================================================================
+ProcedureUnit Zwischensuche_findet_Reste_im_ganzen_Baum()
+  CreateDirectory(T + "z/sub")
+  Datei(T + "z/.simplinc-pb-tmp-1-A", "x") : Datei(T + "z/sub/.simplinc-pb-tmp-2-B", "y") : Datei(T + "z/normal.txt", "n")
+  Assert(ZwischenAnzahl(T + "z") = 2, "Suche findet auch versteckte und verschachtelte Reste: " + Str(ZwischenAnzahl(T + "z")))
+  DeleteFile(T + "z/.simplinc-pb-tmp-1-A") : DeleteFile(T + "z/sub/.simplinc-pb-tmp-2-B")
+  Assert(ZwischenAnzahl(T + "z") = 0, "danach 0")
+EndProcedureUnit
+
+Procedure JournalOhneFd(pfad.s)
+  Protected st.SysStat
+  If SysInfo(pfad, @st)
+    LockMutex(JournalMutex) : JournalOffen(pfad) = Str(st\Dev) + ":" + Str(st\Ino) : UnlockMutex(JournalMutex)
+  EndIf
+EndProcedure
+
+ProcedureUnit Journal_Aufraeumen_loescht_nur_eigene_Reste()
+  Protected fd, z.s = T + "z/", n, st.SysStat
+  Protected eigene.s = z + ".simplinc-pb-tmp-111-AAAA", fremdId.s = z + ".simplinc-pb-tmp-222-BBBB"
+  Protected ersetzt.s = z + ".simplinc-pb-tmp-333-CCCC", link.s = z + ".simplinc-pb-tmp-444-DDDD"
+  Protected ordner.s = z + ".simplinc-pb-tmp-555-EEEE", fehlt.s = z + ".simplinc-pb-tmp-666-FFFF"
+  Protected wichtig.s = z + "wichtig.txt", opfer.s = z + "opfer.txt"
+  ; 1. echter Rest eines Absturzes: Zwischendatei, mit der Identität aus fstat im Journal
+  fd = SysAnlegenExklusiv(eigene) : SysAllesSchreiben(fd, @"halb", 4) : JournalEintragen(eigene, fd) : SysClose(fd)
+  ; 2. fremde Datei mit unserem Namensmuster, aber anderer Identität
+  Datei(fremdId, "FREMD-1")
+  LockMutex(JournalMutex) : JournalOffen(fremdId) = "1:2" : UnlockMutex(JournalMutex)
+  ; 3. Name stimmt, Datei wurde seit dem Eintrag durch eine neue (anderer Inode) ersetzt
+  fd = SysAnlegenExklusiv(ersetzt) : JournalEintragen(ersetzt, fd) : SysClose(fd)
+  DeleteFile(ersetzt) : Datei(ersetzt, "FREMD-2-NEU")
+  ; 4. Identität passt, aber der Name hat nicht unser Muster
+  Datei(wichtig, "WICHTIG") : JournalOhneFd(wichtig)
+  ; 5. Symlink im Muster, der auf eine fremde Datei zeigt; sein eigener lstat-Id steht im Journal
+  Datei(opfer, "OPFER") : SysSymlink(opfer, link) : JournalOhneFd(link)
+  ; 6. Ordner im Muster mit passender Identität
+  CreateDirectory(ordner) : Datei(ordner + "/innen.txt", "INNEN") : JournalOhneFd(ordner)
+  ; 7. Eintrag zu einer Datei, die es nicht mehr gibt
+  LockMutex(JournalMutex) : JournalOffen(fehlt) = "9:9" : JournalSchreiben() : UnlockMutex(JournalMutex)
+  Assert(Bool(JournalAnzahl() = 7), "sieben Einträge im Journal, sind " + Str(JournalAnzahl()))
+  ; Neustart simulieren: Speicher weg, nur die Journal-Datei bleibt
+  LockMutex(JournalMutex) : ClearMap(JournalOffen()) : UnlockMutex(JournalMutex)
+  n = JournalAufraeumen(T + "journal.json")
+  Assert(Bool(n = 1), "genau ein eigener Rest gelöscht, gemeldet: " + Str(n))
+  Assert(Bool(FileSize(eigene) = -1), "eigener Rest ist weg")
+  Assert(Bool(Inhalt(fremdId) = "FREMD-1"), "fremde Datei (andere Identität) bleibt")
+  Assert(Bool(Inhalt(ersetzt) = "FREMD-2-NEU"), "ersetzte Datei (neuer Inode) bleibt")
+  Assert(Bool(Inhalt(wichtig) = "WICHTIG"), "Datei ohne unser Namensmuster bleibt")
+  Assert(SysInfo(link, @st) And SysTyp(@st) = #SYS_S_IFLNK And Bool(Inhalt(opfer) = "OPFER"), "Symlink und sein Ziel bleiben")
+  Assert(Bool(Inhalt(ordner + "/innen.txt") = "INNEN"), "Ordner im Namensmuster bleibt")
+  Assert(Bool(JournalAnzahl() = 0) And Bool(MapSize(JournalOffen()) = 0), "Journal danach leer")
+  Assert(Bool(JournalAufraeumen(T + "journal.json") = 0), "zweiter Lauf löscht nichts mehr")
+  ; Aufräumen der absichtlichen Reste (der Rahmen prüft danach auf Zwischendateien)
+  DeleteFile(fremdId) : DeleteFile(ersetzt) : SysUnlink(link) : DeleteDirectory(ordner, "", #PB_FileSystem_Recursive | #PB_FileSystem_Force)
+EndProcedureUnit
+
+ProcedureUnit Journal_kaputt_oder_fehlt_stoert_nicht()
+  Datei(T + "j1.json", "{{{ kein json")
+  Datei(T + "j2.json", "[1,2,3]")
+  Datei(T + "j3.json", ~"{\"Dateien\": 5}")
+  Datei(T + "j4.json", ~"{\"Dateien\": [1, \"x\", {\"Pfad\": 3}, {\"Pfad\": \"/nirgends\"}, {}]}")
+  Datei(T + "opfer.txt", "OPFER")
+  Datei(T + "j5.json", ~"{\"Dateien\": [{\"Pfad\": \"" + T + ~"opfer.txt\", \"Id\": \"0:0\"}]}")
+  Assert(Bool(JournalAufraeumen(T + "j1.json") = 0), "kein JSON")
+  Assert(Bool(JournalAufraeumen(T + "j2.json") = 0), "Array statt Objekt")
+  Assert(Bool(JournalAufraeumen(T + "j3.json") = 0), "Dateien kein Array")
+  Assert(Bool(JournalAufraeumen(T + "j4.json") = 0), "kaputte Elemente")
+  Assert(Bool(JournalAufraeumen(T + "gibtsnicht.json") = 0), "Journal fehlt")
+  Assert(Bool(JournalAufraeumen(T + "j5.json") = 0), "Eintrag ohne unser Namensmuster")
+  Assert(Bool(Inhalt(T + "opfer.txt") = "OPFER"), "fremde Datei bleibt")
+EndProcedureUnit
+
+; === Papierkorb ==========================================================================================================
+ProcedureUnit Papierkorb_nur_mit_Wegwerfdatei()
+  Protected *a.Auftrag, name.s = "simplinc-pb-papierkorb-" + Str(ElapsedMilliseconds()) + "-" + Str(Random(99999)), korb.s
+  korb = GetHomeDirectory() + ".Trash/"
+  Datei(T + name + ".txt", "wegwerf")
+  CreateDirectory(T + name + "-ordner") : Datei(T + name + "-ordner/in.txt", "wegwerf")
+  *a = Neu2(#Art_Papierkorb, "", T + name + ".txt", T + name + "-ordner")
+  AuftragSofort(*a)
+  Assert(*a\Status = #St_Fertig, "Status fertig" + Probleme(*a))
+  Assert(Bool(FileSize(T + name + ".txt") = -1) And Bool(FileSize(T + name + "-ordner") = -1), "aus dem Ordner verschwunden")
+  Assert(*a\DateienFertig = 2 And FrageAnzahl = 0, "zwei erledigt, keine Rückfrage")
+  Assert(Bool(FileSize(korb + name + ".txt") = 7), "liegt im Papierkorb (eigene Wegwerfdatei)")
+  ; nur die eigenen Wegwerfsachen wieder aus dem Papierkorb nehmen
+  If FileSize(korb + name + ".txt") >= 0 : DeleteFile(korb + name + ".txt") : EndIf
+  If FileSize(korb + name + "-ordner") = -2 : Sh("rm -rf " + korb + name + "-ordner") : EndIf
+EndProcedureUnit
+
+ProcedureUnit Papierkorb_Fehler_fragt_vor_endgueltigem_Loeschen()
+  Protected *a.Auftrag, name.s = "simplinc-pb-gesperrt-" + Str(ElapsedMilliseconds()) + "-" + Str(Random(99999)) + ".txt", korb.s
+  If Trim(Sh("id -u")) = "0" : ProcedureReturn : EndIf
+  korb = GetHomeDirectory() + ".Trash/"
+  CreateDirectory(T + "gesperrt") : Datei(T + "gesperrt/" + name, "bleibt")
+  Sh("chmod 555 " + T + "gesperrt")           ; aus einem schreibgeschützten Ordner kann nichts in den Papierkorb wandern
+  FrageEndgAntwort = #A_Nein
+  *a = Neu1(#Art_Papierkorb, "", T + "gesperrt/" + name)
+  AuftragSofort(*a)
+  Assert(FrageEndgAnz = 1, "Rückfrage „Endgültig löschen?“ gestellt, Fragen: " + Str(FrageEndgAnz) + Probleme(*a))
+  Assert(Contains(FrageEndgText, name) And Contains(FrageEndgText, "Endgültig löschen?"), "Frage nennt die Datei: " + FrageEndgText)
+  Assert(Bool(Inhalt(T + "gesperrt/" + name) = "bleibt"), "bei Nein bleibt die Datei")
+  Assert(*a\Status = #St_Fehler And ListSize(*a\Probleme()) = 1, "Nein wird als Problem gemeldet, Status " + Str(*a\Status))
+  FrageEndgAntwort = #A_Ja
+  *a = Neu1(#Art_Papierkorb, "", T + "gesperrt/" + name)
+  AuftragSofort(*a)
+  Assert(Bool(Inhalt(T + "gesperrt/" + name) = "bleibt"), "Ja, aber nicht löschbar: Datei bleibt, wird gemeldet")
+  Assert(*a\Status = #St_Fehler, "Fehler gemeldet, Status " + Str(*a\Status))
+  Sh("chmod 755 " + T + "gesperrt")
+  If FileSize(korb + name) >= 0 : DeleteFile(korb + name) : EndIf
 EndProcedureUnit
 

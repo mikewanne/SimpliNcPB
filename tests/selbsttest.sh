@@ -13,4 +13,4 @@ printf 'x' > "$T/daten/unter/drin.txt"
 ln -s datei0001.txt "$T/daten/verweis"
 [ -n "${THEMA:-}" ] && printf '{"Thema": "%s"}' "$THEMA" > "$T/konf/settings.json"
 SIMPLINC_PB_EREIGNISSE="${SIMPLINC_PB_EREIGNISSE:-}" SIMPLINC_PB_CACHE_DIR="$T/cache" SIMPLINC_PB_CONFIG_DIR="$T/konf" SIMPLINC_PB_ALT_EINSTELLUNGEN="$T/gibtsnicht.json" \
-  "build/SimpliNC PB.app/Contents/MacOS/SimpliNC PB" --selbsttest "$T/daten" ${1:-}
+  "build/SimpliNC PB.app/Contents/MacOS/SimpliNC PB" --selbsttest "$T/daten" ${1:-} ${2:-}
