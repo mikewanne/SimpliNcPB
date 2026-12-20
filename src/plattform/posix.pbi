@@ -78,6 +78,7 @@ ImportC ""
   SysGetpid.l() As "_getpid"
   SysKill.l(pid.l, signal.l) As "_kill"
   SysTime.q(*t) As "_time"
+  SysRealpath.i(pfad.p-utf8, *aus) As "_realpath"
 EndImport
 
 ; lstat liefert UTC-Sekunden, PureBasic-Datumsbefehle (Date, FormatDate, DirectoryEntryDate) rechnen in Ortszeit.
@@ -141,6 +142,14 @@ Procedure.s SysLinkZiel(pfad.s)
   If n > 0 : ziel = PeekS(*p, n, #PB_UTF8 | #PB_ByteLength) : EndIf
   FreeMemory(*p)
   ProcedureReturn ziel
+EndProcedure
+
+; Echter, aufgelöster Pfad (Symlinks verfolgt). "" wenn nicht vorhanden.
+Procedure.s SysEchterPfad(pfad.s)
+  Protected *p = AllocateMemory(4096), ergebnis.s
+  If SysRealpath(pfad, *p) : ergebnis = PeekS(*p, -1, #PB_UTF8) : EndIf
+  FreeMemory(*p)
+  ProcedureReturn ergebnis
 EndProcedure
 
 ; Veröffentlichen ohne Überschreiben. Rückgabe 0 ok, sonst errno (EEXIST = Konflikt).

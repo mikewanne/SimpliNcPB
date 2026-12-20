@@ -230,6 +230,11 @@ Procedure.i AuftragFragen(*a.Auftrag, *f.Frage)
   Else
     *f\Antwort = #A_Abbrechen
   EndIf
+  If *f\Art = #F_Konflikt And *f\Antwort = #A_Ersetzen And Not *f\ErsetzenErlaubt
+    AuftragProblem(*a, "Ersetzen nicht möglich (Ordner und Datei ersetzen sich nicht) – übersprungen: " + *f\Ziel)
+    *f\Antwort = #A_Ueberspringen
+    *f\FuerAlle = #False
+  EndIf
   If *f\Antwort = #A_Abbrechen : *a\Abbrechen = #True : EndIf
   If *f\Art = #F_Konflikt And *f\FuerAlle And *f\Antwort <> #A_Abbrechen : *a\Regel = *f\Antwort : EndIf
   ProcedureReturn *f\Antwort
@@ -270,6 +275,10 @@ Procedure.i AuftragZielInQuelle(quelle.s, ziel.s)
   Protected q.SysStat, z.SysStat, p.s = AuftragNorm(ziel), qn.s = AuftragNorm(quelle)
   If p = qn Or StartsWith(p, qn + "/") : ProcedureReturn #True : EndIf
   If Not SysInfo(quelle, @q) Or SysTyp(@q) <> #SYS_S_IFDIR : ProcedureReturn #False : EndIf
+  ; aufgelöste Pfade (Ziel kann über einen Symlink in die Quelle führen – Befund Sonnet-Tests)
+  Protected eq.s = SysEchterPfad(quelle), ez.s = SysEchterPfad(ziel)
+  If eq <> "" And ez <> "" And (ez = eq Or StartsWith(ez, eq + "/")) : ProcedureReturn #True : EndIf
+  p = ez
   Repeat
     If SysInfo(p, @z) And z\Dev = q\Dev And z\Ino = q\Ino : ProcedureReturn #True : EndIf
     If p = "/" Or p = "" : Break : EndIf
@@ -638,6 +647,44 @@ Procedure.i AuftragOrdnerKette(basis.s, rel.s)
   ProcedureReturn #True
 EndProcedure
 
+; ZIP-Zentralverzeichnis lesen und Einträge finden, die Symlinks sind (PureBasic zeigt sie als normale Datei).
+; Ohne ZIP64. Rückgabe: Anzahl gefundener Links (Namen in links()).
+Procedure.i AuftragZipLinks(archiv.s, Map links.i())
+  Protected f, groesse.q, lesen, *p, i, ende = -1, anzahl, cdStart, pos, n, nameLen, extraLen, kommLen, attr.l, name.s
+  f = ReadFile(#PB_Any, archiv)
+  If f = 0 : ProcedureReturn 0 : EndIf
+  groesse = Lof(f)
+  lesen = MinI(groesse, 65557)
+  *p = AllocateMemory(lesen + 4)
+  FileSeek(f, groesse - lesen) : ReadData(f, *p, lesen)
+  For i = lesen - 22 To 0 Step -1
+    If PeekL(*p + i) = $06054B50 : ende = i : Break : EndIf
+  Next
+  If ende >= 0
+    anzahl = PeekU(*p + ende + 10)
+    cdStart = PeekL(*p + ende + 16) & $FFFFFFFF
+    FreeMemory(*p)
+    If cdStart > 0 And cdStart < groesse And anzahl < $FFFF
+      *p = AllocateMemory(groesse - cdStart + 4)
+      FileSeek(f, cdStart) : ReadData(f, *p, groesse - cdStart)
+      pos = 0
+      For i = 1 To anzahl
+        If pos + 46 > groesse - cdStart Or PeekL(*p + pos) <> $02014B50 : Break : EndIf
+        nameLen = PeekU(*p + pos + 28) : extraLen = PeekU(*p + pos + 30) : kommLen = PeekU(*p + pos + 32)
+        attr = PeekL(*p + pos + 38)
+        name = PeekS(*p + pos + 46, nameLen, #PB_UTF8 | #PB_ByteLength)
+        If ((attr >> 16) & $F000) = $A000 : links(name) = 1 : n + 1 : EndIf
+        pos + 46 + nameLen + extraLen + kommLen
+      Next
+    Else
+      *p = 0
+    EndIf
+  EndIf
+  If *p : FreeMemory(*p) : EndIf
+  CloseFile(f)
+  ProcedureReturn n
+EndProcedure
+
 Procedure AuftragAuspacken(*a.Auftrag)
   Protected archiv.s, plugin, pack, ordnerName.s, basis.s, rel.s, ziel.s, tmp.s, e, fd, st.SysStat, p.s
   FirstElement(*a\Quellen()) : archiv = *a\Quellen()
@@ -667,14 +714,27 @@ Procedure AuftragAuspacken(*a.Auftrag)
   EndIf
   pack = OpenPack(#PB_Any, archiv, plugin)
   If pack = 0 : AuftragProblem(*a, "Archiv nicht lesbar (verschlüsselt oder beschädigt?): " + archiv) : SysRmdir(basis) : ProcedureReturn : EndIf
-  ; erst zählen (für Fortschritt), dann auspacken
-  If ExaminePack(pack)
-    While NextPackEntry(pack)
-      If PackEntryType(pack) <> #PB_Packer_Directory : *a\DateienGesamt + 1 : *a\BytesGesamt + PackEntrySize(pack) : EndIf
-    Wend
+  ; Zählen mit EIGENEM Öffnen: ein zweiter ExaminePack-Durchlauf desselben Packs bricht bei ZIP-Link-Einträgen
+  ; still ab (PureBasic 6.50, geprüft 20.12.2026)
+  ClosePack(pack)
+  Protected zaehl = OpenPack(#PB_Any, archiv, plugin), NewMap links.i()
+  If zaehl
+    If ExaminePack(zaehl)
+      While NextPackEntry(zaehl)
+        If PackEntryType(zaehl) <> #PB_Packer_Directory : *a\DateienGesamt + 1 : *a\BytesGesamt + PackEntrySize(zaehl) : EndIf
+      Wend
+    EndIf
+    ClosePack(zaehl)
   EndIf
+  If plugin = #PB_PackerPlugin_Zip : AuftragZipLinks(archiv, links()) : EndIf
+  pack = OpenPack(#PB_Any, archiv, plugin)
+  If pack = 0 : AuftragProblem(*a, "Archiv nicht lesbar: " + archiv) : ProcedureReturn : EndIf
   If ExaminePack(pack)
     While NextPackEntry(pack) And Not *a\Abbrechen
+      If FindMapElement(links(), PackEntryName(pack))
+        AuftragProblem(*a, "Link-Eintrag im Archiv übersprungen (wird nie angelegt): " + PackEntryName(pack))
+        *a\DateienFertig + 1 : Continue
+      EndIf
       rel = AuftragEintragSicher(PackEntryName(pack))
       If rel = ""
         AuftragProblem(*a, "Unsicherer Eintrag übersprungen: " + PackEntryName(pack)) : Continue

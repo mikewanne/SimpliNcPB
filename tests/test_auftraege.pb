@@ -855,6 +855,27 @@ ProcedureUnit Abbruch_mitten_in_grosser_Datei()
   Assert(Bool(JournalAnzahl() = 0), "Journal nach Abbruch leer")
 EndProcedureUnit
 
+ProcedureUnit Ziel_entsteht_waehrend_des_Kopierens_wird_nicht_ueberschrieben()
+  Protected *a.Auftrag, th, t0.q, gr.q = 100 * #Mi, noch
+  Gross(T + "q/riesig.bin", gr, 6)
+  AuftragSchonend = #True                    ; gedehnte Kopie, damit das Ziel sicher mitten im Kopieren auftaucht
+  FrageAntwort = #A_Ueberspringen
+  *a = Neu1(#Art_Kopieren, T + "z", T + "q/riesig.bin")
+  *a\Status = #St_Laeuft
+  th = CreateThread(@AuftragThread(), *a)
+  t0 = ElapsedMilliseconds()
+  While Bool(*a\BytesFertig < 2 * #Mi) And Bool(ElapsedMilliseconds() - t0 < 20000) : Delay(1) : Wend
+  Datei(T + "z/riesig.bin", "NEU-DAZWISCHEN-ENTSTANDEN")     ; Ziel gab es beim Start nicht
+  WaitThread(th, 60000)
+  If IsThread(th) : KillThread(th) : noch = #True : EndIf
+  Assert(Bool(noch = #False), "Thread beendet")
+  Assert(Bool(*a\BytesFertig = gr), "Kopie lief bis zum Ende (Voraussetzung des Tests), Bytes " + Str(*a\BytesFertig))
+  Assert(FrageKonflikte = 1, "beim Veröffentlichen wurde der Konflikt bemerkt und gefragt, Fragen: " + Str(FrageKonflikte))
+  Assert(Bool(Inhalt(T + "z/riesig.bin") = "NEU-DAZWISCHEN-ENTSTANDEN"), "die inzwischen entstandene Datei wurde nicht still überschrieben")
+  Assert(BaumListe(T + "z") = "F riesig.bin" + #LF$, "Zwischendatei aufgeräumt: " + BaumListe(T + "z"))
+  Assert(Bool(FileSize(T + "q/riesig.bin") = gr), "Quelle intakt")
+EndProcedureUnit
+
 ProcedureUnit Abbruch_vor_dem_Start_tut_nichts()
   Protected *a.Auftrag
   Datei(T + "q/a.txt", "A")
@@ -1092,13 +1113,34 @@ ProcedureUnit ZipSlip_Archiv_wird_abgewiesen()
   Assert(Bool(FileSize(abs) = -1), "absoluter Pfad nicht angelegt")
   If FileSize(abs) <> -1 : DeleteFile(abs) : EndIf
   Assert(Bool(FileSize(T + "out/boese.txt") = -1) And Bool(FileSize(T + "out/boese2.txt") = -1) And Bool(FileSize(T + "out/boese3.txt") = -1), "nichts außerhalb des Zielordners (Ausgangsordner out/)")
-  Assert(Bool(FileSize(T + "boese.txt") = -1) And Bool(FileSize(T + "boese2.txt") = -1) And Bool(FileSize(T + "boese3.txt") = -1) And Bool(FileSize(T + "out/zs/../../boese.txt") = -1), "nichts zwei Ebenen höher")
+  Assert(Bool(FileSize(T + "boese.txt") = -1) And Bool(FileSize(T + "boese2.txt") = -1) And Bool(FileSize(T + "boese3.txt") = -1), "nichts zwei Ebenen höher")
   Assert(Bool(FileSize(T + "win.txt") = -1) And Bool(FileSize(T + "out/win.txt") = -1), "Backslash-Variante nicht außerhalb")
   Assert(Bool(Inhalt(T + "out/slip/ok/gut.txt") = "gut"), "der harmlose Eintrag wird ausgepackt")
   Assert(ListSize(*a\Probleme()) >= 5 And *a\Status = #St_Fehler, "unsichere Einträge gemeldet (" + Str(ListSize(*a\Probleme())) + "): " + Probleme(*a))
   Assert(SysInfo(T + "out/slip/lnk", @st) = #False, "Symlink-Eintrag wird abgewiesen, nicht als Datei oder Link angelegt")
   Assert(BaumListe(T + "out") = "D slip" + #LF$ + "D slip/ok" + #LF$ + "F slip/ok/gut.txt" + #LF$, "im Ausgabeordner liegt nur das Harmlose: " + BaumListe(T + "out"))
-  Assert(BaumListe(T) = BaumListe(T), "")
+EndProcedureUnit
+
+ProcedureUnit Auspacken_Symlink_Eintrag_wird_abgewiesen_und_der_Rest_ausgepackt()
+  Protected *a.Auftrag, st.SysStat, py.s
+  py = "import zipfile, stat" + #LF$
+  py + "z = zipfile.ZipFile('" + T + "lnk.zip', 'w')" + #LF$
+  py + "z.writestr('ok/eins.txt', 'eins')" + #LF$
+  py + "i = zipfile.ZipInfo('lnk')" + #LF$
+  py + "i.external_attr = (stat.S_IFLNK | 0o777) << 16" + #LF$
+  py + "z.writestr(i, '../../../../../../etc/hosts')" + #LF$
+  py + "z.writestr('ok/zwei.txt', 'zwei')" + #LF$
+  py + "z.writestr('drei.txt', 'drei')" + #LF$
+  py + "z.close()" + #LF$
+  Datei(T + "lnk.py", py)
+  CreateDirectory(T + "out")
+  Sh("/usr/bin/python3 " + T + "lnk.py")
+  *a = Neu1(#Art_Auspacken, T + "out", T + "lnk.zip")
+  AuftragSofort(*a)
+  Assert(Bool(Inhalt(T + "out/lnk/ok/eins.txt") = "eins"), "Eintrag vor dem Link wird ausgepackt")
+  Assert(Bool(SysInfo(T + "out/lnk/lnk", @st) = #False), "der Symlink-Eintrag selbst wird nicht angelegt")
+  Assert(Contains(Probleme(*a), "lnk") And *a\Status = #St_Fehler, "Abweisung wird gemeldet, Status " + Str(*a\Status) + ": " + Probleme(*a))
+  Assert(Bool(Inhalt(T + "out/lnk/ok/zwei.txt") = "zwei") And Bool(Inhalt(T + "out/lnk/drei.txt") = "drei"), "Einträge NACH dem Link werden trotzdem ausgepackt: " + BaumListe(T + "out"))
 EndProcedureUnit
 
 ProcedureUnit EintragSicher_Faelle()
