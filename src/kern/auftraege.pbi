@@ -25,6 +25,7 @@ Enumeration FrageArt
   #F_Konflikt            ; Ziel existiert
   #F_Platz               ; zu wenig Platz am Ziel
   #F_Endgueltig          ; Papierkorb ging nicht – endgültig löschen?
+  #F_Fehler              ; Fehler bei einer Datei: Wiederholen / Überspringen / Auftrag abbrechen (Original D-08)
 EndEnumeration
 
 Enumeration Antwort
@@ -35,6 +36,7 @@ Enumeration Antwort
   #A_Abbrechen
   #A_Ja
   #A_Nein
+  #A_Wiederholen
 EndEnumeration
 
 Enumeration #PB_Event_FirstCustomValue + 10
@@ -54,7 +56,8 @@ Structure Frage
   QDatum.q
   ZDatum.q
   ErsetzenErlaubt.i
-  Text.s                 ; bei #F_Platz / #F_Endgueltig
+  Text.s                 ; bei #F_Platz / #F_Endgueltig / #F_Fehler
+  Wiederholbar.i         ; #F_Fehler: Wiederholen ist sicher möglich
   Antwort.i
   FuerAlle.i
 EndStructure
@@ -82,6 +85,7 @@ Structure Auftrag
   Thread.i
   LetzteMeldung.q
   Uebersprungen.i
+  KopiertStattVerschoben.i   ; Verschieben auf ein anderes Laufwerk wurde zum Kopieren (wie Original K-31)
 EndStructure
 
 Prototype.i AuftragFrageProto(*a.Auftrag, *f.Frage)
@@ -240,6 +244,17 @@ Procedure.i AuftragFragen(*a.Auftrag, *f.Frage)
   ProcedureReturn *f\Antwort
 EndProcedure
 
+; Fehler bei einem Schritt: fragt Wiederholen/Überspringen/Auftrag abbrechen. Rückgabe #True = wiederholen.
+; Ohne Antwort (Tests ohne Fehlerbehandlung) gilt Überspringen; der Fehler bleibt als Problem sichtbar.
+Procedure.i AuftragFehlerFragen(*a.Auftrag, text.s, wiederholbar.i = #True)
+  Protected f.Frage, antwort
+  f\Art = #F_Fehler : f\Text = text : f\Wiederholbar = wiederholbar
+  antwort = AuftragFragen(*a, @f)
+  If antwort = #A_Wiederholen And wiederholbar : ProcedureReturn #True : EndIf
+  If antwort <> #A_Abbrechen : AuftragProblem(*a, text) : EndIf
+  ProcedureReturn #False
+EndProcedure
+
 Procedure AuftragKonfliktFuellen(*f.Frage, quelle.s, ziel.s)
   Protected q.SysStat, z.SysStat
   *f\Art = #F_Konflikt
@@ -248,7 +263,8 @@ Procedure AuftragKonfliktFuellen(*f.Frage, quelle.s, ziel.s)
   *f\QOrdner = Bool(SysTyp(@q) = #SYS_S_IFDIR) : *f\ZOrdner = Bool(SysTyp(@z) = #SYS_S_IFDIR)
   *f\QGroesse = q\Groesse : *f\ZGroesse = z\Groesse
   *f\QDatum = SysOrtszeit(q\MSek) : *f\ZDatum = SysOrtszeit(z\MSek)
-  *f\ErsetzenErlaubt = Bool(Not *f\QOrdner And Not *f\ZOrdner)
+  ; Datei↔Datei: Überschreiben · Ordner↔Ordner: Zusammenführen · gemischt: weder noch
+  *f\ErsetzenErlaubt = Bool(*f\QOrdner = *f\ZOrdner)
 EndProcedure
 
 ; --- Vorprüfung ------------------------------------------------------------------------------------------------------
@@ -320,11 +336,15 @@ Procedure.i AuftragDateiKopieren(*a.Auftrag, quelle.s, zielOrdner.s, name.s, ver
     EndIf
   Else
     fdq = SysOeffnenLesen(quelle)
-    If fdq < 0 : AuftragProblem(*a, "Nicht lesbar (" + SysFehlerText(SysErrno()) + "): " + quelle) : ProcedureReturn #False : EndIf
+    If fdq < 0
+      If AuftragFehlerFragen(*a, "Nicht lesbar (" + SysFehlerText(SysErrno()) + "): " + quelle) : ProcedureReturn AuftragDateiKopieren(*a, quelle, zielOrdner, name, verschieben) : EndIf
+      ProcedureReturn #False
+    EndIf
     fdz = SysAnlegenExklusiv(tmp, $180)          ; 0600, Rechte kommen danach per copyfile
     If fdz < 0
       e = SysErrno() : SysClose(fdq)
-      AuftragProblem(*a, "Ziel nicht beschreibbar (" + SysFehlerText(e) + "): " + zielOrdner) : ProcedureReturn #False
+      If AuftragFehlerFragen(*a, "Ziel nicht beschreibbar (" + SysFehlerText(e) + "): " + zielOrdner) : ProcedureReturn AuftragDateiKopieren(*a, quelle, zielOrdner, name, verschieben) : EndIf
+      ProcedureReturn #False
     EndIf
     JournalEintragen(tmp, fdz)
     *puffer = AllocateMemory(#Block, #PB_Memory_NoClear)
@@ -347,7 +367,10 @@ Procedure.i AuftragDateiKopieren(*a.Auftrag, quelle.s, zielOrdner.s, name.s, ver
     SysClose(fdz) : SysClose(fdq)
     If e Or *a\Abbrechen
       SysUnlink(tmp) : JournalAustragen(tmp) : FreeMemory(*puffer)
-      If e : AuftragProblem(*a, SysFehlerText(e) + ": " + ziel) : EndIf
+      *a\BytesFertig - gelesen
+      If e And Not *a\Abbrechen
+        If AuftragFehlerFragen(*a, SysFehlerText(e) + ": " + ziel) : ProcedureReturn AuftragDateiKopieren(*a, quelle, zielOrdner, name, verschieben) : EndIf
+      EndIf
       ProcedureReturn #False
     EndIf
     ; Quelle während des Kopierens verändert? (Größe, Inode, Änderungszeit) → nicht veröffentlichen
@@ -429,15 +452,19 @@ Procedure.i AuftragOrdner(*a.Auftrag, quelle.s, zielOrdner.s, name.s, verschiebe
   Protected ziel.s, z.SysStat, f.Frage, antwort, verz, alles.i = #True, kind.s, neu.i = #False
   Protected NewList kinder.s()
   ziel = AuftragVerbinden(zielOrdner, name)
-  If SysInfo(ziel, @z) And SysTyp(@z) <> #SYS_S_IFDIR
+  If SysInfo(ziel, @z)
+    ; Ziel existiert: Ordner → „Zusammenführen“ anbieten, Datei → nur Beide behalten/Überspringen
     AuftragKonfliktFuellen(@f, quelle, ziel)
     antwort = AuftragFragen(*a, @f)
-    If antwort = #A_Beide
-      name = AuftragFreierName(zielOrdner, name) : ziel = AuftragVerbinden(zielOrdner, name)
-    Else
-      If antwort = #A_Ueberspringen : *a\Uebersprungen + 1 : EndIf
-      ProcedureReturn #False
-    EndIf
+    Select antwort
+      Case #A_Ersetzen                       ; = Zusammenführen (nur Ordner↔Ordner erlaubt)
+        If SysTyp(@z) <> #SYS_S_IFDIR : ProcedureReturn #False : EndIf
+      Case #A_Beide
+        name = AuftragFreierName(zielOrdner, name) : ziel = AuftragVerbinden(zielOrdner, name)
+      Default
+        If antwort = #A_Ueberspringen : *a\Uebersprungen + 1 : EndIf
+        ProcedureReturn #False
+    EndSelect
   EndIf
   If Not SysInfo(ziel, @z)
     If SysMkdir(ziel, $1C0) <> 0 And SysErrno() <> #SYS_EEXIST   ; 0700, Rechte danach per copyfile
@@ -469,6 +496,11 @@ Procedure.i AuftragElement(*a.Auftrag, quelle.s, zielOrdner.s, name.s, verschieb
   If *a\Abbrechen : ProcedureReturn #False : EndIf
   If Not SysInfo(quelle, @q) : AuftragProblem(*a, "Quelle verschwunden: " + quelle) : ProcedureReturn #False : EndIf
   ; Schneller Weg beim Verschieben auf demselben Laufwerk: ein rename, nie überschreibend
+  ; Anderes Laufwerk: wie im Original nur kopieren, die Quelle bleibt (Mike 20.12.2026, Entscheidung 1)
+  If verschieben And SysInfo(zielOrdner, @zo) And zo\Dev <> q\Dev
+    verschieben = #False
+    *a\KopiertStattVerschoben = #True
+  EndIf
   If verschieben And SysInfo(zielOrdner, @zo) And zo\Dev = q\Dev
     e = SysUmbenennenOhneUeberschreiben(quelle, ziel)
     If e = 0
@@ -690,12 +722,14 @@ Procedure AuftragAuspacken(*a.Auftrag)
   FirstElement(*a\Quellen()) : archiv = *a\Quellen()
   plugin = AuftragArchivPlugin(archiv)
   If plugin = 0 : AuftragProblem(*a, "Unbekanntes Archivformat: " + archiv) : ProcedureReturn : EndIf
-  ; neuer Ordner „<Archivname>“ bzw. „<Archivname> (2)“
-  ordnerName = AuftragArchivStamm(PfadName(archiv))
-  If SysInfo(AuftragVerbinden(*a\ZielOrdner, ordnerName), @st) : ordnerName = AuftragFreierName(*a\ZielOrdner, ordnerName) : EndIf
-  basis = AuftragVerbinden(*a\ZielOrdner, ordnerName)
-  If SysMkdir(basis, $1ED) <> 0 : AuftragProblem(*a, "Ordner nicht anlegbar: " + basis) : ProcedureReturn : EndIf
+  ; Wie im Original direkt in den Zielordner (Ordner der anderen Seite); jeder Eintrag mit Konfliktfrage.
+  basis = *a\ZielOrdner
   If plugin = -1
+    ; RAR: 7zz würde vorhandene Dateien überschreiben → in einen neuen Unterordner „<Archivname>“
+    ordnerName = AuftragArchivStamm(PfadName(archiv))
+    If SysInfo(AuftragVerbinden(*a\ZielOrdner, ordnerName), @st) : ordnerName = AuftragFreierName(*a\ZielOrdner, ordnerName) : EndIf
+    basis = AuftragVerbinden(*a\ZielOrdner, ordnerName)
+    If SysMkdir(basis, $1ED) <> 0 : AuftragProblem(*a, "Ordner nicht anlegbar: " + basis) : ProcedureReturn : EndIf
     ; RAR: externes 7zz/7z entpackt in den neuen, leeren Ordner; danach Links mit Zielen außerhalb entfernen
     p = ""
     If FileSize("/opt/homebrew/bin/7zz") > 0 : p = "/opt/homebrew/bin/7zz" : ElseIf FileSize("/opt/homebrew/bin/7z") > 0 : p = "/opt/homebrew/bin/7z" : ElseIf FileSize("/usr/local/bin/7zz") > 0 : p = "/usr/local/bin/7zz" : EndIf
@@ -713,7 +747,7 @@ Procedure AuftragAuspacken(*a.Auftrag)
     ProcedureReturn
   EndIf
   pack = OpenPack(#PB_Any, archiv, plugin)
-  If pack = 0 : AuftragProblem(*a, "Archiv nicht lesbar (verschlüsselt oder beschädigt?): " + archiv) : SysRmdir(basis) : ProcedureReturn : EndIf
+  If pack = 0 : AuftragProblem(*a, "Archiv nicht lesbar (verschlüsselt oder beschädigt?): " + archiv) : ProcedureReturn : EndIf
   ; Zählen mit EIGENEM Öffnen: ein zweiter ExaminePack-Durchlauf desselben Packs bricht bei ZIP-Link-Einträgen
   ; still ab (PureBasic 6.50, geprüft 20.12.2026)
   ClosePack(pack)
@@ -755,8 +789,28 @@ Procedure AuftragAuspacken(*a.Auftrag)
       If UncompressPackFile(pack, tmp) < 0
         AuftragProblem(*a, "Nicht entpackbar: " + rel) : SysUnlink(tmp) : JournalAustragen(tmp) : Continue
       EndIf
-      e = SysUmbenennenOhneUeberschreiben(tmp, ziel)
-      If e : AuftragProblem(*a, SysFehlerText(e) + ": " + rel) : SysUnlink(tmp) : EndIf
+      If SysEchterPfad(ziel) <> "" And SysEchterPfad(ziel) = SysEchterPfad(archiv)
+        AuftragProblem(*a, "Ein Archiv darf sich beim Auspacken nicht selbst ersetzen: " + rel)
+        SysUnlink(tmp) : JournalAustragen(tmp) : Continue
+      EndIf
+      Protected fk.Frage, zg.SysStat
+      Repeat
+        e = SysUmbenennenOhneUeberschreiben(tmp, ziel)
+        If e <> #SYS_EEXIST : Break : EndIf
+        AuftragKonfliktFuellen(@fk, tmp, ziel)
+        fk\Quelle = archiv + " › " + rel
+        Select AuftragFragen(*a, @fk)
+          Case #A_Ersetzen
+            If fk\ErsetzenErlaubt : e = SysUmbenennenErsetzen(tmp, ziel) : EndIf
+            Break
+          Case #A_Beide
+            ziel = AuftragVerbinden(PfadEltern(ziel), AuftragFreierName(PfadEltern(ziel), PfadName(ziel)))
+          Default
+            e = -1 : Break
+        EndSelect
+      ForEver
+      If e > 0 : AuftragProblem(*a, SysFehlerText(e) + ": " + rel) : EndIf
+      If e : SysUnlink(tmp) : EndIf
       JournalAustragen(tmp)
       *a\DateienFertig + 1 : *a\BytesFertig + PackEntrySize(pack)
       AuftragMelden(*a)

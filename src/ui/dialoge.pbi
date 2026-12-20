@@ -50,7 +50,7 @@ Procedure.i DialogWarten()
         Case #PB_Event_CloseWindow : ProcedureReturn -1
         Case #PB_Event_Gadget : ProcedureReturn EventGadget()
         Case #PB_Event_Menu
-          If EventMenu() = 1 : ProcedureReturn #D_Ok : EndIf
+          If EventMenu() = 1 Or EventMenu() = 3 : ProcedureReturn #D_Ok : EndIf
           If EventMenu() = 2 : ProcedureReturn -1 : EndIf
       EndSelect
     ElseIf DialogNebenbei And ev <> #PB_Event_CloseWindow
@@ -153,44 +153,84 @@ Procedure.s DialogBytes(n.q)
   ProcedureReturn t + " Bytes"
 EndProcedure
 
-; Konfliktdialog: Quelle und Ziel nebeneinander. Setzt *f\Antwort und *f\FuerAlle.
+; Konfliktdialog wie Original (ui/dialogs.py ConflictDialog, Variante „exists“): Standard ist „Überspringen“.
 Procedure DialogKonflikt(*f.Frage)
-  Protected g, w = 620, h = 270, links.s, rechts.s
-  DialogOeffnen("Ziel existiert bereits", w, h)
-  TextGadget(#PB_Any, 16, 12, w - 32, 22, "„" + PfadName(*f\Ziel) + "“ gibt es im Zielordner schon.")
-  links = "Neu (Quelle)" + #LF$ + IIfS(*f\QOrdner, "Ordner", "Datei") + #LF$ + DialogDatum(*f\QDatum) + #LF$ + IIfS(*f\QOrdner, "", DialogBytes(*f\QGroesse)) + #LF$ + #LF$ + PfadEltern(*f\Quelle)
-  rechts = "Vorhanden (Ziel)" + #LF$ + IIfS(*f\ZOrdner, "Ordner", "Datei") + #LF$ + DialogDatum(*f\ZDatum) + #LF$ + IIfS(*f\ZOrdner, "", DialogBytes(*f\ZGroesse)) + #LF$ + #LF$ + PfadEltern(*f\Ziel)
-  EditorGadget(#D_Info, 16, 40, (w - 44) / 2, 140, #PB_Editor_ReadOnly | #PB_Editor_WordWrap) : SetGadgetText(#D_Info, links)
-  EditorGadget(#D_Text, 28 + (w - 44) / 2, 40, (w - 44) / 2, 140, #PB_Editor_ReadOnly | #PB_Editor_WordWrap) : SetGadgetText(#D_Text, rechts)
-  CheckBoxGadget(#D_FuerAlle, 16, 190, w - 32, 22, "Für alle weiteren Konflikte dieses Auftrags")
-  ButtonGadget(#D_Knopf4, 16, 226, 110, 28, "Abbrechen")
-  ButtonGadget(#D_Knopf3, w - 16 - 3 * 116 - 4, 226, 116, 28, "Beide behalten")
-  ButtonGadget(#D_Knopf2, w - 16 - 2 * 116 - 2, 226, 116, 28, "Überspringen")
-  ButtonGadget(#D_Knopf1, w - 16 - 116, 226, 116, 28, "Ersetzen")
+  Protected g, w = 660, h = 330, y, mitte = 230, rechts = 445, ersetzen.s
+  DialogOeffnen("SimpliNC PB — Rückfrage", w, h)
+  TextGadget(#PB_Any, 18, 14, w - 36, 22, "Im Ziel ist bereits ein Eintrag mit diesem Namen vorhanden:")
+  TextGadget(#PB_Any, 18, 38, w - 36, 22, "„" + PfadName(*f\Ziel) + "“")
+  y = 72
+  TextGadget(#PB_Any, mitte - 100, y, 190, 20, "Zu übertragen") : TextGadget(#PB_Any, rechts - 100, y, 210, 20, "Vorhanden im Ziel")
+  y + 24
+  TextGadget(#PB_Any, 18, y, 100, 20, "Name:") : TextGadget(#PB_Any, mitte - 100, y, 205, 20, PfadName(*f\Quelle)) : TextGadget(#PB_Any, rechts - 100, y, 210, 20, PfadName(*f\Ziel)) : y + 22
+  TextGadget(#PB_Any, 18, y, 100, 20, "Typ:") : TextGadget(#PB_Any, mitte - 100, y, 205, 20, IIfS(*f\QOrdner, "Ordner", "Datei")) : TextGadget(#PB_Any, rechts - 100, y, 210, 20, IIfS(*f\ZOrdner, "Ordner", "Datei")) : y + 22
+  TextGadget(#PB_Any, 18, y, 100, 20, "Geändert:") : TextGadget(#PB_Any, mitte - 100, y, 205, 20, FormatDate("%dd.%mm.%yyyy, %hh:%ii:%ss", *f\QDatum)) : TextGadget(#PB_Any, rechts - 100, y, 210, 20, FormatDate("%dd.%mm.%yyyy, %hh:%ii:%ss", *f\ZDatum)) : y + 22
+  TextGadget(#PB_Any, 18, y, 100, 20, "Größe:")
+  TextGadget(#PB_Any, mitte - 100, y, 205, 20, IIfS(*f\QOrdner, "— (Ordnerinhalt wird einzeln geprüft)", DialogBytes(*f\QGroesse) + " · " + FmtGroesse(*f\QGroesse)))
+  TextGadget(#PB_Any, rechts - 100, y, 210, 20, IIfS(*f\ZOrdner, "— (Ordnerinhalt wird einzeln geprüft)", DialogBytes(*f\ZGroesse) + " · " + FmtGroesse(*f\ZGroesse)))
+  y + 34
+  CheckBoxGadget(#D_FuerAlle, 18, y, w - 36, 22, "Diese Entscheidung für alle weiteren Konflikte der Aufgabe übernehmen")
+  y + 34
+  ersetzen = IIfS(Bool(*f\QOrdner And *f\ZOrdner), "Zusammenführen", "Überschreiben")
+  ButtonGadget(#D_Knopf2, 18, y, 300, 30, "Überspringen", #PB_Button_Default)
+  ButtonGadget(#D_Knopf3, 330, y, 310, 30, "Beide behalten")
+  ButtonGadget(#D_Knopf1, 18, y + 38, 300, 30, ersetzen)
+  ButtonGadget(#D_Knopf4, 330, y + 38, 310, 30, "Aufgabe abbrechen")
   If Not *f\ErsetzenErlaubt : DisableGadget(#D_Knopf1, #True) : GadgetToolTip(#D_Knopf1, "Ordner und Dateien ersetzen sich nicht gegenseitig") : EndIf
+  AddKeyboardShortcut(#D_Fenster, #PB_Shortcut_Return, 3)
+  SetActiveGadget(#D_Knopf2)
   Repeat
     g = DialogWarten()
     Select g
       Case #D_Knopf1 : *f\Antwort = #A_Ersetzen : Break
-      Case #D_Knopf2 : *f\Antwort = #A_Ueberspringen : Break
+      Case #D_Knopf2, #D_Ok : *f\Antwort = #A_Ueberspringen : Break
       Case #D_Knopf3 : *f\Antwort = #A_Beide : Break
-      Case #D_Knopf4, -1 : *f\Antwort = #A_Abbrechen : Break
+      Case #D_Knopf4 : *f\Antwort = #A_Abbrechen : Break
+      Case -1 : *f\Antwort = #A_Ueberspringen : Break          ; Schließen = Überspringen (wie Original)
     EndSelect
   ForEver
   *f\FuerAlle = GetGadgetState(#D_FuerAlle)
   DialogSchliessen()
 EndProcedure
 
+; Fehler bei einer Dateioperation (Original: Variante „operation_error“). Setzt *f\Antwort.
+Procedure DialogFehler(*f.Frage)
+  Protected g, w = 460, y
+  DialogOeffnen("SimpliNC PB — Fehler bei Dateioperation", w, IIfI(*f\Wiederholbar, 230, 270))
+  TextGadget(#PB_Any, 18, 14, w - 36, 22, "Der Auftrag wartet auf Ihre Entscheidung.")
+  EditorGadget(#D_Text, 18, 40, w - 36, 70, #PB_Editor_ReadOnly | #PB_Editor_WordWrap)
+  SetGadgetText(#D_Text, *f\Text)
+  y = 118
+  If Not *f\Wiederholbar
+    TextGadget(#PB_Any, 18, y, w - 36, 40, "Wiederholen ist für diesen Schritt nicht sicher möglich. Prüfen Sie Quelle und Ziel vor einem neuen Auftrag.")
+    y + 44
+  EndIf
+  ButtonGadget(#D_Knopf1, 18, y, w - 36, 28, "Wiederholen")
+  ButtonGadget(#D_Knopf2, 18, y + 34, w - 36, 28, "Überspringen", #PB_Button_Default)
+  ButtonGadget(#D_Knopf3, 18, y + 68, w - 36, 28, "Auftrag abbrechen")
+  DisableGadget(#D_Knopf1, Bool(Not *f\Wiederholbar))
+  AddKeyboardShortcut(#D_Fenster, #PB_Shortcut_Return, 3)
+  Repeat
+    g = DialogWarten()
+    Select g
+      Case #D_Knopf1 : *f\Antwort = #A_Wiederholen : Break
+      Case #D_Knopf2, #D_Ok, -1 : *f\Antwort = #A_Ueberspringen : Break
+      Case #D_Knopf3 : *f\Antwort = #A_Abbrechen : Break
+    EndSelect
+  ForEver
+  DialogSchliessen()
+EndProcedure
+
 ; Packen: Name + Stufe. Rückgabe Name ("" = Abbruch), *stufe erhält 1/6/9.
 Procedure.s DialogPacken(vorgabe.s, zielOrdner.s, *stufe.Integer)
   Protected g, ergebnis.s, fehler.s
-  DialogOeffnen("Packen", 460, 200)
-  TextGadget(#PB_Any, 16, 14, 428, 20, "ZIP-Name:")
+  DialogOeffnen("SimpliNC PB — Packen", 460, 200)
+  TextGadget(#PB_Any, 16, 14, 428, 20, "ZIP-Archiv erstellen")
   StringGadget(#D_Eingabe, 16, 36, 428, 24, vorgabe)
-  TextGadget(#PB_Any, 16, 68, 428, 20, "Zielordner: " + zielOrdner)
+  TextGadget(#PB_Any, 16, 68, 428, 20, "Ziel: " + zielOrdner)
   TextGadget(#PB_Any, 16, 98, 120, 22, "Kompression:")
   ComboBoxGadget(#D_Auswahl, 130, 94, 160, 26)
-  AddGadgetItem(#D_Auswahl, -1, "Schnell") : AddGadgetItem(#D_Auswahl, -1, "Normal") : AddGadgetItem(#D_Auswahl, -1, "Stärker")
+  AddGadgetItem(#D_Auswahl, -1, "Schnell") : AddGadgetItem(#D_Auswahl, -1, "Normal") : AddGadgetItem(#D_Auswahl, -1, "Klein")
   SetGadgetState(#D_Auswahl, 1)
   TextGadget(#D_Hinweis, 16, 126, 428, 20, "")
   ButtonGadget(#D_Abbrechen, 234, 158, 100, 28, "Abbrechen")

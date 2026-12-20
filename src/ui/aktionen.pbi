@@ -13,6 +13,7 @@ EndEnumeration
 Global NewList FragenOffen.i()     ; *Auftrag mit offener Frage (Dialog nacheinander)
 Global DialogOffen.i
 Global NachAbschlussSchliessen.i
+Global Meldung.s, MeldungBis.q      ; kurze Meldung im Titel (Original: Statuszeile)
 
 ; Auswahl der aktiven Seite: Korb, sonst Cursorzeile. Fragt nach, wenn Korb-Einträge gerade nicht sichtbar sind.
 ; Rückgabe: Anzahl (0 = nichts/abgebrochen)
@@ -100,6 +101,9 @@ Procedure AktionTitel()
   UnlockMutex(AuftragMutex)
   If n = 0
     Titel()
+    If Meldung <> "" And ElapsedMilliseconds() < MeldungBis
+      SetWindowTitle(#Fenster, #APPNAME$ + " " + #VERSION$ + "  —  " + Meldung)
+    EndIf
   Else
     If *erster
       t = AktionArtText(*erster\Art) + " " + Str(AktionProzent(*erster)) + " %"
@@ -230,6 +234,8 @@ Procedure FragenAbarbeiten()
         *f\Antwort = IIfI(Bool(DialogWahl("Wenig Platz am Ziel", *f\Text + #LF$ + #LF$ + "Trotzdem beginnen? Bei vollem Ziel bleibt die gerade kopierte Datei unvollständig nicht liegen.", "Trotzdem", "Abbrechen") = 1), #A_Ja, #A_Abbrechen)
       Case #F_Endgueltig
         *f\Antwort = IIfI(Bool(DialogWahl("Endgültig löschen?", *f\Text, "Abbrechen", "Endgültig löschen", "", "", 360) = 2), #A_Ja, #A_Nein)
+      Case #F_Fehler
+        DialogFehler(*f)
     EndSelect
     DialogOffen = #False
     SignalSemaphore(*a\Sem)
@@ -366,10 +372,10 @@ Procedure AktionPacken()
   FirstElement(q())
   name = IIfS(Bool(ListSize(q()) = 1), PfadName(q()), "Archiv") + ".zip"
   DialogOffen = #True
-  name = DialogPacken(name, Seite(Aktiv)\Pfad, @stufe)
+  name = DialogPacken(name, Seite(1 - Aktiv)\Pfad, @stufe)
   DialogOffen = #False
   If name = "" : ProcedureReturn : EndIf
-  *a = AuftragNeu(#Art_Packen, Seite(Aktiv)\Pfad, q())
+  *a = AuftragNeu(#Art_Packen, Seite(1 - Aktiv)\Pfad, q())
   *a\ZielName = name
   *a\Stufe = stufe
   ClearMap(Seite(Aktiv)\Korb())
@@ -387,12 +393,18 @@ Procedure AktionAuspacken()
     ProcedureReturn
   EndIf
   AddElement(q()) : q() = p
-  AuftragNeu(#Art_Auspacken, *l\Pfad, q())
+  AuftragNeu(#Art_Auspacken, Seite(1 - Aktiv)\Pfad, q())       ; wie Original: in den Ordner der anderen Seite
   AuftraegePlanen()
 EndProcedure
 
 ; Ein Auftrag ist fertig: nächste starten, bei Ruhe Listen neu einlesen, Probleme zeigen
+Procedure MeldungZeigen(text.s, ms.i = 4000)
+  Meldung = text : MeldungBis = ElapsedMilliseconds() + ms
+  AddWindowTimer(#Fenster, 3, ms)
+EndProcedure
+
 Procedure AktionAuftragFertig(*a.Auftrag)
+  If *a\KopiertStattVerschoben : MeldungZeigen("Anderes Laufwerk: kopiert statt verschoben.") : EndIf
   AuftraegePlanen()
   AktionTitel()
   AuftraegeFuellen()

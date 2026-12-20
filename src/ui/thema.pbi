@@ -1,4 +1,5 @@
-﻿; thema.pbi – Farben Hell/Dunkel (nach dem SimpliNC-Bildschirmfoto), System-Erkennung, Schriften (Claude, 20.12.2026)
+﻿; thema.pbi – Farbschemata des Originals (system, light, dark, gruvbox, tokyo-night, dracula), System-Erkennung, Schriften
+; Claude, 20.12.2026. Farbwerte exakt aus SimpliNC ui/appearance.py (FUNKTIONSLISTE D-21). Alte Werte „hell“/„dunkel“ = light/dark.
 EnableExplicit
 
 Structure Farben
@@ -23,6 +24,22 @@ Structure Farben
   Auswahl.i                ; gewählter Ort in der Seitenleiste
   Fehler.i
   Rollbalken.i
+  ; --- ergänzt: Schlüssel des Originals (ui/appearance.py) für Vorschau und spätere Oberfläche ---
+  Flaeche.i                ; surface: Panel-, Leisten-, Reiter-, Vorschaufläche
+  Wechsel.i                ; alternate: wechselnde Zeile (aktiv)
+  WechselInaktiv.i         ; inactive_alt
+  Feld.i                   ; field: Eingabefelder
+  Linie.i                  ; border: Rahmen und Trennlinien
+  Datei.i                  ; file: Dateinamen
+  Akzent.i                 ; accent
+  Hover.i                  ; hover
+  Gefahr.i                 ; danger
+  Erfolg.i                 ; success
+  Info.i                   ; info: Zähler, Größe in der Vorschau
+  Funktion.i               ; function: Funktionsknöpfe
+  KopfAktiv.i              ; active_head: Kopfzeile des aktiven Panels
+  Gitter.i                 ; grid
+  MarkiertRGBA.i           ; Markierung wie Original: RGBA(245,158,11,215), Text #1a1206 (in allen Schemata gleich)
 EndStructure
 
 Global Farbe.Farben
@@ -45,70 +62,110 @@ Procedure.i ThemaSystemDunkel()
   CompilerEndIf
 EndProcedure
 
+; Farbwert $RRGGBB -> RGB()
+Procedure.i ThemaHex(h.i)
+  ProcedureReturn RGB((h >> 16) & $FF, (h >> 8) & $FF, h & $FF)
+EndProcedure
+
+; Name eines echten Schemas: light, dark, gruvbox, tokyo-night, dracula. „hell“/„dunkel“ gelten als light/dark,
+; „system“ und alles Unbekannte folgen dem Modus des Betriebssystems (dunkel -> dark, sonst light).
+Procedure.s ThemaAufloesen(modus.s)
+  Select LCase(modus)
+    Case "light", "hell"   : ProcedureReturn "light"
+    Case "dark", "dunkel"  : ProcedureReturn "dark"
+    Case "gruvbox", "tokyo-night", "dracula" : ProcedureReturn LCase(modus)
+  EndSelect
+  ProcedureReturn IIfS(ThemaSystemDunkel(), "dark", "light")
+EndProcedure
+
+; #True, wenn der Wert dem Betriebssystem folgt (system oder unbekannt).
+Procedure.i ThemaFolgtSystem(modus.s)
+  Select LCase(modus)
+    Case "light", "hell", "dark", "dunkel", "gruvbox", "tokyo-night", "dracula" : ProcedureReturn #False
+  EndSelect
+  ProcedureReturn #True
+EndProcedure
+
+; Füllt *f mit den Farben des Schemas, ohne die globale Farbe zu ändern (Vorschau im Einstellungsdialog).
+Procedure ThemaVorschauFarben(modus.s, *f.Farben)
+  Protected name.s = ThemaAufloesen(modus), i, h.l, bl.i, r, g, b
+  Dim p.i(22)
+  Select name
+    Case "dark"        : Restore ThemaDaten_dark
+    Case "gruvbox"     : Restore ThemaDaten_gruvbox
+    Case "tokyo-night" : Restore ThemaDaten_tokyo
+    Case "dracula"     : Restore ThemaDaten_dracula
+    Default            : Restore ThemaDaten_light
+  EndSelect
+  For i = 0 To 22
+    Read.l h
+    p(i) = ThemaHex(h)
+  Next
+  ; p: 0 bg, 1 surface, 2 alternate, 3 field, 4 border, 5 text, 6 file, 7 folder, 8 muted, 9 accent, 10 select, 11 hover,
+  ; 12 danger, 13 success, 14 mark, 15 mark_text, 16 active_head, 17 inactive, 18 inactive_alt, 19 grid,
+  ; 20 row_separator, 21 info, 22 function
+  *f\Fenster        = p(0)
+  *f\Liste          = p(1)
+  *f\ListeInaktiv   = p(17)
+  *f\Trenner        = p(20)
+  *f\Text           = p(5)
+  *f\TextGedimmt    = p(8)
+  *f\Ordner         = p(7)
+  *f\Cursor         = p(10)
+  *f\CursorText     = RGB(255, 255, 255)
+  *f\MarkiertText   = RGB($1A, $12, $06)
+  *f\Rahmen         = p(9)
+  *f\Kopf           = p(2)
+  *f\KopfText       = p(8)
+  *f\PfadAktiv      = p(16)
+  *f\PfadInaktiv    = p(17)
+  *f\Leiste         = p(1)
+  *f\Gruppe         = p(8)
+  *f\Auswahl        = p(10)
+  *f\Fehler         = p(12)
+  *f\Rollbalken     = p(20)
+  *f\Flaeche        = p(1)
+  *f\Wechsel        = p(2)
+  *f\WechselInaktiv = p(18)
+  *f\Feld           = p(3)
+  *f\Linie          = p(4)
+  *f\Datei          = p(6)
+  *f\Akzent         = p(9)
+  *f\Hover          = p(11)
+  *f\Gefahr         = p(12)
+  *f\Erfolg         = p(13)
+  *f\Info           = p(21)
+  *f\Funktion       = p(22)
+  *f\KopfAktiv      = p(16)
+  *f\Gitter         = p(19)
+  *f\MarkiertRGBA   = RGBA(245, 158, 11, 215)
+  ; Die Liste zeichnet mit Box() ohne Alphamischung: Markierung = RGBA(245,158,11,215) über der Listenfläche vorgemischt
+  bl = *f\Liste
+  r = (245 * 215 + Red(bl) * 40) / 255
+  g = (158 * 215 + Green(bl) * 40) / 255
+  b = (11 * 215 + Blue(bl) * 40) / 255
+  *f\Markiert       = RGB(r, g, b)
+EndProcedure
+
 ; Schaltet das ganze Programm (auch fertige Gadgets und Dialoge) auf Hell/Dunkel bzw. System.
 Procedure ThemaAppDarstellung(modus.s)
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
     Protected app = CocoaMessage(0, 0, "NSApplication sharedApplication"), aussehen = 0
-    Select modus
-      Case "hell"   : aussehen = CocoaMessage(0, 0, "NSAppearance appearanceNamed:$", @"NSAppearanceNameAqua")
-      Case "dunkel" : aussehen = CocoaMessage(0, 0, "NSAppearance appearanceNamed:$", @"NSAppearanceNameDarkAqua")
-    EndSelect
+    If Not ThemaFolgtSystem(modus)
+      If ThemaAufloesen(modus) = "light"
+        aussehen = CocoaMessage(0, 0, "NSAppearance appearanceNamed:$", @"NSAppearanceNameAqua")
+      Else
+        aussehen = CocoaMessage(0, 0, "NSAppearance appearanceNamed:$", @"NSAppearanceNameDarkAqua")
+      EndIf
+    EndIf
     CocoaMessage(0, app, "setAppearance:", aussehen)       ; 0 = dem System folgen
   CompilerEndIf
 EndProcedure
 
 Procedure ThemaSetzen(modus.s)
-  Select modus
-    Case "hell"   : ThemaDunkel = #False
-    Case "dunkel" : ThemaDunkel = #True
-    Default       : ThemaDunkel = ThemaSystemDunkel()
-  EndSelect
+  ThemaDunkel = Bool(ThemaAufloesen(modus) <> "light")
   ThemaAppDarstellung(modus)
-  If ThemaDunkel
-    Farbe\Fenster      = RGB(22, 26, 34)
-    Farbe\Liste        = RGB(15, 20, 29)
-    Farbe\ListeInaktiv = RGB(20, 24, 31)
-    Farbe\Trenner      = RGB(30, 36, 48)
-    Farbe\Text         = RGB(226, 231, 239)
-    Farbe\TextGedimmt  = RGB(142, 152, 168)
-    Farbe\Ordner       = RGB(78, 205, 196)
-    Farbe\Cursor       = RGB(27, 90, 178)
-    Farbe\CursorText   = RGB(255, 255, 255)
-    Farbe\Markiert     = RGB(178, 110, 18)
-    Farbe\MarkiertText = RGB(255, 246, 228)
-    Farbe\Rahmen       = RGB(74, 144, 226)
-    Farbe\Kopf         = RGB(23, 28, 37)
-    Farbe\KopfText     = RGB(140, 150, 166)
-    Farbe\PfadAktiv    = RGB(27, 41, 64)
-    Farbe\PfadInaktiv  = RGB(24, 28, 36)
-    Farbe\Leiste       = RGB(26, 30, 38)
-    Farbe\Gruppe       = RGB(130, 142, 162)
-    Farbe\Auswahl      = RGB(40, 52, 72)
-    Farbe\Fehler       = RGB(240, 120, 110)
-    Farbe\Rollbalken   = RGB(70, 78, 94)
-  Else
-    Farbe\Fenster      = RGB(236, 238, 242)
-    Farbe\Liste        = RGB(255, 255, 255)
-    Farbe\ListeInaktiv = RGB(246, 247, 249)
-    Farbe\Trenner      = RGB(230, 233, 238)
-    Farbe\Text         = RGB(28, 32, 38)
-    Farbe\TextGedimmt  = RGB(110, 118, 130)
-    Farbe\Ordner       = RGB(0, 122, 128)
-    Farbe\Cursor       = RGB(42, 110, 210)
-    Farbe\CursorText   = RGB(255, 255, 255)
-    Farbe\Markiert     = RGB(255, 205, 120)
-    Farbe\MarkiertText = RGB(60, 36, 0)
-    Farbe\Rahmen       = RGB(52, 120, 220)
-    Farbe\Kopf         = RGB(244, 245, 248)
-    Farbe\KopfText     = RGB(100, 108, 120)
-    Farbe\PfadAktiv    = RGB(222, 233, 250)
-    Farbe\PfadInaktiv  = RGB(240, 241, 244)
-    Farbe\Leiste       = RGB(242, 243, 246)
-    Farbe\Gruppe       = RGB(120, 128, 140)
-    Farbe\Auswahl      = RGB(214, 226, 246)
-    Farbe\Fehler       = RGB(190, 40, 30)
-    Farbe\Rollbalken   = RGB(190, 196, 206)
-  EndIf
+  ThemaVorschauFarben(modus, @Farbe)
 EndProcedure
 
 ; --- Schriften ---------------------------------------------------------------------------------------------------------
@@ -134,3 +191,23 @@ Procedure ThemaSchriften(name.s, punkte.i)
   SchriftFett = LoadFont(#PB_Any, name, punkte, #PB_Font_Bold)
   SchriftKlein = LoadFont(#PB_Any, name, MaxI(9, punkte - 2))
 EndProcedure
+
+DataSection
+  ; Reihenfolge: bg, surface, alternate, field, border, text, file, folder, muted, accent, select, hover, danger, success, mark, mark_text, active_head, inactive, inactive_alt, grid, row_separator, info, function
+  ; (aus ~/Projects/SimpliNC/ui/appearance.py übernommen, nicht von Hand getippt)
+  ThemaDaten_light:
+  Data.l $eef1f5, $ffffff, $f6f8fb, $ffffff, $d3dbe6, $182434, $304156, $08766f, $52647a, $155aab, $2865b5, $e2edfc
+  Data.l $a52835, $137451, $f3bf55, $241802, $dfedfc, $f0f2f5, $eceff3, $e2e6ec, $cdd5e0, $386a70, $dfe8f3
+  ThemaDaten_dark:
+  Data.l $141820, $1b202b, $1e2430, $151b25, $303949, $e6eaf2, $c9d2e1, $60d4c6, $a3afc2, $79baff, $2865b5, $29374b
+  Data.l $f59696, $52c99b, $f59e0b, $241802, $253c57, $161b24, $19202a, $252d3b, $465267, $8cbbba, $253247
+  ThemaDaten_gruvbox:
+  Data.l $282828, $32302f, $3a3735, $282828, $504945, $ebdbb2, $d5c4a1, $8ec07c, $a89984, $83a598, $3f7478, $3c3836
+  Data.l $fb4934, $b8bb26, $fabd2f, $282828, $45403d, $282828, $2e2c2b, $3c3836, $665c54, $bdae93, $3c3836
+  ThemaDaten_tokyo:
+  Data.l $16161e, $1a1b26, $1f2130, $16161e, $292e42, $c0caf5, $a9b1d6, $7dcfff, $8a91b8, $7aa2f7, $3d59a1, $292e42
+  Data.l $f7768e, $9ece6a, $e0af68, $1a1b26, $24283b, $16161e, $1b1c28, $232433, $3b4261, $73daca, $24283b
+  ThemaDaten_dracula:
+  Data.l $21222c, $282a36, $2d2f3d, $21222c, $44475a, $f8f8f2, $e2e2dc, $8be9fd, $8a94c7, $bd93f9, $6272a4, $343746
+  Data.l $ff5555, $50fa7b, $ffb86c, $282a36, $343746, $21222c, $262833, $343746, $44475a, $8be9fd, $343746
+EndDataSection

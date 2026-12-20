@@ -230,6 +230,7 @@ Procedure RamWeg()
 EndProcedure
 
 ; Wie die Oberfläche: Antwort auf eine Frage des Auftrags, aber aus den Test-Globals
+Global FrageFuerAlleAb.i = 1
 Procedure.i TestFrage(*a.Auftrag, *f.Frage)
   Protected antwort.i = #A_Offen
   FrageAnzahl + 1
@@ -242,7 +243,7 @@ Procedure.i TestFrage(*a.Auftrag, *f.Frage)
       If FrageAendern <> "" And FrageKonflikte = 1
         DeleteFile(FrageAendern) : Datei(FrageAendern, "ZWISCHENDURCH-GEAENDERT")
       EndIf
-      *f\FuerAlle = FrageFuerAlle
+      *f\FuerAlle = Bool(FrageFuerAlle And FrageKonflikte >= FrageFuerAlleAb)
     Case #F_Platz
       FragePlatzAnz + 1 : FragePlatzText = *f\Text : antwort = FragePlatzAntwort
     Case #F_Endgueltig
@@ -271,6 +272,7 @@ EndProcedure
 
 ; --- Rahmen ----------------------------------------------------------------------------------------------------------
 ProcedureUnitBefore Ordner()
+  FrageFuerAlleAb = 1
   T = GetTemporaryDirectory() + "simplinc-pb-auftraege-" + Str(ElapsedMilliseconds()) + "-" + Str(Random(99999)) + "/"
   CreateDirectory(T) : CreateDirectory(T + "q") : CreateDirectory(T + "z")
   AuftragJournalDatei = T + "journal.json"
@@ -436,6 +438,7 @@ ProcedureUnit Verschieben_Zusammenfuehren_behaelt_Uebersprungenes()
   CreateDirectory(T + "q/baum") : CreateDirectory(T + "z/baum")
   Datei(T + "q/baum/a.txt", "QUELLE-A") : Datei(T + "q/baum/b.txt", "QUELLE-B") : Datei(T + "z/baum/a.txt", "ZIEL-A")
   FrageAntwort = #A_Ueberspringen
+  FrageSkript(1) = #A_Ersetzen                 ; Ordner „baum“ existiert: wie Original fragen → Zusammenführen
   *a = Neu1(#Art_Verschieben, T + "z", T + "q/baum")
   AuftragSofort(*a)
   Assert(Bool(Inhalt(T + "z/baum/a.txt") = "ZIEL-A"), "Ziel a unverändert")
@@ -494,10 +497,11 @@ ProcedureUnit Konflikt_FuerAlle_Regel()
     n = Chr(96 + i) + ".txt"
     Datei(T + "q/baum/" + n, "QUELLE-" + n) : Datei(T + "z/baum/" + n, "ZIEL-ALT")
   Next
-  FrageAntwort = #A_Ueberspringen : FrageFuerAlle = #True
+  FrageAntwort = #A_Ueberspringen : FrageFuerAlle = #True : FrageFuerAlleAb = 2
+  FrageSkript(1) = #A_Ersetzen                 ; Ordnerfrage: Zusammenführen (ohne „für alle“)
   *a = Neu1(#Art_Kopieren, T + "z", T + "q/baum")
   AuftragSofort(*a)
-  Assert(FrageKonflikte = 1, "Überspringen+Für alle: nur eine Frage, waren " + Str(FrageKonflikte))
+  Assert(FrageKonflikte = 2, "Ordnerfrage + eine Dateifrage (Für alle), waren " + Str(FrageKonflikte))
   Assert(*a\Uebersprungen = 3, "drei übersprungen: " + Str(*a\Uebersprungen))
   For i = 1 To 3 : Assert(Bool(Inhalt(T + "z/baum/" + Chr(96 + i) + ".txt") = "ZIEL-ALT"), "Ziel " + Str(i) + " unverändert") : Next
   ; --- Ersetzen für alle
@@ -505,7 +509,7 @@ ProcedureUnit Konflikt_FuerAlle_Regel()
   FrageAntwort = #A_Ersetzen
   *a = Neu1(#Art_Kopieren, T + "z", T + "q/baum")
   AuftragSofort(*a)
-  Assert(FrageKonflikte = 1, "Ersetzen+Für alle: nur eine Frage, waren " + Str(FrageKonflikte))
+  Assert(FrageKonflikte = 2, "Ordnerfrage + eine Dateifrage (Für alle), waren " + Str(FrageKonflikte))
   For i = 1 To 3 : Assert(Bool(Inhalt(T + "z/baum/" + Chr(96 + i) + ".txt") = "QUELLE-" + Chr(96 + i) + ".txt"), "Ziel " + Str(i) + " ersetzt") : Next
   ; --- Beide für alle
   NeuerZiel() : CreateDirectory(T + "z/baum")
@@ -514,7 +518,7 @@ ProcedureUnit Konflikt_FuerAlle_Regel()
   FrageAntwort = #A_Beide
   *a = Neu1(#Art_Kopieren, T + "z", T + "q/baum")
   AuftragSofort(*a)
-  Assert(FrageKonflikte = 1, "Beide+Für alle: nur eine Frage, waren " + Str(FrageKonflikte))
+  Assert(FrageKonflikte = 2, "Ordnerfrage + eine Dateifrage (Beide, Für alle), waren " + Str(FrageKonflikte))
   Assert(BaumListe(T + "z") = "D baum" + #LF$ + "F baum/a (2).txt" + #LF$ + "F baum/a.txt" + #LF$ + "F baum/b (2).txt" + #LF$ + "F baum/b.txt" + #LF$ + "F baum/c (2).txt" + #LF$ + "F baum/c.txt" + #LF$, "sechs Dateien: " + BaumListe(T + "z"))
   Assert(Bool(Inhalt(T + "z/baum/b.txt") = "ZIEL-ALT") And Bool(Inhalt(T + "z/baum/b (2).txt") = "QUELLE-b.txt"), "Originale heil, Kopien daneben")
 EndProcedureUnit
@@ -683,7 +687,8 @@ ProcedureUnit Verschieben_ueber_Laufwerksgrenze()
   AuftragSofort(*a)
   Assert(*a\Status = #St_Fertig, "Status fertig" + Probleme(*a))
   Assert(BaumGleich(T + "ref", RamPfad + "/z/baum"), "Baum auf der RAM-Disk byte-gleich: " + BaumFehler)
-  Assert(Bool(FileSize(T + "q/baum") = -1), "Quellordner samt Inhalt weg: " + BaumListe(T + "q"))
+  Assert(BaumGleich(T + "ref", T + "q/baum"), "anderes Laufwerk: wie Original nur kopiert, Quelle bleibt: " + BaumFehler)
+  Assert(*a\KopiertStattVerschoben, "Meldung „kopiert statt verschoben“ vorgemerkt")
   Assert(*a\DateienFertig = 7 And Bool(*a\BytesFertig = *a\BytesGesamt), "Zähler")
   Assert(ZwischenAnzahl(RamPfad) = 0, "keine Zwischendatei im Ziel")
 EndProcedureUnit
@@ -700,13 +705,13 @@ ProcedureUnit Verschieben_ueber_Laufwerksgrenze_mit_Konflikten()
   *a = Neu3(#Art_Verschieben, RamPfad + "/z", T + "q/erste.txt", T + "q/dup.txt", T + "q/dritte.txt")
   AuftragSofort(*a)
   Assert(Bool(Inhalt(RamPfad + "/z/dup.txt") = "ZIEL-DUP") And Bool(Inhalt(T + "q/dup.txt") = "QUELLE-DUP"), "Überspringen: Ziel unverändert, Quelle bleibt")
-  Assert(Bool(Inhalt(RamPfad + "/z/erste.txt") = "ERSTE") And Bool(FileSize(T + "q/erste.txt") = -1), "erste verschoben")
-  Assert(Bool(Inhalt(RamPfad + "/z/dritte.txt") = "DRITTE") And Bool(FileSize(T + "q/dritte.txt") = -1), "dritte verschoben")
+  Assert(Bool(Inhalt(RamPfad + "/z/erste.txt") = "ERSTE") And Bool(Inhalt(T + "q/erste.txt") = "ERSTE"), "erste kopiert, Quelle bleibt (anderes Laufwerk)")
+  Assert(Bool(Inhalt(RamPfad + "/z/dritte.txt") = "DRITTE") And Bool(Inhalt(T + "q/dritte.txt") = "DRITTE"), "dritte kopiert, Quelle bleibt")
   ; b) Ersetzen: Ziel bekommt den Quellinhalt, Quelle erst dann weg
   FrageAntwort = #A_Ersetzen
   *a = Neu1(#Art_Verschieben, RamPfad + "/z", T + "q/dup.txt")
   AuftragSofort(*a)
-  Assert(Bool(Inhalt(RamPfad + "/z/dup.txt") = "QUELLE-DUP") And Bool(FileSize(T + "q/dup.txt") = -1), "Ersetzen: Ziel neu, Quelle weg")
+  Assert(Bool(Inhalt(RamPfad + "/z/dup.txt") = "QUELLE-DUP") And Bool(Inhalt(T + "q/dup.txt") = "QUELLE-DUP"), "Ersetzen: Ziel neu, Quelle bleibt (anderes Laufwerk)")
   ; c) Abbrechen mitten in der Liste: Verschobenes bleibt verschoben, der Rest unberührt
   Datei(T + "q/a1.txt", "A1") : Datei(T + "q/a2.txt", "A2") : Datei(T + "q/a3.txt", "A3")
   Datei(RamPfad + "/z/a2.txt", "ZIEL-A2")
@@ -714,7 +719,7 @@ ProcedureUnit Verschieben_ueber_Laufwerksgrenze_mit_Konflikten()
   *a = Neu3(#Art_Verschieben, RamPfad + "/z", T + "q/a1.txt", T + "q/a2.txt", T + "q/a3.txt")
   AuftragSofort(*a)
   Assert(*a\Status = #St_Abgebrochen, "abgebrochen")
-  Assert(Bool(Inhalt(RamPfad + "/z/a1.txt") = "A1") And Bool(FileSize(T + "q/a1.txt") = -1), "a1 blieb verschoben")
+  Assert(Bool(Inhalt(RamPfad + "/z/a1.txt") = "A1") And Bool(Inhalt(T + "q/a1.txt") = "A1"), "a1 kopiert, Quelle bleibt")
   Assert(Bool(Inhalt(T + "q/a2.txt") = "A2") And Bool(Inhalt(RamPfad + "/z/a2.txt") = "ZIEL-A2"), "a2 (Konflikt) unberührt")
   Assert(Bool(Inhalt(T + "q/a3.txt") = "A3") And Bool(FileSize(RamPfad + "/z/a3.txt") = -1), "a3 unberührt in der Quelle")
 EndProcedureUnit
@@ -1032,14 +1037,16 @@ ProcedureUnit Packen_und_Auspacken_ZIP_rundum()
   *a = Neu1(#Art_Auspacken, T + "out", T + "z/paket.zip")
   AuftragSofort(*a)
   Assert(*a\Status = #St_Fertig, "Auspacken fertig" + Probleme(*a))
-  Assert(BaumGleich(T + "q/paket", T + "out/paket/paket"), "ausgepackter Baum byte-gleich: " + BaumFehler)
-  Assert(Bool(FileSize(T + "out/paket/paket/leer") = -2), "leerer Ordner zurück")
-  ; zweites Auspacken: neuer Ordner „paket (2)“, nichts überschrieben
-  Datei(T + "out/paket/paket/a.txt", "VOM-NUTZER-GEAENDERT")
+  Assert(BaumGleich(T + "q/paket", T + "out/paket"), "wie Original direkt in den Zielordner, byte-gleich: " + BaumFehler)
+  Assert(Bool(FileSize(T + "out/paket/leer") = -2), "leerer Ordner zurück")
+  ; zweites Auspacken: vorhandene Dateien → Konfliktfrage; „Überspringen“ lässt die geänderte Datei unangetastet
+  Datei(T + "out/paket/a.txt", "VOM-NUTZER-GEAENDERT")
+  FrageAntwort = #A_Ueberspringen : FrageKonflikte = 0
   *a = Neu1(#Art_Auspacken, T + "out", T + "z/paket.zip")
   AuftragSofort(*a)
-  Assert(Bool(Inhalt(T + "out/paket/paket/a.txt") = "VOM-NUTZER-GEAENDERT"), "bestehender Ordner unangetastet")
-  Assert(BaumGleich(T + "q/paket", T + "out/paket (2)/paket"), "zweiter Ordner „paket (2)“ byte-gleich: " + BaumFehler)
+  Assert(Bool(Inhalt(T + "out/paket/a.txt") = "VOM-NUTZER-GEAENDERT"), "nichts überschrieben")
+  Assert(FrageKonflikte > 0, "Konflikte wurden gefragt: " + Str(FrageKonflikte))
+  Assert(ZwischenAnzahl(T + "out") = 0, "keine Zwischendateien")
 EndProcedureUnit
 
 ProcedureUnit Packen_folgt_keinem_Link_und_meldet_ihn()
@@ -1115,10 +1122,10 @@ ProcedureUnit ZipSlip_Archiv_wird_abgewiesen()
   Assert(Bool(FileSize(T + "out/boese.txt") = -1) And Bool(FileSize(T + "out/boese2.txt") = -1) And Bool(FileSize(T + "out/boese3.txt") = -1), "nichts außerhalb des Zielordners (Ausgangsordner out/)")
   Assert(Bool(FileSize(T + "boese.txt") = -1) And Bool(FileSize(T + "boese2.txt") = -1) And Bool(FileSize(T + "boese3.txt") = -1), "nichts zwei Ebenen höher")
   Assert(Bool(FileSize(T + "win.txt") = -1) And Bool(FileSize(T + "out/win.txt") = -1), "Backslash-Variante nicht außerhalb")
-  Assert(Bool(Inhalt(T + "out/slip/ok/gut.txt") = "gut"), "der harmlose Eintrag wird ausgepackt")
+  Assert(Bool(Inhalt(T + "out/ok/gut.txt") = "gut"), "der harmlose Eintrag wird ausgepackt")
   Assert(ListSize(*a\Probleme()) >= 5 And *a\Status = #St_Fehler, "unsichere Einträge gemeldet (" + Str(ListSize(*a\Probleme())) + "): " + Probleme(*a))
-  Assert(SysInfo(T + "out/slip/lnk", @st) = #False, "Symlink-Eintrag wird abgewiesen, nicht als Datei oder Link angelegt")
-  Assert(BaumListe(T + "out") = "D slip" + #LF$ + "D slip/ok" + #LF$ + "F slip/ok/gut.txt" + #LF$, "im Ausgabeordner liegt nur das Harmlose: " + BaumListe(T + "out"))
+  Assert(SysInfo(T + "out/lnk", @st) = #False, "Symlink-Eintrag wird abgewiesen, nicht als Datei oder Link angelegt")
+  Assert(BaumListe(T + "out") = "D ok" + #LF$ + "F ok/gut.txt" + #LF$, "im Ausgabeordner liegt nur das Harmlose: " + BaumListe(T + "out"))
 EndProcedureUnit
 
 ProcedureUnit Auspacken_Symlink_Eintrag_wird_abgewiesen_und_der_Rest_ausgepackt()
@@ -1137,10 +1144,10 @@ ProcedureUnit Auspacken_Symlink_Eintrag_wird_abgewiesen_und_der_Rest_ausgepackt(
   Sh("/usr/bin/python3 " + T + "lnk.py")
   *a = Neu1(#Art_Auspacken, T + "out", T + "lnk.zip")
   AuftragSofort(*a)
-  Assert(Bool(Inhalt(T + "out/lnk/ok/eins.txt") = "eins"), "Eintrag vor dem Link wird ausgepackt")
-  Assert(Bool(SysInfo(T + "out/lnk/lnk", @st) = #False), "der Symlink-Eintrag selbst wird nicht angelegt")
+  Assert(Bool(Inhalt(T + "out/ok/eins.txt") = "eins"), "Eintrag vor dem Link wird ausgepackt")
+  Assert(Bool(SysInfo(T + "out/lnk", @st) = #False), "der Symlink-Eintrag selbst wird nicht angelegt")
   Assert(Contains(Probleme(*a), "lnk") And *a\Status = #St_Fehler, "Abweisung wird gemeldet, Status " + Str(*a\Status) + ": " + Probleme(*a))
-  Assert(Bool(Inhalt(T + "out/lnk/ok/zwei.txt") = "zwei") And Bool(Inhalt(T + "out/lnk/drei.txt") = "drei"), "Einträge NACH dem Link werden trotzdem ausgepackt: " + BaumListe(T + "out"))
+  Assert(Bool(Inhalt(T + "out/ok/zwei.txt") = "zwei") And Bool(Inhalt(T + "out/drei.txt") = "drei"), "Einträge NACH dem Link werden trotzdem ausgepackt: " + BaumListe(T + "out"))
 EndProcedureUnit
 
 ProcedureUnit EintragSicher_Faelle()

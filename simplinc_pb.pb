@@ -823,9 +823,10 @@ Procedure SelbsttestWeiter()
     Case 13
       Pruefe(Bool(FileSize(d + "/u.zip") > 0), "Packen: u.zip angelegt")
       AddElement(q()) : q() = d + "/u.zip"
-      AuftragNeu(#Art_Auspacken, d, q()) : AuftraegePlanen()
+      CreateDirectory(d + "/aus")
+      AuftragNeu(#Art_Auspacken, d + "/aus", q()) : AuftraegePlanen()     ; wie Original: direkt in den Zielordner
     Case 14
-      Pruefe(Bool(FileSize(d + "/u/unter/drin.txt") = 1), "Auspacken: u/unter/drin.txt")
+      Pruefe(Bool(FileSize(d + "/aus/unter/drin.txt") = 1), "Auspacken direkt in den Zielordner: aus/unter/drin.txt")
       Pruefe(Bool(SelbsttestReste(d) = 0), "keine Zwischendateien übrig")
       LockMutex(AuftragMutex)
       n = 0 : ForEach AuftragListe() : *a = AuftragListe() : If *a\Status <> #St_Fertig : n + 1 : EndIf : Next
@@ -1009,7 +1010,9 @@ Procedure Verarbeite(ev.i)
     Case #PB_Event_Timer
       If EventWindow() = #Fenster_Auftraege
         AuftraegeFuellen() : AktionTitel()
-      ElseIf Selbsttest
+      ElseIf EventTimer() = 3
+        RemoveWindowTimer(#Fenster, 3) : Meldung = "" : AktionTitel()
+      ElseIf Selbsttest And EventTimer() = 1
         SelbsttestWeiter()
       EndIf
     Case #PB_Event_ActivateWindow
