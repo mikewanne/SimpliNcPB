@@ -95,3 +95,10 @@ ProcedureUnit Papierkorb_in_Wegwerfordner()
     Assert(FileSize(p) = -1, "weg aus dem Ordner")
   EndIf
 EndProcedureUnit
+
+ProcedureUnit NFC_Vergleich()
+  Protected nfd.s = "A" + Chr($0308) + "pfel"        ; zerlegt wie von macOS geliefert
+  Assert(Len(nfd) = 6 And Len(SysNFC(nfd)) = 5, "zusammengesetzt")
+  Assert(SysNFC(nfd) = "Äpfel", "gleich dem getippten Wort")
+  Assert(SysNFC("") = "" And SysNFC("abc") = "abc")
+EndProcedureUnit

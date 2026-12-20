@@ -198,3 +198,21 @@ Procedure.i SysInDenPapierkorb(pfad.s)
   CocoaMessage(0, pool, "drain")
   ProcedureReturn Bool(ok <> 0)
 EndProcedure
+
+; Unicode-Normalform NFC (macOS liefert Dateinamen oft zerlegt als NFD: „a“ + „¨“). Nur zum VERGLEICHEN verwenden
+; (Filter), nie für Dateipfade – der echte Name bleibt unverändert. Geprüft 20.12.2026.
+Procedure.s SysNFC(text.s)
+  Protected pool, ns, nfc, *u, ergebnis.s = text
+  If text = "" : ProcedureReturn "" : EndIf
+  pool = CocoaMessage(0, 0, "NSAutoreleasePool new")
+  ns = CocoaMessage(0, 0, "NSString stringWithString:$", @text)
+  If ns
+    nfc = CocoaMessage(0, ns, "precomposedStringWithCanonicalMapping")
+    If nfc
+      *u = CocoaMessage(0, nfc, "UTF8String")
+      If *u : ergebnis = PeekS(*u, -1, #PB_UTF8) : EndIf
+    EndIf
+  EndIf
+  CocoaMessage(0, pool, "drain")
+  ProcedureReturn ergebnis
+EndProcedure

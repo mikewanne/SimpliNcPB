@@ -91,8 +91,9 @@ Procedure ListeSichtBauen(*l.Liste, cursorName.s = "")
     *l\Zeile(0)\Datum = 0
     n = 1
   EndIf
+  Protected filterNFC.s = SysNFC(*l\Filter)
   ForEach *l\Alle()
-    If EtrFilterPasst(*l\Alle()\Name, *l\Filter)
+    If filterNFC = "" Or EtrFilterPasst(SysNFC(*l\Alle()\Name), filterNFC)
       *l\Zeile(n) = *l\Alle()
       n + 1
     EndIf

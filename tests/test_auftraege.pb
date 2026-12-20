@@ -975,3 +975,167 @@ ProcedureUnit Papierkorb_Fehler_fragt_vor_endgueltigem_Loeschen()
   If FileSize(korb + name) >= 0 : DeleteFile(korb + name) : EndIf
 EndProcedureUnit
 
+ProcedureUnit Konflikt_Ersetzen_beim_Verschieben_gleiches_Laufwerk()
+  Protected *a.Auftrag
+  Datei(T + "q/a.txt", "NEU-QUELLE") : Datei(T + "z/a.txt", "alt")
+  FrageAntwort = #A_Ersetzen
+  *a = Neu1(#Art_Verschieben, T + "z", T + "q/a.txt")
+  AuftragSofort(*a)
+  Assert(*a\Status = #St_Fertig, "Status fertig" + Probleme(*a))
+  Assert(Bool(Inhalt(T + "z/a.txt") = "NEU-QUELLE") And Bool(FileSize(T + "q/a.txt") = -1), "Ziel ersetzt, Quelle weg")
+  Assert(FrageKonflikte = 1 And Bool(FrageLetzte\ZGroesse = 3), "eine Frage, Ziel war 3 Bytes")
+  Assert(BaumListe(T + "z") = "F a.txt" + #LF$, "keine Nebenprodukte")
+EndProcedureUnit
+
+; === Packen und Auspacken ================================================================================================
+Procedure.s Archivliste(zip.s)
+  Datei(T + "liste.py", "import zipfile,sys" + #LF$ + "z=zipfile.ZipFile(sys.argv[1])" + #LF$ + "print('TESTZIP', z.testzip())" + #LF$ + "print('\n'.join(sorted(z.namelist())))" + #LF$)
+  ProcedureReturn Sh("/usr/bin/python3 " + T + "liste.py " + zip)
+EndProcedure
+
+ProcedureUnit Packen_und_Auspacken_ZIP_rundum()
+  Protected *a.Auftrag, liste.s
+  BaumAnlegen(T + "q/paket")
+  Sh("rm " + T + "q/paket/unter/link")        ; Links werden nicht gepackt (eigener Test), hier nur Dateien und Ordner
+  CreateDirectory(T + "out")
+  *a = Neu1(#Art_Packen, T + "z", T + "q/paket")
+  *a\ZielName = "paket.zip"
+  AuftragSofort(*a)
+  Assert(*a\Status = #St_Fertig, "Packen fertig" + Probleme(*a))
+  Assert(Bool(FileSize(T + "z/paket.zip") > 1000), "Archiv da, Größe " + Str(FileSize(T + "z/paket.zip")))
+  Assert(BaumListe(T + "z") = "F paket.zip" + #LF$, "im Ziel nur das Archiv: " + BaumListe(T + "z"))
+  liste = Archivliste(T + "z/paket.zip")
+  Assert(Contains(liste, "TESTZIP None"), "Python prüft das Archiv als heil: " + liste)
+  Assert(Contains(liste, "paket/unter/b.bin") And Contains(liste, "paket/a.txt") And Contains(liste, "paket/leer/"), "Einträge im Archiv, auch der leere Ordner: " + liste)
+  ; Auspacken
+  *a = Neu1(#Art_Auspacken, T + "out", T + "z/paket.zip")
+  AuftragSofort(*a)
+  Assert(*a\Status = #St_Fertig, "Auspacken fertig" + Probleme(*a))
+  Assert(BaumGleich(T + "q/paket", T + "out/paket/paket"), "ausgepackter Baum byte-gleich: " + BaumFehler)
+  Assert(Bool(FileSize(T + "out/paket/paket/leer") = -2), "leerer Ordner zurück")
+  ; zweites Auspacken: neuer Ordner „paket (2)“, nichts überschrieben
+  Datei(T + "out/paket/paket/a.txt", "VOM-NUTZER-GEAENDERT")
+  *a = Neu1(#Art_Auspacken, T + "out", T + "z/paket.zip")
+  AuftragSofort(*a)
+  Assert(Bool(Inhalt(T + "out/paket/paket/a.txt") = "VOM-NUTZER-GEAENDERT"), "bestehender Ordner unangetastet")
+  Assert(BaumGleich(T + "q/paket", T + "out/paket (2)/paket"), "zweiter Ordner „paket (2)“ byte-gleich: " + BaumFehler)
+EndProcedureUnit
+
+ProcedureUnit Packen_folgt_keinem_Link_und_meldet_ihn()
+  Protected *a.Auftrag, liste.s
+  CreateDirectory(T + "q/paket") : Datei(T + "q/paket/ok.txt", "ok")
+  Datei(T + "q/geheim.txt", "GEHEIMER-INHALT-AUSSERHALB")
+  SysSymlink(T + "q/geheim.txt", T + "q/paket/verweis")
+  *a = Neu1(#Art_Packen, T + "z", T + "q/paket")
+  *a\ZielName = "p.zip"
+  AuftragSofort(*a)
+  liste = Archivliste(T + "z/p.zip")
+  Assert(Contains(liste, "paket/ok.txt") And Not Contains(liste, "verweis"), "Link nicht im Archiv: " + liste)
+  Assert(ListSize(*a\Probleme()) = 1 And Contains(Probleme(*a), "verweis"), "Link wird gemeldet: " + Probleme(*a))
+  Assert(Bool(FileSize(T + "z/p.zip") < 1000), "Inhalt des Link-Ziels nicht mitgepackt")
+EndProcedureUnit
+
+ProcedureUnit Packen_Konflikt_Ersetzen_Beide_Ueberspringen()
+  Protected *a.Auftrag, crc.s
+  Datei(T + "q/a.txt", "AAAA")
+  ; Erstes Archiv
+  *a = Neu1(#Art_Packen, T + "z", T + "q/a.txt") : *a\ZielName = "x.zip"
+  AuftragSofort(*a)
+  Assert(*a\Status = #St_Fertig, "erstes Archiv" + Probleme(*a))
+  crc = Crc(T + "z/x.zip")
+  Datei(T + "q/a.txt", "AAAA-VERAENDERT-UND-LAENGER")
+  ; Überspringen: vorhandenes Archiv bleibt
+  FrageAntwort = #A_Ueberspringen
+  *a = Neu1(#Art_Packen, T + "z", T + "q/a.txt") : *a\ZielName = "x.zip"
+  AuftragSofort(*a)
+  Assert(Bool(Crc(T + "z/x.zip") = crc) And BaumListe(T + "z") = "F x.zip" + #LF$, "Überspringen: Archiv unverändert, kein Rest: " + BaumListe(T + "z"))
+  ; Beide: neues Archiv „x (2).zip“
+  FrageAntwort = #A_Beide
+  *a = Neu1(#Art_Packen, T + "z", T + "q/a.txt") : *a\ZielName = "x.zip"
+  AuftragSofort(*a)
+  Assert(Bool(Crc(T + "z/x.zip") = crc) And Bool(FileSize(T + "z/x (2).zip") > 0), "Beide: x.zip unverändert, x (2).zip neu")
+  ; Abbrechen: nichts passiert
+  FrageAntwort = #A_Abbrechen
+  *a = Neu1(#Art_Packen, T + "z", T + "q/a.txt") : *a\ZielName = "x.zip"
+  AuftragSofort(*a)
+  Assert(Bool(Crc(T + "z/x.zip") = crc) And BaumListe(T + "z") = "F x (2).zip" + #LF$ + "F x.zip" + #LF$, "Abbrechen: unverändert, kein Rest: " + BaumListe(T + "z"))
+  ; Ersetzen: x.zip ist danach das neue Archiv
+  FrageAntwort = #A_Ersetzen
+  *a = Neu1(#Art_Packen, T + "z", T + "q/a.txt") : *a\ZielName = "x.zip"
+  AuftragSofort(*a)
+  Assert(Bool(Crc(T + "z/x.zip") <> crc) And BaumListe(T + "z") = "F x (2).zip" + #LF$ + "F x.zip" + #LF$, "Ersetzen: x.zip neu, kein Rest")
+  Assert(Contains(Archivliste(T + "z/x.zip"), "TESTZIP None"), "ersetztes Archiv ist heil")
+EndProcedureUnit
+
+ProcedureUnit ZipSlip_Archiv_wird_abgewiesen()
+  Protected *a.Auftrag, abs.s = "/tmp/simplinc-pb-abs-" + Str(ElapsedMilliseconds()) + "-" + Str(Random(99999)) + ".txt", st.SysStat
+  Protected py.s
+  py = "import zipfile, stat, sys" + #LF$
+  py + "z = zipfile.ZipFile(sys.argv[1], 'w')" + #LF$
+  py + "z.writestr('ok/gut.txt', 'gut')" + #LF$
+  py + "z.writestr('../boese.txt', 'boese')" + #LF$
+  py + "z.writestr('" + abs + "', 'absolut')" + #LF$
+  py + "z.writestr('a/../../boese2.txt', 'boese2')" + #LF$
+  py + "z.writestr('..\\win.txt', 'win')" + #LF$
+  py + "z.writestr('ok/../../boese3.txt', 'boese3')" + #LF$
+  py + "i = zipfile.ZipInfo('lnk')" + #LF$
+  py + "i.external_attr = (stat.S_IFLNK | 0o777) << 16" + #LF$
+  py + "z.writestr(i, '../../../../../../etc/hosts')" + #LF$
+  py + "z.close()" + #LF$
+  Datei(T + "slip.py", py)
+  CreateDirectory(T + "out")
+  Sh("/usr/bin/python3 " + T + "slip.py " + T + "slip.zip")
+  Assert(Bool(FileSize(T + "slip.zip") > 0), "Python hat das Test-Archiv erzeugt")
+  Assert(Contains(Archivliste(T + "slip.zip"), "../boese.txt") And Contains(Archivliste(T + "slip.zip"), abs), "Test-Archiv enthält die bösen Namen")
+  *a = Neu1(#Art_Auspacken, T + "out", T + "slip.zip")
+  AuftragSofort(*a)
+  Assert(Bool(FileSize(abs) = -1), "absoluter Pfad nicht angelegt")
+  If FileSize(abs) <> -1 : DeleteFile(abs) : EndIf
+  Assert(Bool(FileSize(T + "out/boese.txt") = -1) And Bool(FileSize(T + "out/boese2.txt") = -1) And Bool(FileSize(T + "out/boese3.txt") = -1), "nichts außerhalb des Zielordners (Ausgangsordner out/)")
+  Assert(Bool(FileSize(T + "boese.txt") = -1) And Bool(FileSize(T + "boese2.txt") = -1) And Bool(FileSize(T + "boese3.txt") = -1) And Bool(FileSize(T + "out/zs/../../boese.txt") = -1), "nichts zwei Ebenen höher")
+  Assert(Bool(FileSize(T + "win.txt") = -1) And Bool(FileSize(T + "out/win.txt") = -1), "Backslash-Variante nicht außerhalb")
+  Assert(Bool(Inhalt(T + "out/slip/ok/gut.txt") = "gut"), "der harmlose Eintrag wird ausgepackt")
+  Assert(ListSize(*a\Probleme()) >= 5 And *a\Status = #St_Fehler, "unsichere Einträge gemeldet (" + Str(ListSize(*a\Probleme())) + "): " + Probleme(*a))
+  Assert(SysInfo(T + "out/slip/lnk", @st) = #False, "Symlink-Eintrag wird abgewiesen, nicht als Datei oder Link angelegt")
+  Assert(BaumListe(T + "out") = "D slip" + #LF$ + "D slip/ok" + #LF$ + "F slip/ok/gut.txt" + #LF$, "im Ausgabeordner liegt nur das Harmlose: " + BaumListe(T + "out"))
+  Assert(BaumListe(T) = BaumListe(T), "")
+EndProcedureUnit
+
+ProcedureUnit EintragSicher_Faelle()
+  ; sicher (bereinigt)
+  Assert(AuftragEintragSicher("a.txt") = "a.txt", "einfach")
+  Assert(AuftragEintragSicher("a/b/c.txt") = "a/b/c.txt", "tief")
+  Assert(AuftragEintragSicher("a/") = "a", "Ordner mit / am Ende")
+  Assert(AuftragEintragSicher("a//b") = "a/b", "doppeltes /")
+  Assert(AuftragEintragSicher("./a/./b") = "a/b", "./ wird entfernt")
+  Assert(AuftragEintragSicher("a/..b") = "a/..b", "..b ist ein gültiger Name")
+  Assert(AuftragEintragSicher("a/b..") = "a/b..", "b.. ist ein gültiger Name")
+  Assert(AuftragEintragSicher("...") = "...", "drei Punkte sind ein gültiger Name")
+  Assert(AuftragEintragSicher("~/x") = "~/x", "Tilde bleibt Text")
+  Assert(AuftragEintragSicher("Größe/ü.txt") = "Größe/ü.txt", "Umlaute")
+  ; unsicher → ""
+  Assert(AuftragEintragSicher("") = "", "leer")
+  Assert(AuftragEintragSicher("/") = "", "nur /")
+  Assert(AuftragEintragSicher(".") = "", "nur .")
+  Assert(AuftragEintragSicher("./") = "", "nur ./")
+  Assert(AuftragEintragSicher("..") = "", "..")
+  Assert(AuftragEintragSicher("../x") = "", "../x")
+  Assert(AuftragEintragSicher("/etc/passwd") = "", "absolut")
+  Assert(AuftragEintragSicher("//etc/passwd") = "", "absolut mit //")
+  Assert(AuftragEintragSicher("a/../b") = "", "a/../b")
+  Assert(AuftragEintragSicher("a/b/../../../c") = "", "tief hinaus")
+  Assert(AuftragEintragSicher("a/b/..") = "", "endet auf ..")
+  Assert(AuftragEintragSicher("..\x") = "", "Backslash ..\x")
+  Assert(AuftragEintragSicher("a\..\..\x") = "", "Backslash a\..\..\x")
+  Assert(AuftragEintragSicher("\etc\passwd") = "", "absolut mit Backslash")
+  Assert(AuftragEintragSicher("a\b.txt") = "a/b.txt", "Backslash wird zu /")
+EndProcedureUnit
+
+ProcedureUnit FreierName_zaehlt_hoch()
+  Datei(T + "z/x.txt", "") : Datei(T + "z/x (2).txt", "") : Datei(T + "z/README", "") : Datei(T + "z/.rc", "") : Datei(T + "z/a.tar.gz", "")
+  Assert(AuftragFreierName(T + "z", "x.txt") = "x (3).txt", "x (3).txt: " + AuftragFreierName(T + "z", "x.txt"))
+  Assert(AuftragFreierName(T + "z", "README") = "README (2)", "ohne Endung")
+  Assert(AuftragFreierName(T + "z", ".rc") = ".rc (2)", "versteckte Datei: Punkt vorn ist keine Endung: " + AuftragFreierName(T + "z", ".rc"))
+  Assert(AuftragFreierName(T + "z", "a.tar.gz") = "a.tar (2).gz", "letzte Endung")
+  Assert(AuftragFreierName(T + "z", "neu.txt") = "neu (2).txt", "ohne Vorgänger")
+EndProcedureUnit
