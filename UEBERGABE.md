@@ -1,4 +1,4 @@
-# PureBasic-Test · SimpliNC in PureBasic
+# SimpliNcPB · SimpliNC in PureBasic (Ersatz für die Python-Fassung)
 
 ## Auftrag (Mike, 20.12.2026, wörtlich)
 „sag mir wenn du soweit bist dann bauen wir was erstelle dafür ein verzeichniss/projekte/purebasic test und ich würde
@@ -26,6 +26,18 @@ Zweck: erstes echtes PureBasic-Projekt, prüft die neue Kette `pb check/run/buil
    Einstellungen; die Python-Fassung bleibt unberührt.
 6. **Lesezeichen aus SimpliNC einmalig und nur lesend übernehmen.** Alles andere startet mit Standardwerten.
 7. **Ablage:** `build/SimpliNC PB.app` im Projekt. Ins Dock erst nach Mikes Abnahme von Stufe 1.
+
+## Ziel und Entscheidungen zum Ersatz (Mike, 20.12.2026)
+Mike: „ich möchte es genau so bauen und es soll ein Ersatz werden“. Grundlage: `FUNKTIONSLISTE.md` (475 Funktionen
+aus dem Python-Code, mit Fundstellen und Abgleich). Abweichungen vom Original nur nach diesen Entscheidungen:
+1. **Verschieben auf ein anderes Laufwerk:** wie im Original nur kopieren, die Quelle bleibt. Meldung „Anderes
+   Laufwerk: kopiert statt verschoben.“
+2. **Sortierung:** natürlich wie im Finder (datei2 vor datei10). Das Original sortiert Zeichen für Zeichen, meinte
+   laut Kommentar aber „natürlich“.
+3. **Datumsspalte:** Erstellungsdatum wie im Original. Das Änderungsdatum steht im Info-Dialog.
+4. **Extras behalten:** Pfeile, Enter, Rücktaste, Tab und die Menüleiste (Über, Einstellungen, Beenden).
+Plan: zwei Wochen beide parallel, danach SimpliNC PB im Dock. Die Python-Fassung bleibt als Rückweg im Archiv.
+Zorin behält vorerst Python.
 
 ## Wissen sichern (Mike, 20.12.2026: „Erkenntnisse und Lösungen gehören ins Wiki“)
 Das Wiki ist `~/Projects/Wissen/programmieren/purebasic/`. **Sofort** eintragen, nicht erst am Ende:
