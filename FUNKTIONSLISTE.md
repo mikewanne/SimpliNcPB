@@ -1,7 +1,7 @@
 # SimpliNC 0.5.38 – vollständige Funktionsliste als Vorlage für den PureBasic-Nachbau
 
 Stand: 20.12.2026 · Quelle: Code von `~/Projects/SimpliNC` (`simplinc.py`, `ui/*.py`, `core/*.py`, Startskripte; 10.224 Zeilen), README nur ergänzend · Nur gelesen, im Python-Projekt nichts geändert.
-Abgleich am Ende (Abschnitt 11) gegen die PureBasic-Fassung 0.3.0 in `~/Projects/PureBasic-Test` (`simplinc_pb.pb`, `src/ui/*.pbi`, `src/kern/*.pbi`, `UEBERGABE.md`).
+Abgleich am Ende (Abschnitt 11) gegen die PureBasic-Fassung 0.3.0 in `~/Projects/SimpliNcPB` (`simplinc_pb.pb`, `src/ui/*.pbi`, `src/kern/*.pbi`, `UEBERGABE.md`).
 
 ## Lesehilfe
 
@@ -1030,7 +1030,7 @@ Diese Punkte haben die Leser im Code gefunden und, wo nötig, nachgeprüft. Der 
 
 ## 11. Abgleich mit der PureBasic-Fassung 0.3.0
 
-Grundlage: Code in `~/Projects/PureBasic-Test` (Commit `f37d25e`, `#VERSION$ = "0.3.0"`) und `UEBERGABE.md` vom 20.12.2026. „vorhanden“ heißt: im PB-Code gefunden. Ob es von Hand erprobt ist, steht in UEBERGABE (dort „gebaut, nicht ausprobiert“: Ablegen bei Drag&Drop, Spalten- und Teilungsziehen, alle Dialoge von Hand, Einstellungsfenster, Stern- und Kontextmenü, Tastatur). Bewusste Abweichungen aus dem Interview (eigener Name, eigene Einstellungsdatei, zusätzliche Navigationstasten, Menüleiste) zählen als vorhanden.
+Grundlage: Code in `~/Projects/SimpliNcPB` (Commit `f37d25e`, `#VERSION$ = "0.3.0"`) und `UEBERGABE.md` vom 20.12.2026. „vorhanden“ heißt: im PB-Code gefunden. Ob es von Hand erprobt ist, steht in UEBERGABE (dort „gebaut, nicht ausprobiert“: Ablegen bei Drag&Drop, Spalten- und Teilungsziehen, alle Dialoge von Hand, Einstellungsfenster, Stern- und Kontextmenü, Tastatur). Bewusste Abweichungen aus dem Interview (eigener Name, eigene Einstellungsdatei, zusätzliche Navigationstasten, Menüleiste) zählen als vorhanden.
 
 Status: **vorhanden** · **teilweise** (was fehlt oder abweicht, steht dabei) · **fehlt** · **entfällt** (Qt-/PyInstaller-Interna, Migrationen alter Python-Einstellungen, im Original unbenutzter Code) · **offen** (im PB-Code nicht eindeutig belegt; vor dem Weiterbauen nachsehen). Aufwand: S = bis etwa ein halber Tag, M = ein bis zwei Tage, L = mehr. Die Schätzung ist grob.
 
