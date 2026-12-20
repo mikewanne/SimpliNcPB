@@ -1,0 +1,845 @@
+﻿; auftraege.pbi – sichere Dateiaktionen als Hintergrundaufträge (Claude, 20.12.2026)
+; Entwurf: STUFE2_ENTWURF.md + DeepSeek-Befunde (exklusive Zwischendateien, RENAME_EXCL, Byte-Prüfung vor dem
+; Löschen der Quelle, robustes Journal mit Einzelinstanz). Schutzziel: keine Datei geht verloren oder wird still
+; überschrieben. Der Auftrags-Thread fasst nie die Oberfläche an: Fragen und Stand gehen per PostEvent an den
+; Hauptthread; Antworten kommen über ein Semaphore zurück (in Tests über AuftragFrageHandler direkt).
+EnableExplicit
+
+Enumeration AuftragArt
+  #Art_Kopieren
+  #Art_Verschieben
+  #Art_Papierkorb
+  #Art_Packen
+  #Art_Auspacken
+EndEnumeration
+
+Enumeration AuftragStatus
+  #St_Wartet
+  #St_Laeuft
+  #St_Fertig
+  #St_Abgebrochen
+  #St_Fehler
+EndEnumeration
+
+Enumeration FrageArt
+  #F_Konflikt            ; Ziel existiert
+  #F_Platz               ; zu wenig Platz am Ziel
+  #F_Endgueltig          ; Papierkorb ging nicht – endgültig löschen?
+EndEnumeration
+
+Enumeration Antwort
+  #A_Offen
+  #A_Ersetzen
+  #A_Ueberspringen
+  #A_Beide
+  #A_Abbrechen
+  #A_Ja
+  #A_Nein
+EndEnumeration
+
+Enumeration #PB_Event_FirstCustomValue + 10
+  #Ereignis_AuftragStand
+  #Ereignis_AuftragFrage
+  #Ereignis_AuftragFertig
+EndEnumeration
+
+Structure Frage
+  Art.i
+  Quelle.s
+  Ziel.s
+  QOrdner.i
+  ZOrdner.i
+  QGroesse.q
+  ZGroesse.q
+  QDatum.q
+  ZDatum.q
+  ErsetzenErlaubt.i
+  Text.s                 ; bei #F_Platz / #F_Endgueltig
+  Antwort.i
+  FuerAlle.i
+EndStructure
+
+Structure Auftrag
+  Id.i
+  Art.i
+  List Quellen.s()
+  ZielOrdner.s
+  ZielName.s             ; Packen: Archivname
+  Stufe.i                ; Packen: 1 schnell, 6 normal, 9 stark
+  Status.i
+  DateienGesamt.i
+  DateienFertig.i
+  BytesGesamt.q
+  BytesFertig.q
+  Aktuell.s              ; nur unter AuftragMutex lesen/schreiben
+  StartMs.q
+  EndeMs.q
+  List Probleme.s()      ; nur unter AuftragMutex
+  Abbrechen.i
+  Regel.i                ; „für alle“-Antwort bei Konflikten (#A_Offen = fragen)
+  Sem.i
+  *Frage.Frage
+  Thread.i
+  LetzteMeldung.q
+  Uebersprungen.i
+EndStructure
+
+Prototype.i AuftragFrageProto(*a.Auftrag, *f.Frage)
+
+Global AuftragMutex = CreateMutex()
+Global NewList AuftragListe.i()          ; *Auftrag, unter AuftragMutex
+Global AuftragNaechsteId.i
+Global AuftragFenster.i = -1
+Global AuftragSchonend.i
+Global AuftragFrageHandler.AuftragFrageProto   ; Tests: direkte Antwort statt Dialog
+Global AuftragJournalDatei.s
+Global JournalMutex = CreateMutex()
+Global NewMap JournalOffen.s()           ; Zwischenpfad → "dev:ino"
+
+#Block = 1048576
+
+; --- kleine Helfer ---------------------------------------------------------------------------------------------------
+Procedure AuftragProblem(*a.Auftrag, text.s)
+  LockMutex(AuftragMutex)
+  AddElement(*a\Probleme()) : *a\Probleme() = text
+  UnlockMutex(AuftragMutex)
+EndProcedure
+
+Procedure AuftragAktuell(*a.Auftrag, text.s)
+  LockMutex(AuftragMutex)
+  *a\Aktuell = text
+  UnlockMutex(AuftragMutex)
+EndProcedure
+
+Procedure.s AuftragAktuellLesen(*a.Auftrag)
+  Protected t.s
+  LockMutex(AuftragMutex) : t = *a\Aktuell : UnlockMutex(AuftragMutex)
+  ProcedureReturn t
+EndProcedure
+
+Procedure AuftragMelden(*a.Auftrag, erzwingen.i = #False)
+  Protected jetzt.q = ElapsedMilliseconds()
+  If erzwingen Or jetzt - *a\LetzteMeldung >= 100
+    *a\LetzteMeldung = jetzt
+    If AuftragFenster >= 0 : PostEvent(#Ereignis_AuftragStand, AuftragFenster, 0, 0, *a) : EndIf
+  EndIf
+EndProcedure
+
+Procedure.s AuftragNorm(p.s)
+  ProcedureReturn PfadNormal(p)
+EndProcedure
+
+Procedure.s AuftragVerbinden(ordner.s, name.s)
+  ProcedureReturn PfadVerbinden(ordner, name)
+EndProcedure
+
+; „Name (2).ext“, „Name (3).ext“ … bis frei
+Procedure.s AuftragFreierName(ordner.s, name.s)
+  Protected basis.s = name, endung.s = "", i, kandidat.s, st.SysStat, p
+  p = FindString(ReverseString(name), ".")
+  If p > 0 And p < Len(name)
+    basis = Left(name, Len(name) - p) : endung = Right(name, p)
+  EndIf
+  For i = 2 To 9999
+    kandidat = basis + " (" + Str(i) + ")" + endung
+    If Not SysInfo(AuftragVerbinden(ordner, kandidat), @st) : ProcedureReturn kandidat : EndIf
+  Next
+  ProcedureReturn basis + " (" + Hex(Random($FFFFFF)) + ")" + endung
+EndProcedure
+
+; --- Journal (DeepSeek-Befund 3): JSON, atomar neu geschrieben, nur unsere Zwischennamen mit Identität ------------
+Procedure JournalSchreiben()
+  Protected json = CreateJSON(#PB_Any), obj, arr, e, tmp.s
+  If json = 0 Or AuftragJournalDatei = "" : ProcedureReturn : EndIf
+  obj = SetJSONObject(JSONValue(json))
+  SetJSONInteger(AddJSONMember(obj, "Instanz"), SysGetpid())
+  arr = SetJSONArray(AddJSONMember(obj, "Dateien"))
+  ForEach JournalOffen()
+    e = SetJSONObject(AddJSONElement(arr))
+    SetJSONString(AddJSONMember(e, "Pfad"), MapKey(JournalOffen()))
+    SetJSONString(AddJSONMember(e, "Id"), JournalOffen())
+  Next
+  tmp = AuftragJournalDatei + ".tmp"
+  If SaveJSON(json, tmp) : RenameFile(tmp, AuftragJournalDatei) : EndIf
+  FreeJSON(json)
+EndProcedure
+
+Procedure JournalEintragen(pfad.s, fd.i)
+  Protected st.SysStat
+  SysFstat(fd, @st)
+  LockMutex(JournalMutex)
+  JournalOffen(pfad) = Str(st\Dev) + ":" + Str(st\Ino)
+  JournalSchreiben()
+  UnlockMutex(JournalMutex)
+EndProcedure
+
+Procedure JournalAustragen(pfad.s)
+  LockMutex(JournalMutex)
+  If FindMapElement(JournalOffen(), pfad) : DeleteMapElement(JournalOffen(), pfad) : EndIf
+  JournalSchreiben()
+  UnlockMutex(JournalMutex)
+EndProcedure
+
+; Beim Start (Einzelinstanz gesichert): Reste früherer Läufe löschen, nur wenn Name-Merkmal und Identität passen.
+; Rückgabe: Anzahl gelöschter Reste.
+Procedure.i JournalAufraeumen(datei.s)
+  Protected json, arr, i, e, pfad.s, id.s, st.SysStat, n = 0
+  AuftragJournalDatei = datei
+  json = LoadJSON(#PB_Any, datei)
+  If json
+    If JSONType(JSONValue(json)) = #PB_JSON_Object
+      arr = GetJSONMember(JSONValue(json), "Dateien")
+      If arr And JSONType(arr) = #PB_JSON_Array
+        For i = 0 To JSONArraySize(arr) - 1
+          e = GetJSONElement(arr, i)
+          If JSONType(e) = #PB_JSON_Object And GetJSONMember(e, "Pfad") And GetJSONMember(e, "Id")
+            pfad = GetJSONString(GetJSONMember(e, "Pfad"))
+            id = GetJSONString(GetJSONMember(e, "Id"))
+            If StartsWith(GetFilePart(pfad), #SYS_TMP_PRAEFIX$) And SysInfo(pfad, @st)
+              If Str(st\Dev) + ":" + Str(st\Ino) = id And SysTyp(@st) = #SYS_S_IFREG
+                If SysUnlink(pfad) = 0 : n + 1 : EndIf
+              EndIf
+            EndIf
+          EndIf
+        Next
+      EndIf
+    EndIf
+    FreeJSON(json)
+  EndIf
+  LockMutex(JournalMutex) : ClearMap(JournalOffen()) : JournalSchreiben() : UnlockMutex(JournalMutex)
+  ProcedureReturn n
+EndProcedure
+
+; --- Fragen an den Hauptthread ---------------------------------------------------------------------------------------
+Procedure.i AuftragFragen(*a.Auftrag, *f.Frage)
+  If *f\Art = #F_Konflikt And *a\Regel <> #A_Offen
+    If *a\Regel <> #A_Ersetzen Or *f\ErsetzenErlaubt : ProcedureReturn *a\Regel : EndIf
+  EndIf
+  *f\Antwort = #A_Offen
+  If AuftragFrageHandler
+    *f\Antwort = AuftragFrageHandler(*a, *f)
+  ElseIf AuftragFenster >= 0
+    *a\Frage = *f
+    PostEvent(#Ereignis_AuftragFrage, AuftragFenster, 0, 0, *a)
+    Repeat
+      If TrySemaphore(*a\Sem) : Break : EndIf
+      If *a\Abbrechen : *f\Antwort = #A_Abbrechen : Break : EndIf
+      Delay(50)
+    ForEver
+    *a\Frage = 0
+  Else
+    *f\Antwort = #A_Abbrechen
+  EndIf
+  If *f\Antwort = #A_Abbrechen : *a\Abbrechen = #True : EndIf
+  If *f\Art = #F_Konflikt And *f\FuerAlle And *f\Antwort <> #A_Abbrechen : *a\Regel = *f\Antwort : EndIf
+  ProcedureReturn *f\Antwort
+EndProcedure
+
+Procedure AuftragKonfliktFuellen(*f.Frage, quelle.s, ziel.s)
+  Protected q.SysStat, z.SysStat
+  *f\Art = #F_Konflikt
+  *f\Quelle = quelle : *f\Ziel = ziel
+  SysInfo(quelle, @q) : SysInfo(ziel, @z)
+  *f\QOrdner = Bool(SysTyp(@q) = #SYS_S_IFDIR) : *f\ZOrdner = Bool(SysTyp(@z) = #SYS_S_IFDIR)
+  *f\QGroesse = q\Groesse : *f\ZGroesse = z\Groesse
+  *f\QDatum = q\MSek : *f\ZDatum = z\MSek
+  *f\ErsetzenErlaubt = Bool(Not *f\QOrdner And Not *f\ZOrdner)
+EndProcedure
+
+; --- Vorprüfung ------------------------------------------------------------------------------------------------------
+Procedure AuftragZaehlen(*a.Auftrag, pfad.s)
+  Protected st.SysStat, verz, name.s
+  If Not SysInfo(pfad, @st) : ProcedureReturn : EndIf
+  If SysTyp(@st) = #SYS_S_IFDIR
+    verz = ExamineDirectory(#PB_Any, pfad, "*")
+    If verz
+      While NextDirectoryEntry(verz) And Not *a\Abbrechen
+        name = DirectoryEntryName(verz)
+        If name <> "." And name <> ".." : AuftragZaehlen(*a, AuftragVerbinden(pfad, name)) : EndIf
+      Wend
+      FinishDirectory(verz)
+    EndIf
+  Else
+    *a\DateienGesamt + 1
+    If SysTyp(@st) = #SYS_S_IFREG : *a\BytesGesamt + st\Groesse : EndIf
+  EndIf
+EndProcedure
+
+; #True, wenn ziel gleich quelle ist oder darin liegt (Pfad UND Geräte/Inode der Vorfahren – fängt Symlink-Wege)
+Procedure.i AuftragZielInQuelle(quelle.s, ziel.s)
+  Protected q.SysStat, z.SysStat, p.s = AuftragNorm(ziel), qn.s = AuftragNorm(quelle)
+  If p = qn Or StartsWith(p, qn + "/") : ProcedureReturn #True : EndIf
+  If Not SysInfo(quelle, @q) Or SysTyp(@q) <> #SYS_S_IFDIR : ProcedureReturn #False : EndIf
+  Repeat
+    If SysInfo(p, @z) And z\Dev = q\Dev And z\Ino = q\Ino : ProcedureReturn #True : EndIf
+    If p = "/" Or p = "" : Break : EndIf
+    p = PfadEltern(p)
+  ForEver
+  ProcedureReturn #False
+EndProcedure
+
+; --- Datei kopieren (sicherer Kern) ----------------------------------------------------------------------------------
+; Rückgabe: #True veröffentlicht (bei verschieben: Quelle gelöscht), #False übersprungen/Fehler/Abbruch.
+Procedure.i AuftragDateiKopieren(*a.Auftrag, quelle.s, zielOrdner.s, name.s, verschieben.i)
+  Protected q.SysStat, q2.SysStat, z.SysStat, zg.SysStat, tmp.s, ziel.s, fdq, fdz, *puffer, n, gelesen.q
+  Protected crcA.s, crcB.s, fp, e, antwort, f.Frage, freigabeIno.q = -1, freigabeGr.q, freigabeZeit.q, linkZiel.s
+  ziel = AuftragVerbinden(zielOrdner, name)
+  AuftragAktuell(*a, quelle)
+  If Not SysInfo(quelle, @q)
+    AuftragProblem(*a, "Quelle verschwunden: " + quelle) : ProcedureReturn #False
+  EndIf
+  ; Vorab fragen, wenn das Ziel schon existiert (spart das Kopieren beim Überspringen)
+  If SysInfo(ziel, @z)
+    AuftragKonfliktFuellen(@f, quelle, ziel)
+    antwort = AuftragFragen(*a, @f)
+    Select antwort
+      Case #A_Ueberspringen : *a\Uebersprungen + 1 : *a\DateienFertig + 1 : *a\BytesFertig + q\Groesse : ProcedureReturn #False
+      Case #A_Abbrechen : ProcedureReturn #False
+      Case #A_Beide : name = AuftragFreierName(zielOrdner, name) : ziel = AuftragVerbinden(zielOrdner, name)
+      Case #A_Ersetzen
+        If Not f\ErsetzenErlaubt : AuftragProblem(*a, "Ordner kann nicht durch Datei ersetzt werden: " + ziel) : ProcedureReturn #False : EndIf
+        freigabeIno = z\Ino : freigabeGr = z\Groesse : freigabeZeit = z\MSek
+    EndSelect
+  EndIf
+  tmp = AuftragVerbinden(zielOrdner, SysZwischenName())
+
+  If SysTyp(@q) = #SYS_S_IFLNK
+    ; Symlink bleibt Symlink
+    linkZiel = SysLinkZiel(quelle)
+    If SysSymlink(linkZiel, tmp) <> 0
+      AuftragProblem(*a, "Link nicht anlegbar (" + SysFehlerText(SysErrno()) + "): " + ziel) : ProcedureReturn #False
+    EndIf
+  Else
+    fdq = SysOeffnenLesen(quelle)
+    If fdq < 0 : AuftragProblem(*a, "Nicht lesbar (" + SysFehlerText(SysErrno()) + "): " + quelle) : ProcedureReturn #False : EndIf
+    fdz = SysAnlegenExklusiv(tmp, $180)          ; 0600, Rechte kommen danach per copyfile
+    If fdz < 0
+      e = SysErrno() : SysClose(fdq)
+      AuftragProblem(*a, "Ziel nicht beschreibbar (" + SysFehlerText(e) + "): " + zielOrdner) : ProcedureReturn #False
+    EndIf
+    JournalEintragen(tmp, fdz)
+    *puffer = AllocateMemory(#Block, #PB_Memory_NoClear)
+    fp = StartFingerprint(#PB_Any, #PB_Cipher_CRC32)
+    e = 0
+    Repeat
+      If *a\Abbrechen : Break : EndIf
+      n = SysRead(fdq, *puffer, #Block)
+      If n < 0 : e = SysErrno() : Break : EndIf
+      If n = 0 : Break : EndIf
+      If Not SysAllesSchreiben(fdz, *puffer, n) : e = SysErrno() : Break : EndIf
+      AddFingerprintBuffer(fp, *puffer, n)
+      gelesen + n
+      *a\BytesFertig + n
+      AuftragMelden(*a)
+      If AuftragSchonend : Delay(2) : EndIf
+    ForEver
+    crcA = FinishFingerprint(fp)
+    If e = 0 And Not *a\Abbrechen And SysFsync(fdz) <> 0 : e = SysErrno() : EndIf
+    SysClose(fdz) : SysClose(fdq)
+    If e Or *a\Abbrechen
+      SysUnlink(tmp) : JournalAustragen(tmp) : FreeMemory(*puffer)
+      If e : AuftragProblem(*a, SysFehlerText(e) + ": " + ziel) : EndIf
+      ProcedureReturn #False
+    EndIf
+    ; Quelle während des Kopierens verändert? (Größe, Inode, Änderungszeit) → nicht veröffentlichen
+    If Not SysInfo(quelle, @q2) Or q2\Ino <> q\Ino Or q2\Groesse <> q\Groesse Or q2\MSek <> q\MSek Or q2\MNano <> q\MNano Or gelesen <> q\Groesse
+      SysUnlink(tmp) : JournalAustragen(tmp) : FreeMemory(*puffer)
+      AuftragProblem(*a, "Quelle hat sich während des Kopierens geändert – nicht übernommen: " + quelle)
+      ProcedureReturn #False
+    EndIf
+    ; Beim Verschieben: geschriebene Bytes zurücklesen und Prüfsumme vergleichen (DeepSeek-Befund 2)
+    If verschieben
+      fdz = SysOeffnenLesen(tmp)
+      fp = StartFingerprint(#PB_Any, #PB_Cipher_CRC32)
+      Repeat
+        n = SysRead(fdz, *puffer, #Block)
+        If n <= 0 : Break : EndIf
+        AddFingerprintBuffer(fp, *puffer, n)
+      ForEver
+      crcB = FinishFingerprint(fp)
+      SysClose(fdz)
+      If crcA <> crcB
+        SysUnlink(tmp) : JournalAustragen(tmp) : FreeMemory(*puffer)
+        AuftragProblem(*a, "Prüfsumme weicht ab – Quelle bleibt erhalten: " + quelle)
+        ProcedureReturn #False
+      EndIf
+    EndIf
+    FreeMemory(*puffer)
+    SysCopyfile(quelle, tmp, 0, #SYS_COPYFILE_METADATA)
+  EndIf
+
+  ; Veröffentlichen
+  Repeat
+    If freigabeIno >= 0
+      ; Ersetzen nur, wenn das Ziel noch das freigegebene ist
+      If SysInfo(ziel, @zg) And zg\Ino = freigabeIno And zg\Groesse = freigabeGr And zg\MSek = freigabeZeit
+        e = SysUmbenennenErsetzen(tmp, ziel)
+      Else
+        e = SysUmbenennenOhneUeberschreiben(tmp, ziel)
+      EndIf
+    Else
+      e = SysUmbenennenOhneUeberschreiben(tmp, ziel)
+    EndIf
+    If e = 0 : Break : EndIf
+    If e <> #SYS_EEXIST
+      SysUnlink(tmp) : JournalAustragen(tmp)
+      AuftragProblem(*a, SysFehlerText(e) + ": " + ziel) : ProcedureReturn #False
+    EndIf
+    ; Ziel ist (neu) da → erneut fragen
+    AuftragKonfliktFuellen(@f, quelle, ziel)
+    antwort = AuftragFragen(*a, @f)
+    Select antwort
+      Case #A_Ersetzen
+        If Not f\ErsetzenErlaubt Or Not SysInfo(ziel, @zg)
+          SysUnlink(tmp) : JournalAustragen(tmp) : AuftragProblem(*a, "Nicht ersetzbar: " + ziel) : ProcedureReturn #False
+        EndIf
+        freigabeIno = zg\Ino : freigabeGr = zg\Groesse : freigabeZeit = zg\MSek
+      Case #A_Beide
+        name = AuftragFreierName(zielOrdner, name) : ziel = AuftragVerbinden(zielOrdner, name) : freigabeIno = -1
+      Default
+        SysUnlink(tmp) : JournalAustragen(tmp)
+        If antwort = #A_Ueberspringen : *a\Uebersprungen + 1 : EndIf
+        ProcedureReturn #False
+    EndSelect
+  ForEver
+  JournalAustragen(tmp)
+  *a\DateienFertig + 1
+  If verschieben
+    If SysUnlink(quelle) <> 0
+      AuftragProblem(*a, "Kopiert, aber Quelle nicht löschbar (" + SysFehlerText(SysErrno()) + "): " + quelle)
+    EndIf
+  EndIf
+  AuftragMelden(*a)
+  ProcedureReturn #True
+EndProcedure
+
+; --- Element (Datei/Ordner/Link) kopieren oder verschieben -----------------------------------------------------------
+Declare.i AuftragElement(*a.Auftrag, quelle.s, zielOrdner.s, name.s, verschieben.i)
+
+Procedure.i AuftragOrdner(*a.Auftrag, quelle.s, zielOrdner.s, name.s, verschieben.i)
+  Protected ziel.s, z.SysStat, f.Frage, antwort, verz, alles.i = #True, kind.s, neu.i = #False
+  Protected NewList kinder.s()
+  ziel = AuftragVerbinden(zielOrdner, name)
+  If SysInfo(ziel, @z) And SysTyp(@z) <> #SYS_S_IFDIR
+    AuftragKonfliktFuellen(@f, quelle, ziel)
+    antwort = AuftragFragen(*a, @f)
+    If antwort = #A_Beide
+      name = AuftragFreierName(zielOrdner, name) : ziel = AuftragVerbinden(zielOrdner, name)
+    Else
+      If antwort = #A_Ueberspringen : *a\Uebersprungen + 1 : EndIf
+      ProcedureReturn #False
+    EndIf
+  EndIf
+  If Not SysInfo(ziel, @z)
+    If SysMkdir(ziel, $1C0) <> 0 And SysErrno() <> #SYS_EEXIST   ; 0700, Rechte danach per copyfile
+      AuftragProblem(*a, "Ordner nicht anlegbar (" + SysFehlerText(SysErrno()) + "): " + ziel) : ProcedureReturn #False
+    EndIf
+    neu = #True
+  EndIf
+  verz = ExamineDirectory(#PB_Any, quelle, "*")
+  If verz = 0 : AuftragProblem(*a, "Ordner nicht lesbar: " + quelle) : ProcedureReturn #False : EndIf
+  While NextDirectoryEntry(verz)
+    kind = DirectoryEntryName(verz)
+    If kind <> "." And kind <> ".." : AddElement(kinder()) : kinder() = kind : EndIf
+  Wend
+  FinishDirectory(verz)
+  ForEach kinder()
+    If *a\Abbrechen : alles = #False : Break : EndIf
+    If Not AuftragElement(*a, AuftragVerbinden(quelle, kinder()), ziel, kinder(), verschieben) : alles = #False : EndIf
+  Next
+  If neu : SysCopyfile(quelle, ziel, 0, #SYS_COPYFILE_METADATA) : EndIf
+  If verschieben And alles And Not *a\Abbrechen
+    If SysRmdir(quelle) <> 0 : alles = #False : EndIf
+  EndIf
+  ProcedureReturn alles
+EndProcedure
+
+Procedure.i AuftragElement(*a.Auftrag, quelle.s, zielOrdner.s, name.s, verschieben.i)
+  Protected q.SysStat, zo.SysStat, z.SysStat, ziel.s = AuftragVerbinden(zielOrdner, name), e, f.Frage, antwort
+  Protected vorher.i
+  If *a\Abbrechen : ProcedureReturn #False : EndIf
+  If Not SysInfo(quelle, @q) : AuftragProblem(*a, "Quelle verschwunden: " + quelle) : ProcedureReturn #False : EndIf
+  ; Schneller Weg beim Verschieben auf demselben Laufwerk: ein rename, nie überschreibend
+  If verschieben And SysInfo(zielOrdner, @zo) And zo\Dev = q\Dev
+    e = SysUmbenennenOhneUeberschreiben(quelle, ziel)
+    If e = 0
+      vorher = *a\DateienGesamt
+      ; Fortschritt: ganzer Teilbaum ist erledigt
+      If SysTyp(@q) = #SYS_S_IFDIR
+        Protected zaehler.Auftrag
+        AuftragZaehlen(@zaehler, ziel)
+        *a\DateienFertig + zaehler\DateienGesamt : *a\BytesFertig + zaehler\BytesGesamt
+      Else
+        *a\DateienFertig + 1 : *a\BytesFertig + q\Groesse
+      EndIf
+      AuftragMelden(*a)
+      ProcedureReturn #True
+    EndIf
+    If e = #SYS_EEXIST And SysTyp(@q) <> #SYS_S_IFDIR And SysInfo(ziel, @z) And SysTyp(@z) <> #SYS_S_IFDIR
+      ; Datei-Konflikt auf demselben Laufwerk: fragen, dann atomar ersetzen bzw. unter freiem Namen
+      AuftragKonfliktFuellen(@f, quelle, ziel)
+      antwort = AuftragFragen(*a, @f)
+      Select antwort
+        Case #A_Ersetzen
+          e = SysUmbenennenErsetzen(quelle, ziel)
+          If e = 0 : *a\DateienFertig + 1 : *a\BytesFertig + q\Groesse : ProcedureReturn #True : EndIf
+          AuftragProblem(*a, SysFehlerText(e) + ": " + ziel) : ProcedureReturn #False
+        Case #A_Beide
+          ProcedureReturn AuftragElement(*a, quelle, zielOrdner, AuftragFreierName(zielOrdner, name), verschieben)
+        Default
+          If antwort = #A_Ueberspringen : *a\Uebersprungen + 1 : *a\DateienFertig + 1 : *a\BytesFertig + q\Groesse : EndIf
+          ProcedureReturn #False
+      EndSelect
+    EndIf
+    ; sonst (Ordner zusammenführen, anderes Problem): normaler Weg
+  EndIf
+  If SysTyp(@q) = #SYS_S_IFDIR
+    ProcedureReturn AuftragOrdner(*a, quelle, zielOrdner, name, verschieben)
+  EndIf
+  ProcedureReturn AuftragDateiKopieren(*a, quelle, zielOrdner, name, verschieben)
+EndProcedure
+
+; --- Löschen ohne Symlinks zu folgen ---------------------------------------------------------------------------------
+Procedure.i AuftragLoeschenBaum(pfad.s)
+  Protected st.SysStat, verz, name.s, ok = #True
+  Protected NewList kinder.s()
+  If Not SysInfo(pfad, @st) : ProcedureReturn #True : EndIf
+  If SysTyp(@st) = #SYS_S_IFDIR
+    verz = ExamineDirectory(#PB_Any, pfad, "*")
+    If verz
+      While NextDirectoryEntry(verz)
+        name = DirectoryEntryName(verz)
+        If name <> "." And name <> ".." : AddElement(kinder()) : kinder() = AuftragVerbinden(pfad, name) : EndIf
+      Wend
+      FinishDirectory(verz)
+    EndIf
+    ForEach kinder()
+      If Not AuftragLoeschenBaum(kinder()) : ok = #False : EndIf
+    Next
+    If SysRmdir(pfad) <> 0 : ok = #False : EndIf
+  Else
+    If SysUnlink(pfad) <> 0 : ok = #False : EndIf
+  EndIf
+  ProcedureReturn ok
+EndProcedure
+
+; --- Packen / Auspacken ----------------------------------------------------------------------------------------------
+Procedure AuftragPackenRek(*a.Auftrag, pack.i, pfad.s, imPack.s)
+  Protected st.SysStat, verz, name.s
+  Protected NewList kinder.s()
+  If *a\Abbrechen Or Not SysInfo(pfad, @st) : ProcedureReturn : EndIf
+  Select SysTyp(@st)
+    Case #SYS_S_IFDIR
+      AddPackDirectory(pack, imPack)
+      verz = ExamineDirectory(#PB_Any, pfad, "*")
+      If verz
+        While NextDirectoryEntry(verz)
+          name = DirectoryEntryName(verz)
+          If name <> "." And name <> ".." : AddElement(kinder()) : kinder() = name : EndIf
+        Wend
+        FinishDirectory(verz)
+      EndIf
+      ForEach kinder() : AuftragPackenRek(*a, pack, AuftragVerbinden(pfad, kinder()), imPack + "/" + kinder()) : Next
+    Case #SYS_S_IFREG
+      AuftragAktuell(*a, pfad)
+      If Not AddPackFile(pack, pfad, imPack) : AuftragProblem(*a, "Nicht gepackt: " + pfad) : EndIf
+      *a\DateienFertig + 1 : *a\BytesFertig + st\Groesse
+      AuftragMelden(*a)
+    Default
+      AuftragProblem(*a, "Link nicht gepackt (wird nicht verfolgt): " + pfad)
+      *a\DateienFertig + 1
+  EndSelect
+EndProcedure
+
+Procedure AuftragPacken(*a.Auftrag)
+  Protected tmp.s = AuftragVerbinden(*a\ZielOrdner, SysZwischenName()), pack, ziel.s, e, f.Frage, fd
+  ; Zwischendatei exklusiv reservieren (kein fremder Symlink), dann vom Packer überschreiben lassen
+  fd = SysAnlegenExklusiv(tmp, $1A4)
+  If fd < 0 : AuftragProblem(*a, "Zielordner nicht beschreibbar: " + *a\ZielOrdner) : ProcedureReturn : EndIf
+  JournalEintragen(tmp, fd) : SysClose(fd)
+  pack = CreatePack(#PB_Any, tmp, #PB_PackerPlugin_Zip, *a\Stufe)
+  If pack = 0 : SysUnlink(tmp) : JournalAustragen(tmp) : AuftragProblem(*a, "Archiv nicht anlegbar") : ProcedureReturn : EndIf
+  ForEach *a\Quellen()
+    AuftragPackenRek(*a, pack, *a\Quellen(), PfadName(*a\Quellen()))
+    If *a\Abbrechen : Break : EndIf
+  Next
+  ClosePack(pack)
+  If *a\Abbrechen : SysUnlink(tmp) : JournalAustragen(tmp) : ProcedureReturn : EndIf
+  ziel = AuftragVerbinden(*a\ZielOrdner, *a\ZielName)
+  Repeat
+    e = SysUmbenennenOhneUeberschreiben(tmp, ziel)
+    If e = 0 : Break : EndIf
+    If e = #SYS_EEXIST
+      AuftragKonfliktFuellen(@f, tmp, ziel)
+      Select AuftragFragen(*a, @f)
+        Case #A_Ersetzen
+          If f\ErsetzenErlaubt : e = SysUmbenennenErsetzen(tmp, ziel) : If e = 0 : Break : EndIf : EndIf
+        Case #A_Beide : *a\ZielName = AuftragFreierName(*a\ZielOrdner, *a\ZielName) : ziel = AuftragVerbinden(*a\ZielOrdner, *a\ZielName) : Continue
+      EndSelect
+    EndIf
+    If e : AuftragProblem(*a, SysFehlerText(e) + ": " + ziel) : EndIf
+    SysUnlink(tmp) : Break
+  ForEver
+  JournalAustragen(tmp)
+EndProcedure
+
+; Archivformat aus dem Namen. Rückgabe: Plugin oder 0 (unbekannt), -1 = RAR (extern)
+Procedure.i AuftragArchivPlugin(name.s)
+  Protected n.s = LCase(name)
+  If EndsWith(n, ".zip") : ProcedureReturn #PB_PackerPlugin_Zip : EndIf
+  If EndsWith(n, ".7z") : ProcedureReturn #PB_PackerPlugin_Lzma : EndIf
+  If EndsWith(n, ".tar") Or EndsWith(n, ".tar.gz") Or EndsWith(n, ".tgz") Or EndsWith(n, ".tar.bz2") Or EndsWith(n, ".tbz2") Or EndsWith(n, ".tar.xz") Or EndsWith(n, ".txz")
+    ProcedureReturn #PB_PackerPlugin_Tar
+  EndIf
+  If EndsWith(n, ".rar") : ProcedureReturn -1 : EndIf
+  ProcedureReturn 0
+EndProcedure
+
+Procedure.s AuftragArchivStamm(name.s)
+  Protected n.s = LCase(name), e
+  Restore ArchivEndungen
+  Protected endung.s
+  Repeat
+    Read.s endung
+    If endung = "" : Break : EndIf
+    If EndsWith(n, endung) : ProcedureReturn Left(name, Len(name) - Len(endung)) : EndIf
+  ForEver
+  ProcedureReturn name
+EndProcedure
+
+; Zip-Slip-Schutz: nur relative Namen ohne „..“-Teile; Rückgabe bereinigter Name oder ""
+Procedure.s AuftragEintragSicher(name.s)
+  Protected teile.s, i, n, t.s, ergebnis.s
+  name = ReplaceString(name, "\", "/")
+  If Left(name, 1) = "/" Or name = "" : ProcedureReturn "" : EndIf
+  n = CountString(name, "/") + 1
+  For i = 1 To n
+    t = StringField(name, i, "/")
+    If t = ".." : ProcedureReturn "" : EndIf
+    If t = "" Or t = "." : Continue : EndIf
+    If FindString(t, Chr(0)) : ProcedureReturn "" : EndIf
+    If ergebnis <> "" : ergebnis + "/" : EndIf
+    ergebnis + t
+  Next
+  ProcedureReturn ergebnis
+EndProcedure
+
+Procedure.i AuftragOrdnerKette(basis.s, rel.s)
+  ; legt basis/rel (nur Ordnerteile) an, ohne Symlinks zu folgen
+  Protected i, n = CountString(rel, "/") + 1, p.s = basis, st.SysStat
+  For i = 1 To n
+    p = AuftragVerbinden(p, StringField(rel, i, "/"))
+    If SysInfo(p, @st)
+      If SysTyp(@st) <> #SYS_S_IFDIR : ProcedureReturn #False : EndIf
+    ElseIf SysMkdir(p, $1ED) <> 0 And SysErrno() <> #SYS_EEXIST
+      ProcedureReturn #False
+    EndIf
+  Next
+  ProcedureReturn #True
+EndProcedure
+
+Procedure AuftragAuspacken(*a.Auftrag)
+  Protected archiv.s, plugin, pack, ordnerName.s, basis.s, rel.s, ziel.s, tmp.s, e, fd, st.SysStat, p.s
+  FirstElement(*a\Quellen()) : archiv = *a\Quellen()
+  plugin = AuftragArchivPlugin(archiv)
+  If plugin = 0 : AuftragProblem(*a, "Unbekanntes Archivformat: " + archiv) : ProcedureReturn : EndIf
+  ; neuer Ordner „<Archivname>“ bzw. „<Archivname> (2)“
+  ordnerName = AuftragArchivStamm(PfadName(archiv))
+  If SysInfo(AuftragVerbinden(*a\ZielOrdner, ordnerName), @st) : ordnerName = AuftragFreierName(*a\ZielOrdner, ordnerName) : EndIf
+  basis = AuftragVerbinden(*a\ZielOrdner, ordnerName)
+  If SysMkdir(basis, $1ED) <> 0 : AuftragProblem(*a, "Ordner nicht anlegbar: " + basis) : ProcedureReturn : EndIf
+  If plugin = -1
+    ; RAR: externes 7zz/7z entpackt in den neuen, leeren Ordner; danach Links mit Zielen außerhalb entfernen
+    p = ""
+    If FileSize("/opt/homebrew/bin/7zz") > 0 : p = "/opt/homebrew/bin/7zz" : ElseIf FileSize("/opt/homebrew/bin/7z") > 0 : p = "/opt/homebrew/bin/7z" : ElseIf FileSize("/usr/local/bin/7zz") > 0 : p = "/usr/local/bin/7zz" : EndIf
+    If p = "" : AuftragProblem(*a, "RAR braucht 7zz (brew install sevenzip)") : SysRmdir(basis) : ProcedureReturn : EndIf
+    AuftragAktuell(*a, archiv)
+    Protected prog = RunProgram(p, "x -y -snl- -o" + Chr(34) + basis + Chr(34) + " " + Chr(34) + archiv + Chr(34), "", #PB_Program_Open | #PB_Program_Hide | #PB_Program_Read)
+    If prog
+      While ProgramRunning(prog)
+        If AvailableProgramOutput(prog) : ReadProgramString(prog) : Else : Delay(20) : EndIf
+        If *a\Abbrechen : KillProgram(prog) : EndIf
+      Wend
+      If ProgramExitCode(prog) <> 0 And Not *a\Abbrechen : AuftragProblem(*a, "7zz meldet einen Fehler beim Entpacken") : EndIf
+      CloseProgram(prog)
+    EndIf
+    ProcedureReturn
+  EndIf
+  pack = OpenPack(#PB_Any, archiv, plugin)
+  If pack = 0 : AuftragProblem(*a, "Archiv nicht lesbar (verschlüsselt oder beschädigt?): " + archiv) : SysRmdir(basis) : ProcedureReturn : EndIf
+  If ExaminePack(pack)
+    While NextPackEntry(pack) And Not *a\Abbrechen
+      rel = AuftragEintragSicher(PackEntryName(pack))
+      If rel = ""
+        AuftragProblem(*a, "Unsicherer Eintrag übersprungen: " + PackEntryName(pack)) : Continue
+      EndIf
+      AuftragAktuell(*a, rel)
+      If PackEntryType(pack) = #PB_Packer_Directory
+        If Not AuftragOrdnerKette(basis, rel) : AuftragProblem(*a, "Ordner nicht anlegbar: " + rel) : EndIf
+        Continue
+      EndIf
+      If CountString(rel, "/") > 0
+        If Not AuftragOrdnerKette(basis, GetPathPart(rel)) : AuftragProblem(*a, "Ordner nicht anlegbar: " + rel) : Continue : EndIf
+      EndIf
+      ziel = AuftragVerbinden(basis, rel)
+      tmp = AuftragVerbinden(PfadEltern(ziel), SysZwischenName())
+      fd = SysAnlegenExklusiv(tmp, $1A4)
+      If fd < 0 : AuftragProblem(*a, "Nicht schreibbar: " + rel) : Continue : EndIf
+      JournalEintragen(tmp, fd) : SysClose(fd)
+      If UncompressPackFile(pack, tmp) < 0
+        AuftragProblem(*a, "Nicht entpackbar: " + rel) : SysUnlink(tmp) : JournalAustragen(tmp) : Continue
+      EndIf
+      e = SysUmbenennenOhneUeberschreiben(tmp, ziel)
+      If e : AuftragProblem(*a, SysFehlerText(e) + ": " + rel) : SysUnlink(tmp) : EndIf
+      JournalAustragen(tmp)
+      *a\DateienFertig + 1 : *a\BytesFertig + PackEntrySize(pack)
+      AuftragMelden(*a)
+    Wend
+  EndIf
+  ClosePack(pack)
+EndProcedure
+
+; --- Thread und Warteschlange ----------------------------------------------------------------------------------------
+Procedure AuftragThread(*a.Auftrag)
+  Protected f.Frage, frei.q, gesamt.q, n, ok, liste.s
+  *a\StartMs = ElapsedMilliseconds()
+  Select *a\Art
+    Case #Art_Kopieren, #Art_Verschieben
+      ; Vorprüfung
+      ForEach *a\Quellen()
+        If AuftragZielInQuelle(*a\Quellen(), *a\ZielOrdner)
+          AuftragProblem(*a, "Ziel liegt in der Quelle oder ist sie selbst: " + *a\Quellen())
+          DeleteElement(*a\Quellen())
+        ElseIf AuftragNorm(PfadEltern(*a\Quellen())) = AuftragNorm(*a\ZielOrdner)
+          AuftragProblem(*a, "Quelle und Ziel sind derselbe Ordner: " + PfadName(*a\Quellen()))
+          DeleteElement(*a\Quellen())
+        EndIf
+      Next
+      ForEach *a\Quellen() : AuftragZaehlen(*a, *a\Quellen()) : Next
+      If ListSize(*a\Quellen()) And OrtFreiErmitteln(*a\ZielOrdner, @frei, @gesamt) And *a\BytesGesamt > frei
+        Protected q0.SysStat, z0.SysStat
+        FirstElement(*a\Quellen())
+        If *a\Art = #Art_Kopieren Or (SysInfo(*a\Quellen(), @q0) And SysInfo(*a\ZielOrdner, @z0) And q0\Dev <> z0\Dev)
+          f\Art = #F_Platz
+          f\Text = "Am Ziel sind nur " + FmtGroesse(frei) + " frei, gebraucht werden " + FmtGroesse(*a\BytesGesamt) + "."
+          If AuftragFragen(*a, @f) <> #A_Ja : *a\Abbrechen = #True : EndIf
+        EndIf
+      EndIf
+      ForEach *a\Quellen()
+        If *a\Abbrechen : Break : EndIf
+        AuftragElement(*a, *a\Quellen(), *a\ZielOrdner, PfadName(*a\Quellen()), Bool(*a\Art = #Art_Verschieben))
+      Next
+    Case #Art_Papierkorb
+      *a\DateienGesamt = ListSize(*a\Quellen())
+      Protected NewList fehlgeschlagen.s()
+      ForEach *a\Quellen()
+        If *a\Abbrechen : Break : EndIf
+        AuftragAktuell(*a, *a\Quellen())
+        If SysInDenPapierkorb(*a\Quellen())
+          *a\DateienFertig + 1
+        Else
+          AddElement(fehlgeschlagen()) : fehlgeschlagen() = *a\Quellen()
+        EndIf
+        AuftragMelden(*a)
+      Next
+      If ListSize(fehlgeschlagen()) And Not *a\Abbrechen
+        f\Art = #F_Endgueltig
+        liste = ""
+        n = 0
+        ForEach fehlgeschlagen()
+          n + 1
+          If n <= 12 : liste + #LF$ + "• " + fehlgeschlagen() : EndIf
+        Next
+        If n > 12 : liste + #LF$ + "… und " + Str(n - 12) + " weitere" : EndIf
+        f\Text = Str(n) + " Einträge können nicht in den Papierkorb (z. B. Netzlaufwerk oder USB-Stick)." + #LF$ + "Endgültig löschen?" + liste
+        If AuftragFragen(*a, @f) = #A_Ja
+          ForEach fehlgeschlagen()
+            AuftragAktuell(*a, fehlgeschlagen())
+            If AuftragLoeschenBaum(fehlgeschlagen())
+              *a\DateienFertig + 1
+            Else
+              AuftragProblem(*a, "Nicht löschbar: " + fehlgeschlagen())
+            EndIf
+          Next
+        Else
+          ForEach fehlgeschlagen() : AuftragProblem(*a, "Nicht gelöscht (Papierkorb nicht möglich): " + fehlgeschlagen()) : Next
+        EndIf
+      EndIf
+    Case #Art_Packen
+      ForEach *a\Quellen() : AuftragZaehlen(*a, *a\Quellen()) : Next
+      AuftragPacken(*a)
+    Case #Art_Auspacken
+      AuftragAuspacken(*a)
+  EndSelect
+  *a\EndeMs = ElapsedMilliseconds()
+  LockMutex(AuftragMutex)
+  If *a\Abbrechen
+    *a\Status = #St_Abgebrochen
+  ElseIf ListSize(*a\Probleme())
+    *a\Status = #St_Fehler
+  Else
+    *a\Status = #St_Fertig
+  EndIf
+  UnlockMutex(AuftragMutex)
+  If AuftragFenster >= 0 : PostEvent(#Ereignis_AuftragFertig, AuftragFenster, 0, 0, *a) : EndIf
+EndProcedure
+
+Procedure.i AuftragNeu(art.i, ziel.s, List quellen.s())
+  Protected *a.Auftrag = AllocateStructure(Auftrag)
+  AuftragNaechsteId + 1
+  *a\Id = AuftragNaechsteId
+  *a\Art = art
+  *a\ZielOrdner = ziel
+  *a\Stufe = 6
+  *a\Regel = #A_Offen
+  *a\Sem = CreateSemaphore()
+  ForEach quellen() : AddElement(*a\Quellen()) : *a\Quellen() = quellen() : Next
+  LockMutex(AuftragMutex)
+  LastElement(AuftragListe()) : AddElement(AuftragListe()) : AuftragListe() = *a
+  UnlockMutex(AuftragMutex)
+  ProcedureReturn *a
+EndProcedure
+
+Procedure.i AuftraegeAktiv()
+  Protected n = 0, *a.Auftrag
+  LockMutex(AuftragMutex)
+  ForEach AuftragListe()
+    *a = AuftragListe()
+    If *a\Status = #St_Wartet Or *a\Status = #St_Laeuft : n + 1 : EndIf
+  Next
+  UnlockMutex(AuftragMutex)
+  ProcedureReturn n
+EndProcedure
+
+; Startet wartende Aufträge (höchstens 2, schonend 1; gleiche Zielordner nacheinander). Aus dem Hauptthread rufen.
+Procedure AuftraegePlanen()
+  Protected laufend = 0, *a.Auftrag, *b.Auftrag, frei, grenze = IIfI(AuftragSchonend, 1, 2)
+  Protected NewMap belegt.i()
+  LockMutex(AuftragMutex)
+  ForEach AuftragListe()
+    *a = AuftragListe()
+    If *a\Status = #St_Laeuft : laufend + 1 : belegt(AuftragNorm(*a\ZielOrdner)) = 1 : EndIf
+  Next
+  ForEach AuftragListe()
+    *a = AuftragListe()
+    If laufend >= grenze : Break : EndIf
+    If *a\Status = #St_Wartet And FindMapElement(belegt(), AuftragNorm(*a\ZielOrdner)) = 0
+      *a\Status = #St_Laeuft
+      belegt(AuftragNorm(*a\ZielOrdner)) = 1
+      laufend + 1
+      *a\Thread = CreateThread(@AuftragThread(), *a)
+    EndIf
+  Next
+  UnlockMutex(AuftragMutex)
+EndProcedure
+
+; Für Tests: Auftrag synchron ausführen (ohne Warteschlange/Thread)
+Procedure AuftragSofort(*a.Auftrag)
+  *a\Status = #St_Laeuft
+  AuftragThread(*a)
+EndProcedure
+
+DataSection
+  ArchivEndungen:
+  Data.s ".tar.gz", ".tar.bz2", ".tar.xz", ".tgz", ".tbz2", ".txz", ".tar", ".zip", ".7z", ".rar", ""
+EndDataSection
