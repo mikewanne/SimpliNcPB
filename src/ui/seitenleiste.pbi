@@ -3,6 +3,8 @@
 ; fertige Gadgets darunter (StringGadget/TextGadget) und gehören dem Hauptprogramm.
 EnableExplicit
 
+Global SchriftLeiste.i              ; eigene Schrift der Seitenleiste (0 = wie Programm)
+
 Structure Seitenleiste
   Gadget.i
   List Orte.Ort()
@@ -31,7 +33,7 @@ Procedure LeisteZeichnen(*b.Seitenleiste)
   *b\S = S
   Box(0, 0, w, OutputHeight(), Farbe\Leiste)
   DrawingMode(#PB_2DDrawing_Transparent)
-  DrawingFont(FontID(SchriftNormal))
+  DrawingFont(FontID(IIfI(Bool(SchriftLeiste <> 0), SchriftLeiste, SchriftNormal)))
   h = TextHeight("Ägy") + Int(10 * S)
   ClearList(*b\TrefferY()) : ClearList(*b\TrefferPfad())
   y = Int(6 * S) - *b\Oben
@@ -45,7 +47,7 @@ Procedure LeisteZeichnen(*b.Seitenleiste)
     ForEach *b\Orte()
       If *b\Orte()\Gruppe <> g : Continue : EndIf
       If Not gruppe
-        DrawingFont(FontID(SchriftNormal))
+        DrawingFont(FontID(IIfI(Bool(SchriftLeiste <> 0), SchriftLeiste, SchriftNormal)))
         DrawText(Int(12 * S), y + Int(6 * S), titel, Farbe\Gruppe)
         y + h
         gruppe = #True
@@ -83,7 +85,7 @@ Procedure.s LeisteEreignis(*b.Seitenleiste, fenster.i, typ.i)
         If *b\MausEinheit <> 1 : my = Int(my * S) : EndIf
       EndIf
       StartDrawing(CanvasOutput(*b\Gadget))
-      DrawingFont(FontID(SchriftNormal))
+      DrawingFont(FontID(IIfI(Bool(SchriftLeiste <> 0), SchriftLeiste, SchriftNormal)))
       h = TextHeight("Ägy") + Int(10 * S)
       StopDrawing()
       ResetList(*b\TrefferPfad())

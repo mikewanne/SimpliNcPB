@@ -3,7 +3,7 @@
 ; Stufe 1: anschauen und navigieren. Verändernde Dateiaktionen folgen in Stufe 2 (Knöpfe schon sichtbar, ausgegraut).
 EnableExplicit
 
-#VERSION$ = "0.3.0"
+#VERSION$ = "0.4.0"
 #APPNAME$ = "SimpliNC PB"
 
 XIncludeFile "src/werkzeugkasten.pbi"
@@ -23,6 +23,7 @@ XIncludeFile "src/ui/thema.pbi"
 XIncludeFile "src/ui/liste.pbi"
 XIncludeFile "src/ui/seitenleiste.pbi"
 XIncludeFile "src/ui/dialoge.pbi"
+XIncludeFile "src/ui/einstellungen_dialog.pbi"
 
 UseZipPacker()
 UseLzmaPacker()
@@ -112,17 +113,22 @@ Global Dim Ausstehend.s(1)        ; Cursorname nach dem nächsten Einlesen
 Global GriffZiehen.i
 Global Selbsttest.i, SelbsttestOrdner.s, SelbsttestSchritt.i, SelbsttestFehler.i
 Global Beenden.i
+Global MitteB.i = 50                  ; Breite des Mittelstegs (Original: groß 50, klein 46; aus = 0)
 Global EreignisProtokoll.i = Bool(GetEnvironmentVariable("SIMPLINC_PB_EREIGNISSE") = "1")
 
 #LeisteFilterH = 26
 #LeisteFreiH = 22
 #UntenH = 36
-#MitteB = 46
+MitteB = 46
 #GriffB = 7
 
 ; --- Hilfen ----------------------------------------------------------------------------------------------------------
+Global FreiText.s
 Procedure Titel()
-  SetWindowTitle(#Fenster, #APPNAME$ + " " + #VERSION$ + "  —  " + Seite(Aktiv)\Pfad)
+  Protected t.s = #APPNAME$ + " " + #VERSION$
+  If Einst\PfadImTitel : t + "  —  " + Seite(Aktiv)\Pfad : EndIf
+  If Not Einst\ZeigeFusszeilen And Einst\FreiAnzeige = "title" And FreiText <> "" : t + "  ·  " + FreiText : EndIf
+  SetWindowTitle(#Fenster, t)
 EndProcedure
 
 Procedure ListenZeichnen()
@@ -133,7 +139,14 @@ EndProcedure
 Procedure EinstUebernehmenListe()
   LBreiteArt = Einst\BreiteArt : LBreiteGroesse = Einst\BreiteGroesse : LBreiteDatum = Einst\BreiteDatum
   LZeigeArt = Einst\ZeigeArt : LZeigeGroesse = Einst\ZeigeGroesse : LZeigeDatum = Einst\ZeigeDatum
-  LBequem = Einst\Bequem
+  LBequem = Einst\Bequem : LKompakt = Einst\Kompakt
+  LOrdnerHervorheben = Einst\OrdnerHervorheben : LOrdnerFett = Einst\OrdnerFett : LDateienFett = Einst\DateienFett
+  LKoepfe = Einst\ZeigeSpaltenkoepfe : LPfadzeile = Einst\ZeigePfadzeilen : LFusszeile = Einst\ZeigeFusszeilen
+  AuftragSchonend = Einst\Schonend
+  If SchriftLeiste : FreeFont(SchriftLeiste) : SchriftLeiste = 0 : EndIf
+  If Einst\SeitenleisteSchrift > 0
+    SchriftLeiste = LoadFont(#PB_Any, IIfS(Bool(Einst\SchriftName = ""), "Helvetica Neue", Einst\SchriftName), Einst\SeitenleisteSchrift)
+  EndIf
 EndProcedure
 
 Procedure EinstAusListe()
@@ -266,22 +279,25 @@ EndProcedure
 
 Procedure MitteKnoepfe(x.i, y.i, senkrecht.i, laenge.i)
   ; Reihenfolge wie SimpliNC: Stop · Kopieren · Verschieben | Anfang · Ende | Stern · Aufträge | Papierkorb | Zahnrad · Ansicht
-  Protected Dim g.i(9), i, p, b = 38, h = 34, luecke = 6, abs = 14
+  Protected Dim g.i(9), i, p, b = 42, h = 40, luecke = 6, abs = 14
+  If Einst\KnopfGroesse = "small" : b = 32 : h = 32 : EndIf
   g(0) = #G_Stop : g(1) = #G_Kopieren : g(2) = #G_Verschieben : g(3) = #G_Anfang : g(4) = #G_Ende
   g(5) = #G_Stern : g(6) = #G_Auftraege : g(7) = #G_Papierkorb : g(8) = #G_Zahnrad : g(9) = #G_Ansicht
   p = 8
   For i = 0 To 9
     If i = 3 Or i = 5 Or i = 7 Or i = 8 : p + abs : EndIf
+    HideGadget(g(i), Bool(MitteB = 0))
     If senkrecht
-      ResizeGadget(g(i), x + (#MitteB - b) / 2, y + p, b, h)
+      ResizeGadget(g(i), x + (MitteB - b) / 2, y + p, b, h)
     Else
-      ResizeGadget(g(i), x + p, y + (#MitteB - h) / 2, b, h)
+      ResizeGadget(g(i), x + p, y + (MitteB - h) / 2, b, h)
     EndIf
     p + IIfI(senkrecht, h, b) + luecke
   Next
 EndProcedure
 
 Procedure Anordnen()
+  MitteB = IIfI(Einst\ZeigeMittelsteg, IIfI(Bool(Einst\KnopfGroesse = "small"), 46, 50), 0)
   Protected fb = WindowWidth(#Fenster), fh = WindowHeight(#Fenster), lb, x0, w, h, lw, th, schmal, breit, gewollt
   Protected Dim u.i(5), i, ub, ux, reihen, untenH, proReihe
   lb = IIfI(Einst\ZeigeSeitenleiste, Einst\SeitenleisteBreite, 0)
@@ -310,17 +326,17 @@ Procedure Anordnen()
   untenH = reihen * #UntenH
   h = fh - untenH - 8
   If Anordnung = #Anordnung_Neben
-    lw = Int((w - #MitteB - #GriffB) * ClampD(Einst\TeilungQuer, 0.15, 0.85))
+    lw = Int((w - MitteB - #GriffB) * ClampD(Einst\TeilungQuer, 0.15, 0.85))
     ResizeGadget(#G_ListeL, x0, 4, lw, h - 4)
     ResizeGadget(#G_Griff, x0 + lw, 4, #GriffB, h - 4)
     MitteKnoepfe(x0 + lw + #GriffB, 4, #True, h)
-    ResizeGadget(#G_ListeR, x0 + lw + #GriffB + #MitteB, 4, w - lw - #GriffB - #MitteB, h - 4)
+    ResizeGadget(#G_ListeR, x0 + lw + #GriffB + MitteB, 4, w - lw - #GriffB - MitteB, h - 4)
   Else
-    th = Int((h - #MitteB - #GriffB) * ClampD(Einst\TeilungHoch, 0.15, 0.85))
+    th = Int((h - MitteB - #GriffB) * ClampD(Einst\TeilungHoch, 0.15, 0.85))
     ResizeGadget(#G_ListeL, x0, 4, w, th)
     ResizeGadget(#G_Griff, x0, 4 + th, w, #GriffB)
     MitteKnoepfe(x0, 4 + th + #GriffB, #False, w)
-    ResizeGadget(#G_ListeR, x0, 4 + th + #GriffB + #MitteB, w, h - th - #GriffB - #MitteB)
+    ResizeGadget(#G_ListeR, x0, 4 + th + #GriffB + MitteB, w, h - th - #GriffB - MitteB)
   EndIf
   ; untere Funktionsleiste: Breite gleichmäßig verteilen
   u(0) = #G_Info : u(1) = #G_Editor : u(2) = #G_NeuOrdner : u(3) = #G_NeuDatei : u(4) = #G_Packen : u(5) = #G_Auspacken
@@ -355,70 +371,20 @@ Procedure ThemaAnwenden()
 EndProcedure
 
 Procedure EinstFensterOeffnen()
-  Protected y = 14, x = 16
-  If IsWindow(#Fenster_Einst) : SetActiveWindow(#Fenster_Einst) : ProcedureReturn : EndIf
-  OpenWindow(#Fenster_Einst, 0, 0, 380, 380, "Einstellungen", #PB_Window_SystemMenu | #PB_Window_WindowCentered, WindowID(#Fenster))
-  TextGadget(#PB_Any, x, y + 3, 120, 20, "Darstellung")
-  ComboBoxGadget(#E_Thema, 150, y, 210, 24)
-  AddGadgetItem(#E_Thema, -1, "System") : AddGadgetItem(#E_Thema, -1, "Hell") : AddGadgetItem(#E_Thema, -1, "Dunkel")
-  Select Einst\Thema
-    Case "hell" : SetGadgetState(#E_Thema, 1)
-    Case "dunkel" : SetGadgetState(#E_Thema, 2)
-    Default : SetGadgetState(#E_Thema, 0)
-  EndSelect
-  y + 34
-  TextGadget(#PB_Any, x, y + 3, 120, 20, "Schrift")
-  ComboBoxGadget(#E_SchriftName, 150, y, 140, 24)
-  AddGadgetItem(#E_SchriftName, -1, "System")
-  AddGadgetItem(#E_SchriftName, -1, "Avenir Next")
-  AddGadgetItem(#E_SchriftName, -1, "Menlo")
-  AddGadgetItem(#E_SchriftName, -1, "Verdana")
-  SetGadgetState(#E_SchriftName, 0)
-  Protected i
-  For i = 1 To CountGadgetItems(#E_SchriftName) - 1
-    If GetGadgetItemText(#E_SchriftName, i) = Einst\SchriftName : SetGadgetState(#E_SchriftName, i) : EndIf
-  Next
-  SpinGadget(#E_SchriftGroesse, 300, y, 60, 24, 10, 22, #PB_Spin_Numeric)
-  SetGadgetState(#E_SchriftGroesse, IIfI(Bool(Einst\SchriftGroesse > 0), Einst\SchriftGroesse, 13))
-  y + 38
-  CheckBoxGadget(#E_Bequem, x, y, 340, 22, "Bequemer Zeilenabstand") : SetGadgetState(#E_Bequem, Einst\Bequem) : y + 28
-  CheckBoxGadget(#E_Art, x, y, 110, 22, "Spalte Art") : SetGadgetState(#E_Art, Einst\ZeigeArt)
-  CheckBoxGadget(#E_Groesse, x + 115, y, 110, 22, "Größe") : SetGadgetState(#E_Groesse, Einst\ZeigeGroesse)
-  CheckBoxGadget(#E_Datum, x + 230, y, 110, 22, "Datum") : SetGadgetState(#E_Datum, Einst\ZeigeDatum) : y + 28
-  CheckBoxGadget(#E_Versteckte, x, y, 340, 22, "Versteckte Dateien zeigen") : SetGadgetState(#E_Versteckte, Einst\ZeigeVersteckte) : y + 28
-  CheckBoxGadget(#E_Leiste, x, y, 340, 22, "Seitenleiste zeigen") : SetGadgetState(#E_Leiste, Einst\ZeigeSeitenleiste) : y + 28
-  CheckBoxGadget(#E_Auto, x, y, 350, 22, "Bei schmalem Fenster Dateiseiten untereinander") : SetGadgetState(#E_Auto, Einst\AutoAnordnung) : y + 36
-  TextGadget(#E_Hinweis, x, y, 350, 40, "Änderungen gelten sofort und werden gespeichert.")
-  ButtonGadget(#E_Schliessen, 260, 330, 100, 30, "Schließen")
-EndProcedure
-
-Procedure EinstFensterEreignis(g.i)
-  Protected alt.i = Einst\ZeigeVersteckte, altAuto = Einst\AutoAnordnung
-  Select g
-    Case #E_Schliessen : CloseWindow(#Fenster_Einst) : ProcedureReturn
-    Case #E_Thema
-      Select GetGadgetState(#E_Thema)
-        Case 1 : Einst\Thema = "hell"
-        Case 2 : Einst\Thema = "dunkel"
-        Default : Einst\Thema = "system"
-      EndSelect
-    Case #E_SchriftName
-      Einst\SchriftName = IIfS(Bool(GetGadgetState(#E_SchriftName) <= 0), "", GetGadgetText(#E_SchriftName))
-    Case #E_SchriftGroesse : Einst\SchriftGroesse = GetGadgetState(#E_SchriftGroesse)
-    Case #E_Bequem : Einst\Bequem = GetGadgetState(#E_Bequem)
-    Case #E_Art : Einst\ZeigeArt = GetGadgetState(#E_Art)
-    Case #E_Groesse : Einst\ZeigeGroesse = GetGadgetState(#E_Groesse)
-    Case #E_Datum : Einst\ZeigeDatum = GetGadgetState(#E_Datum)
-    Case #E_Versteckte : Einst\ZeigeVersteckte = GetGadgetState(#E_Versteckte)
-    Case #E_Leiste : Einst\ZeigeSeitenleiste = GetGadgetState(#E_Leiste)
-    Case #E_Auto : Einst\AutoAnordnung = GetGadgetState(#E_Auto)
-    Default : ProcedureReturn
-  EndSelect
-  If altAuto <> Einst\AutoAnordnung : ManuellAnordnung = -1 : EndIf
-  ThemaAnwenden()
-  Anordnen()
-  If alt <> Einst\ZeigeVersteckte : Aktualisieren(0) : Aktualisieren(1) : EndIf
-  Speichern()
+  ; Einstellungsdialog wie Original (5 Reiter, Abbrechen/Speichern) – src/ui/einstellungen_dialog.pbi
+  Protected altAuto = Einst\AutoAnordnung, altVersteckt = Einst\ZeigeVersteckte
+  DialogOffen = #True
+  If EinstDialog(@Einst)
+    If altAuto <> Einst\AutoAnordnung : ManuellAnordnung = -1 : EndIf
+    ThemaAnwenden()
+    Anordnen()
+    OrteNeu()
+    Titel()
+    If altVersteckt <> Einst\ZeigeVersteckte : Aktualisieren(0) : Aktualisieren(1) : EndIf
+    FreiStarten(Seite(Aktiv)\Pfad)
+    Speichern()
+  EndIf
+  DialogOffen = #False
 EndProcedure
 
 ; --- Menüs -----------------------------------------------------------------------------------------------------------
@@ -700,7 +666,7 @@ Procedure GriffEreignis(typ.i)
         lb = IIfI(Einst\ZeigeSeitenleiste, Einst\SeitenleisteBreite + 4, 0)
         mx = WindowMouseX(#Fenster) : my = WindowMouseY(#Fenster)
         If Anordnung = #Anordnung_Neben
-          w = WindowWidth(#Fenster) - lb - 4 - #MitteB - #GriffB
+          w = WindowWidth(#Fenster) - lb - 4 - MitteB - #GriffB
           If mx >= 0 : Einst\TeilungQuer = ClampD((mx - lb) / MaxD(1, w), 0.15, 0.85) : EndIf
         Else
           h = GadgetHeight(#G_ListeL) + GadgetHeight(#G_ListeR)
@@ -727,7 +693,10 @@ EndProcedure
 
 Procedure FreiGelesen(*f.FreiAuftrag)
   If *f\Ok And PfadNormal(*f\Pfad) = PfadNormal(Seite(Aktiv)\Pfad)
-    SetGadgetText(#G_Frei, "Frei " + FmtGroesse(*f\Frei) + " / " + FmtGroesse(*f\Gesamt))
+    FreiText = "Frei " + FmtGroesse(*f\Frei) + "/" + FmtGroesse(*f\Gesamt)
+    LFreiText = FreiText
+    SetGadgetText(#G_Frei, IIfS(Bool(Not Einst\ZeigeFusszeilen And Einst\FreiAnzeige = "sidebar"), FreiText, ""))
+    Titel() : ListeZeichnen(@Seite(Aktiv))
   ElseIf Not *f\Ok
     SetGadgetText(#G_Frei, "")
   EndIf
@@ -1070,7 +1039,6 @@ Procedure Verarbeite(ev.i)
   Select ev
     Case #PB_Event_CloseWindow
       Select EventWindow()
-        Case #Fenster_Einst : CloseWindow(#Fenster_Einst)
         Case #Fenster_Auftraege : CloseWindow(#Fenster_Auftraege)
         Case #Fenster : If Not DialogOffen : Beenden = #True : EndIf
       EndSelect
@@ -1110,8 +1078,6 @@ Procedure Verarbeite(ev.i)
       If DialogOffen : ProcedureReturn : EndIf
       g = EventGadget() : typ = EventType()
       Select EventWindow()
-        Case #Fenster_Einst
-          EinstFensterEreignis(g)
         Case #Fenster_Auftraege
           Select g
             Case #G_AListe : AuftraegeFuellen()

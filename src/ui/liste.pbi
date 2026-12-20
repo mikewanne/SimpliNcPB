@@ -65,6 +65,9 @@ EndStructure
 Global LBreiteArt.i = 56, LBreiteGroesse.i = 92, LBreiteDatum.i = 154
 Global LZeigeArt.i = #True, LZeigeGroesse.i = #True, LZeigeDatum.i = #True
 Global LBequem.i = #False
+Global LKompakt.i, LOrdnerHervorheben.i = #True, LOrdnerFett.i = #True, LDateienFett.i
+Global LKoepfe.i = #True, LPfadzeile.i = #True, LFusszeile.i = #True
+Global LFreiText.s                  ; „Frei x / y“ für die Fußzeile der aktiven Seite
 Global LHeute.q                ; Zeitpunkt „jetzt“ fürs Datumsformat (beim Zeichnen gesetzt)
 
 #L_MinSpalte = 36              ; Punkte
@@ -217,11 +220,12 @@ Procedure ListeZeichnen(*l.Liste)
   If S < 1 : S = 1 : EndIf
   *l\S = S
   DrawingFont(FontID(SchriftNormal))
-  pad = IIfI(LBequem, Int(10 * S), Int(6 * S))
+  ; Zeilenabstand wie Original: kompakt / normal / bequem
+  If LKompakt : pad = Int(2 * S) : ElseIf LBequem : pad = Int(10 * S) : Else : pad = Int(6 * S) : EndIf
   *l\ZeileH = TextHeight("Ägy") + pad
-  *l\PfadH = TextHeight("Ägy") + Int(6 * S)
-  *l\KopfH = TextHeight("Ägy") + Int(4 * S)
-  *l\FussH = TextHeight("Ägy") + Int(4 * S)
+  *l\PfadH = IIfI(LPfadzeile, TextHeight("Ägy") + Int(6 * S), 0)
+  *l\KopfH = IIfI(LKoepfe, TextHeight("Ägy") + Int(4 * S), 0)
+  *l\FussH = IIfI(LFusszeile, TextHeight("Ägy") + Int(4 * S), 0)
   *l\RollB = Int(9 * S)
   LHeute = Date()
   *l\Oben = ClampI(*l\Oben, 0, MaxI(0, *l\Anzahl - ListeSichtZeilen(*l)))
@@ -232,6 +236,7 @@ Procedure ListeZeichnen(*l.Liste)
   DrawingMode(#PB_2DDrawing_Transparent)
 
   ; Pfadleiste
+  If *l\PfadH
   Box(0, 0, *l\Breite, *l\PfadH, IIfI(*l\Aktiv, Farbe\PfadAktiv, Farbe\PfadInaktiv))
   pfadText = PfadAnzeige(*l\Pfad, GetHomeDirectory())
   If *l\Laedt : pfadText + "   · lädt …" : EndIf
@@ -239,9 +244,11 @@ Procedure ListeZeichnen(*l.Liste)
   DrawingFont(FontID(SchriftKlein))
   ListeTextKurz(pfadText, *l\Breite - Int(16 * S), @k)
   DrawText(Int(8 * S), (*l\PfadH - TextHeight(k\s)) / 2, k\s, IIfI(*l\Aktiv, Farbe\Text, Farbe\TextGedimmt))
+  EndIf
 
   ; Spaltenkopf
   y = *l\PfadH
+  If *l\KopfH
   Box(0, y, *l\Breite, *l\KopfH, Farbe\Kopf)
   Line(0, y + *l\KopfH - 1, *l\Breite, 1, Farbe\Trenner)
   ty = y + (*l\KopfH - TextHeight("Ä")) / 2
@@ -262,6 +269,7 @@ Procedure ListeZeichnen(*l.Liste)
     DrawText(xDat + Int(8 * S), ty, txt, Farbe\KopfText)
     Line(xDat, y + Int(3 * S), 1, *l\KopfH - Int(6 * S), Farbe\Trenner)
   EndIf
+  EndIf
 
   ; Zeilen
   y = *l\PfadH + *l\KopfH
@@ -275,7 +283,11 @@ Procedure ListeZeichnen(*l.Liste)
   For i = *l\Oben To MinI(*l\Anzahl - 1, *l\Oben + sicht)
     z = y + (i - *l\Oben) * *l\ZeileH
     korb = Bool(*l\Zeile(i)\Typ <> #Typ_Hoch And FindMapElement(*l\Korb(), ListeVoll(*l, *l\Zeile(i)\Name)))
-    fg = IIfI(Bool(*l\Zeile(i)\Typ = #Typ_Ordner), Farbe\Ordner, Farbe\Text)
+    If *l\Zeile(i)\Typ = #Typ_Ordner Or *l\Zeile(i)\Typ = #Typ_Hoch
+      fg = IIfI(LOrdnerHervorheben, Farbe\Ordner, Farbe\Datei)
+    Else
+      fg = Farbe\Datei
+    EndIf
     vg = Farbe\TextGedimmt
     If korb
       Box(0, z, *l\Breite - *l\RollB, *l\ZeileH, Farbe\Markiert)
@@ -292,7 +304,7 @@ Procedure ListeZeichnen(*l.Liste)
     EndIf
     Line(0, z + *l\ZeileH - 1, *l\Breite - *l\RollB, 1, Farbe\Trenner)
     ty = z + (*l\ZeileH - TextHeight("Ä")) / 2
-    If *l\Zeile(i)\Typ = #Typ_Ordner
+    If (*l\Zeile(i)\Typ = #Typ_Ordner And LOrdnerFett) Or (*l\Zeile(i)\Typ <> #Typ_Ordner And *l\Zeile(i)\Typ <> #Typ_Hoch And LDateienFett)
       DrawingFont(FontID(SchriftFett))
     Else
       DrawingFont(FontID(SchriftNormal))
@@ -335,6 +347,7 @@ Procedure ListeZeichnen(*l.Liste)
   EndIf
 
   ; Fußzeile
+  If *l\FussH
   y = *l\Hoehe - *l\FussH
   Box(0, y, *l\Breite, *l\FussH, IIfI(*l\Aktiv, Farbe\PfadAktiv, Farbe\PfadInaktiv))
   ForEach *l\Alle()
@@ -352,6 +365,10 @@ Procedure ListeZeichnen(*l.Liste)
   EndIf
   DrawingFont(FontID(SchriftKlein))
   DrawText(Int(8 * S), y + (*l\FussH - TextHeight(fuss)) / 2, fuss, Farbe\TextGedimmt)
+  If *l\Aktiv And LFreiText <> ""
+    DrawText(*l\Breite - *l\RollB - Int(8 * S) - TextWidth(LFreiText), y + (*l\FussH - TextHeight(fuss)) / 2, LFreiText, Farbe\TextGedimmt)
+  EndIf
+  EndIf
 
   ; Rahmen der aktiven Seite
   If *l\Aktiv
