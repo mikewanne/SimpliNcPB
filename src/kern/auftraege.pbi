@@ -101,6 +101,9 @@ Global AuftragFrageHandler.AuftragFrageProto   ; Tests: direkte Antwort statt Di
 Global AuftragJournalDatei.s
 Global JournalMutex = CreateMutex()
 Global NewMap JournalOffen.s()           ; Zwischenpfad → "dev:ino"
+Global JournalUngeschrieben.i            ; Austragungen stehen noch nicht in der Datei (siehe JournalAustragen)
+Prototype AuftragHakenProto(pfad.s)
+Global AuftragTestVorLoeschen.AuftragHakenProto   ; nur Tests: wird direkt vor dem Löschen der Quelle gerufen
 
 #Block = 1048576
 
@@ -168,6 +171,7 @@ Procedure JournalSchreiben()
   tmp = AuftragJournalDatei + ".tmp"
   If SaveJSON(json, tmp) : RenameFile(tmp, AuftragJournalDatei) : EndIf
   FreeJSON(json)
+  JournalUngeschrieben = #False
 EndProcedure
 
 Procedure JournalEintragen(pfad.s, fd.i)
@@ -179,10 +183,20 @@ Procedure JournalEintragen(pfad.s, fd.i)
   UnlockMutex(JournalMutex)
 EndProcedure
 
+; Austragen schreibt die Datei NICHT sofort: Wird ausgetragen, gibt es die Zwischendatei unter diesem Namen nicht mehr
+; (gelöscht oder umbenannt). Ein veralteter Eintrag ist deshalb harmlos – die Startbereinigung löscht nur, was unter dem
+; Zwischennamen mit derselben Identität noch da ist. Geschrieben wird beim nächsten Eintragen und am Auftragsende.
+; Gemessen 20.12.2026: 3000 kleine Dateien 1,9 s → (ohne jedes Journal 1,0 s); das Journal schrieb je Datei zweimal.
 Procedure JournalAustragen(pfad.s)
   LockMutex(JournalMutex)
   If FindMapElement(JournalOffen(), pfad) : DeleteMapElement(JournalOffen(), pfad) : EndIf
-  JournalSchreiben()
+  JournalUngeschrieben = #True
+  UnlockMutex(JournalMutex)
+EndProcedure
+
+Procedure JournalAbschliessen()
+  LockMutex(JournalMutex)
+  If JournalUngeschrieben : JournalSchreiben() : EndIf
   UnlockMutex(JournalMutex)
 EndProcedure
 
@@ -315,6 +329,13 @@ Procedure.i AuftragDateiKopieren(*a.Auftrag, quelle.s, zielOrdner.s, name.s, ver
   If Not SysInfo(quelle, @q)
     AuftragProblem(*a, "Quelle verschwunden: " + quelle) : ProcedureReturn #False
   EndIf
+  ; Pipe, Socket, Gerät: Das Öffnen einer Pipe wartet endlos auf einen Schreiber, der Auftrag hinge unabbrechbar
+  ; (DeepSeek 20.12.2026). Nur normale Dateien und Links werden kopiert.
+  If SysTyp(@q) <> #SYS_S_IFREG And SysTyp(@q) <> #SYS_S_IFLNK
+    AuftragProblem(*a, "Sonderdatei übersprungen (Pipe, Socket oder Gerät): " + quelle)
+    *a\DateienFertig + 1
+    ProcedureReturn #False
+  EndIf
   ; Vorab fragen, wenn das Ziel schon existiert (spart das Kopieren beim Überspringen)
   If SysInfo(ziel, @z)
     AuftragKonfliktFuellen(@f, quelle, ziel)
@@ -439,7 +460,12 @@ Procedure.i AuftragDateiKopieren(*a.Auftrag, quelle.s, zielOrdner.s, name.s, ver
   JournalAustragen(tmp)
   *a\DateienFertig + 1
   If verschieben
-    If SysUnlink(quelle) <> 0
+    ; Quelle nur löschen, wenn sie noch dieselbe ist wie beim Kopieren: Seit der ersten Prüfung liefen Prüfsumme,
+    ; Veröffentlichen und vielleicht eine Konfliktfrage (DeepSeek 20.12.2026). Sonst ginge eine Änderung verloren.
+    If AuftragTestVorLoeschen : AuftragTestVorLoeschen(quelle) : EndIf
+    If Not SysInfo(quelle, @q2) Or q2\Ino <> q\Ino Or q2\Groesse <> q\Groesse Or q2\MSek <> q\MSek Or q2\MNano <> q\MNano
+      AuftragProblem(*a, "Kopiert, aber die Quelle wurde inzwischen verändert – sie bleibt erhalten: " + quelle)
+    ElseIf SysUnlink(quelle) <> 0
       AuftragProblem(*a, "Kopiert, aber Quelle nicht löschbar (" + SysFehlerText(SysErrno()) + "): " + quelle)
     EndIf
   EndIf
@@ -544,7 +570,7 @@ EndProcedure
 
 ; --- Löschen ohne Symlinks zu folgen ---------------------------------------------------------------------------------
 Procedure.i AuftragLoeschenBaum(pfad.s)
-  Protected st.SysStat, verz, name.s, ok = #True
+  Protected st.SysStat, st2.SysStat, verz, name.s, ok = #True
   Protected NewList kinder.s()
   If Not SysInfo(pfad, @st) : ProcedureReturn #True : EndIf
   If SysTyp(@st) = #SYS_S_IFDIR
@@ -556,6 +582,9 @@ Procedure.i AuftragLoeschenBaum(pfad.s)
       Wend
       FinishDirectory(verz)
     EndIf
+    ; Ist pfad noch derselbe Ordner wie eben geprüft? Wurde er inzwischen gegen einen Link getauscht, stammen die
+    ; Kinder aus einem fremden Ordner → nichts löschen (verkleinert das Zeitfenster, DeepSeek 20.12.2026)
+    If Not SysInfo(pfad, @st2) Or SysTyp(@st2) <> #SYS_S_IFDIR Or st2\Ino <> st\Ino Or st2\Dev <> st\Dev : ProcedureReturn #False : EndIf
     ForEach kinder()
       If Not AuftragLoeschenBaum(kinder()) : ok = #False : EndIf
     Next
@@ -567,10 +596,15 @@ Procedure.i AuftragLoeschenBaum(pfad.s)
 EndProcedure
 
 ; --- Packen / Auspacken ----------------------------------------------------------------------------------------------
-Procedure AuftragPackenRek(*a.Auftrag, pack.i, pfad.s, imPack.s)
+; *eigen: das gerade entstehende Archiv (Pfad und Geräte-/Inode-Kennung) – es wird nie in sich selbst gepackt.
+Procedure AuftragPackenRek(*a.Auftrag, pack.i, pfad.s, imPack.s, eigenPfad.s, *eigen.SysStat)
   Protected st.SysStat, verz, name.s
   Protected NewList kinder.s()
   If *a\Abbrechen Or Not SysInfo(pfad, @st) : ProcedureReturn : EndIf
+  ; Liegt der Zielordner in einer Quelle, stünde das entstehende Archiv sonst in sich selbst (DeepSeek 20.12.2026).
+  ; Nur genau diese eine Datei auslassen (Pfad oder Kennung) – nie nach dem Namensanfang filtern, sonst fehlten
+  ; fremde Dateien mit ähnlichem Namen still im Archiv (DeepSeek-Nachprüfung).
+  If AuftragNorm(pfad) = eigenPfad Or (*eigen\Ino <> 0 And st\Ino = *eigen\Ino And st\Dev = *eigen\Dev) : ProcedureReturn : EndIf
   Select SysTyp(@st)
     Case #SYS_S_IFDIR
       AddPackDirectory(pack, imPack)
@@ -582,28 +616,32 @@ Procedure AuftragPackenRek(*a.Auftrag, pack.i, pfad.s, imPack.s)
         Wend
         FinishDirectory(verz)
       EndIf
-      ForEach kinder() : AuftragPackenRek(*a, pack, AuftragVerbinden(pfad, kinder()), imPack + "/" + kinder()) : Next
+      ForEach kinder() : AuftragPackenRek(*a, pack, AuftragVerbinden(pfad, kinder()), imPack + "/" + kinder(), eigenPfad, *eigen) : Next
     Case #SYS_S_IFREG
       AuftragAktuell(*a, pfad)
       If Not AddPackFile(pack, pfad, imPack) : AuftragProblem(*a, "Nicht gepackt: " + pfad) : EndIf
       *a\DateienFertig + 1 : *a\BytesFertig + st\Groesse
       AuftragMelden(*a)
-    Default
+    Case #SYS_S_IFLNK
       AuftragProblem(*a, "Link nicht gepackt (wird nicht verfolgt): " + pfad)
+      *a\DateienFertig + 1
+    Default
+      AuftragProblem(*a, "Sonderdatei nicht gepackt (Pipe, Socket oder Gerät): " + pfad)
       *a\DateienFertig + 1
   EndSelect
 EndProcedure
 
 Procedure AuftragPacken(*a.Auftrag)
-  Protected tmp.s = AuftragVerbinden(*a\ZielOrdner, SysZwischenName()), pack, ziel.s, e, f.Frage, fd
+  Protected tmp.s = AuftragVerbinden(*a\ZielOrdner, SysZwischenName()), pack, ziel.s, e, f.Frage, fd, eigen.SysStat
   ; Zwischendatei exklusiv reservieren (kein fremder Symlink), dann vom Packer überschreiben lassen
   fd = SysAnlegenExklusiv(tmp, $1A4)
   If fd < 0 : AuftragProblem(*a, "Zielordner nicht beschreibbar: " + *a\ZielOrdner) : ProcedureReturn : EndIf
   JournalEintragen(tmp, fd) : SysClose(fd)
   pack = CreatePack(#PB_Any, tmp, #PB_PackerPlugin_Zip, *a\Stufe)
   If pack = 0 : SysUnlink(tmp) : JournalAustragen(tmp) : AuftragProblem(*a, "Archiv nicht anlegbar") : ProcedureReturn : EndIf
+  SysInfo(tmp, @eigen)                            ; Kennung NACH CreatePack (der Packer kann die Datei neu anlegen)
   ForEach *a\Quellen()
-    AuftragPackenRek(*a, pack, *a\Quellen(), PfadName(*a\Quellen()))
+    AuftragPackenRek(*a, pack, *a\Quellen(), PfadName(*a\Quellen()), AuftragNorm(tmp), @eigen)
     If *a\Abbrechen : Break : EndIf
   Next
   ClosePack(pack)
@@ -685,11 +723,13 @@ EndProcedure
 ; Ohne ZIP64. Rückgabe: Anzahl gefundener Links (Namen in links()).
 Procedure.i AuftragZipLinks(archiv.s, Map links.i())
   Protected f, groesse.q, lesen, *p, i, ende = -1, anzahl, cdStart, pos, n, nameLen, extraLen, kommLen, attr.l, name.s
+  Protected rest.q
   f = ReadFile(#PB_Any, archiv)
   If f = 0 : ProcedureReturn 0 : EndIf
   groesse = Lof(f)
   lesen = MinI(groesse, 65557)
   *p = AllocateMemory(lesen + 4)
+  If *p = 0 : CloseFile(f) : ProcedureReturn 0 : EndIf
   FileSeek(f, groesse - lesen) : ReadData(f, *p, lesen)
   For i = lesen - 22 To 0 Step -1
     If PeekL(*p + i) = $06054B50 : ende = i : Break : EndIf
@@ -698,20 +738,26 @@ Procedure.i AuftragZipLinks(archiv.s, Map links.i())
     anzahl = PeekU(*p + ende + 10)
     cdStart = PeekL(*p + ende + 16) & $FFFFFFFF
     FreeMemory(*p)
-    If cdStart > 0 And cdStart < groesse And anzahl < $FFFF
-      *p = AllocateMemory(groesse - cdStart + 4)
-      FileSeek(f, cdStart) : ReadData(f, *p, groesse - cdStart)
-      pos = 0
-      For i = 1 To anzahl
-        If pos + 46 > groesse - cdStart Or PeekL(*p + pos) <> $02014B50 : Break : EndIf
-        nameLen = PeekU(*p + pos + 28) : extraLen = PeekU(*p + pos + 30) : kommLen = PeekU(*p + pos + 32)
-        attr = PeekL(*p + pos + 38)
-        name = PeekS(*p + pos + 46, nameLen, #PB_UTF8 | #PB_ByteLength)
-        If ((attr >> 16) & $F000) = $A000 : links(name) = 1 : n + 1 : EndIf
-        pos + 46 + nameLen + extraLen + kommLen
-      Next
-    Else
-      *p = 0
+    *p = 0
+    rest = groesse - cdStart
+    ; Beschädigte oder präparierte Archive: Start, Größe und jede Namenslänge gegen den Puffer prüfen, sonst liest
+    ; PeekS hinter dem Speicher (Absturz; DeepSeek 20.12.2026). Verzeichnis über 64 MiB: keine Link-Erkennung.
+    If cdStart > 0 And cdStart < groesse And anzahl < $FFFF And rest <= 64 * 1024 * 1024
+      *p = AllocateMemory(rest + 4)
+      If *p
+        FileSeek(f, cdStart)
+        rest = ReadData(f, *p, rest)
+        pos = 0
+        For i = 1 To anzahl
+          If pos + 46 > rest Or PeekL(*p + pos) <> $02014B50 : Break : EndIf
+          nameLen = PeekU(*p + pos + 28) : extraLen = PeekU(*p + pos + 30) : kommLen = PeekU(*p + pos + 32)
+          If pos + 46 + nameLen > rest : Break : EndIf
+          attr = PeekL(*p + pos + 38)
+          name = PeekS(*p + pos + 46, nameLen, #PB_UTF8 | #PB_ByteLength)
+          If ((attr >> 16) & $F000) = $A000 : links(name) = 1 : n + 1 : EndIf
+          pos + 46 + nameLen + extraLen + kommLen
+        Next
+      EndIf
     EndIf
   EndIf
   If *p : FreeMemory(*p) : EndIf
@@ -737,7 +783,7 @@ Procedure AuftragAuspacken(*a.Auftrag)
     If FileSize("/opt/homebrew/bin/7zz") > 0 : p = "/opt/homebrew/bin/7zz" : ElseIf FileSize("/opt/homebrew/bin/7z") > 0 : p = "/opt/homebrew/bin/7z" : ElseIf FileSize("/usr/local/bin/7zz") > 0 : p = "/usr/local/bin/7zz" : EndIf
     If p = "" : AuftragProblem(*a, "RAR braucht 7zz (brew install sevenzip)") : SysRmdir(basis) : ProcedureReturn : EndIf
     AuftragAktuell(*a, archiv)
-    Protected prog = RunProgram(p, "x -y -snl- -o" + Chr(34) + basis + Chr(34) + " " + Chr(34) + archiv + Chr(34), "", #PB_Program_Open | #PB_Program_Hide | #PB_Program_Read)
+    Protected prog = RunProgram(p, "x -y -snl- -o" + PfadArg(basis) + " " + PfadArg(archiv), "", #PB_Program_Open | #PB_Program_Hide | #PB_Program_Read)
     If prog
       While ProgramRunning(prog)
         If AvailableProgramOutput(prog) : ReadProgramString(prog) : Else : Delay(20) : EndIf
@@ -828,11 +874,13 @@ Procedure AuftragThread(*a.Auftrag)
   Select *a\Art
     Case #Art_Kopieren, #Art_Verschieben
       ; Vorprüfung
+      Protected echtZiel.s = SysEchterPfad(*a\ZielOrdner)
       ForEach *a\Quellen()
         If AuftragZielInQuelle(*a\Quellen(), *a\ZielOrdner)
           AuftragProblem(*a, "Ziel liegt in der Quelle oder ist sie selbst: " + *a\Quellen())
           DeleteElement(*a\Quellen())
-        ElseIf AuftragNorm(PfadEltern(*a\Quellen())) = AuftragNorm(*a\ZielOrdner)
+        ElseIf AuftragNorm(PfadEltern(*a\Quellen())) = AuftragNorm(*a\ZielOrdner) Or (echtZiel <> "" And SysEchterPfad(PfadEltern(*a\Quellen())) = echtZiel)
+          ; auch wenn das Ziel nur über einen Link derselbe Ordner ist (DeepSeek 20.12.2026)
           AuftragProblem(*a, "Quelle und Ziel sind derselbe Ordner: " + PfadName(*a\Quellen()))
           DeleteElement(*a\Quellen())
         EndIf
@@ -919,6 +967,7 @@ Procedure AuftragThread(*a.Auftrag)
         EndIf
       Next
   EndSelect
+  JournalAbschliessen()
   *a\EndeMs = ElapsedMilliseconds()
   LockMutex(AuftragMutex)
   If *a\Abbrechen

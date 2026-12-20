@@ -2,7 +2,7 @@
 
 **Für die nächste Instanz:** Diese Datei ist die vollständige Übergabe. Danach lesen: `FUNKTIONSLISTE.md` (Soll),
 `git log --oneline | head -20` (Ist) und das Wiki `~/Projects/Wissen/programmieren/purebasic/README.md`
-(Werkzeug `pb`, Fallen). Stand: **20.12.2026, Version 0.4.3**, letzter Bearbeiter Claude (Opus) mit Sonnet-Helfer.
+(Werkzeug `pb`, Fallen). Stand: **20.12.2026, Version 0.4.4**, letzter Bearbeiter Claude (Opus) mit Sonnet-Helfer.
 
 ## Auftrag (Mike, wörtlich)
 - 20.12.2026: „erstelle dafür ein Verzeichnis … und ich würde gerne diesen Dateimanager umgesetzt haben mit allen
@@ -46,8 +46,8 @@ und `STUFE2_ENTWURF.md`.
   `simplinc_pb.info.plist`, ad-hoc signiert). Kopie für Mike: `ditto "build/SimpliNC PB.app" "./SimpliNC PB.app"`.
 - **Starten:** `open "./SimpliNC PB.app"`. Läuft schon eine Instanz, auch eine aus der IDE als `/tmp/PureBasic.0.app`,
   meldet die App zu Recht „läuft bereits“ (Sperre `~/Library/Application Support/SimpliNC PB/instanz.lock`).
-- **Unit-Tests:** `for f in tests/test_*.pb; do pb test $f; done`. Das sind **113 Tests**: Motor 44, Einstellungen 8,
-  Einträge 18, Format 13, Pfade 9, Anordnung 6, Orte 5, posix 9, Rauch 1. Alle laufen in Wegwerf-Ordnern; die
+- **Unit-Tests:** `for f in tests/test_*.pb; do pb test $f; done`. Das sind **124 Tests**: Motor 44, Härtung 11,
+  Einstellungen 8, Einträge 18, Format 13, Pfade 9, Anordnung 6, Orte 5, posix 9, Rauch 1. Alle laufen in Wegwerf-Ordnern; die
   Motor-Tests hängen kurz eine RAM-Disk ein.
 - **GUI-Selbsttest:** `./tests/selbsttest.sh`, etwa 25 s. Er baut die App und bedient sie selbst in einem Wegwerf-Ordner
   mit Wegwerf-Einstellungen: Navigation, Sortieren, Filter, Korb, Anordnung, Einstellungen, Cache, Kopieren, Konflikt,
@@ -58,8 +58,10 @@ und `STUFE2_ENTWURF.md`.
 - **Echte Mausklicks** (Werkzeuge im Sitzungs-Zwischenordner, bei Bedarf neu bauen, siehe Wiki README „Oberflächen
   automatisch testen“): nur klicken, wenn genau die Test-PID vorne liegt. Künstliches Drag&Drop löst **kein**
   Ablegen aus; das prüft nur Mike von Hand.
-- **Helfer:** `python3 ~/.claude/tools/lokaler_helfer.py status`. Sonnet über das API-Guthaben hat bisher 3 Läufe
-  gemacht: Kern-Bausteine, Motor-Tests (fand 3 echte Fehler) und Einstellungsdialog.
+- **Tempo messen:** Der Selbsttest druckt `MESSUNG`-Zeilen (Zeichnen, Anordnen, Größe ändern). Richtwerte 0.4.4 bei
+  1000 Dateien: Liste zeichnen 3,5 ms (lange Namen 5 ms), Anordnen 5 ms. Immer auch mit langen Namen messen.
+- **Helfer:** `python3 ~/.claude/tools/lokaler_helfer.py status`. Sonnet über das API-Guthaben hat bisher 4 Läufe
+  gemacht: Kern-Bausteine, Motor-Tests (fand 3 echte Fehler), Einstellungsdialog, Härtungstests (0.4.4).
 
 ## Aufbau
 ```
@@ -175,6 +177,16 @@ Abschnitt 11 aktualisieren). Bekannt offen sind:
 - Ruckel-/Streifenprüfung nur per **Video** (`screencapture -v`, Einzelbilder mit ffmpeg, helle Spalten zählen). Einzelfotos frischen die Anzeige vorher auf und zeigen den Fehler nicht.
 
 ## Sackgassen und Erkenntnisse (Einzelheiten im Wiki PROBLEME.md)
+- `RunProgram`: Ein `"` im Dateinamen zerlegt den Parameter. Pfade immer über `PfadArg()` (`src/kern/pfade.pbi`) geben.
+- Journal: Austragen wird nur gemerkt, geschrieben wird beim nächsten Eintragen und am Auftragsende (`JournalAbschliessen`).
+  Das ist Absicht (Tempo) und sicher, siehe Kommentar an `JournalAustragen`.
+- Neuladen desselben Ordners läuft still (`LaedtStill`), ohne Cache-Schnappschuss. Wer eine Zeile ins Bild holen will,
+  ruft `Gehe(s, pfad, name)`; das automatische Aktualisieren ruft mit `zeigen = #False`.
+- DeepSeek-Befunde vom 20.12.2026, die bewusst **nicht** umgesetzt sind:
+  - Ersatzweg ohne `RENAME_EXCL` (Netzlaufwerke) bleibt „prüfen, dann umbenennen“. Ein Weg über `link()` wäre dort meist
+    auch nicht verfügbar und nicht testbar.
+  - Löschen über `openat`/`unlinkat`: nur die billige Nachprüfung „noch derselbe Ordner“ ist eingebaut.
+  - `fsync` des Zielordners vor dem Löschen der Quelle.
 - Nach `DragStart` liefert macOS keine MouseMove mehr. Darum DragStart per `BindGadgetEvent` binden und intern selbst
   verfolgen (`ListeVerfolgen`, `GriffVerfolgen`).
 - Künstliche CGEvent-Drags erzeugen kein `GadgetDrop`; das ist auch im Minimalprogramm so.
@@ -201,6 +213,7 @@ Abschnitt 11 aktualisieren). Bekannt offen sind:
   `mikewanne/Wissen`, privat).
 
 ## Verlauf
+- 20.12.2026 · Claude (Fable) + Sonnet + DeepSeek · 0.4.4 · Durchsicht „Fehler, Tempo, Oberfläche“ (Mike). **Tempo:** lange Namen zeichnen 20 → 5 ms (`ListeTextKurz` halbiert), Sortieren 50.000 Einträge 283 → 118 ms (vorbereitete Schlüssel), viele kleine Dateien kopieren 1,9 → 1,5 s je 3000 (Journal schreibt je Datei einmal), Fußzeilen-Zähler nicht mehr je Bild. **Fehler:** `"` im Dateinamen (Öffnen, Editor, Finder, Terminal, 7zz, df) über `PfadArg`; neue Zeile nach Umbenennen/Neu wieder im Bild (Rückfall aus 0.4.3); „lädt …“ flackert nicht mehr beim Auto-Aktualisieren. **Kopiermotor nach DeepSeek (8 Befunde, 6 umgesetzt):** Pipes/Sockets werden übersprungen statt zu hängen, kaputte ZIPs lesen nicht mehr hinter den Speicher, Packen in den eigenen Ordner nimmt das Archiv nicht in sich auf, Quelle wird vor dem Löschen noch einmal verglichen, Ziel-über-Link gilt als derselbe Ordner, Löschen prüft den Ordner nach. Zweite DeepSeek-Runde auf den Patch: 1 Befund (Pack-Ausnahme nur für genau die eigene Datei) übernommen. Tests: 124 + Selbsttest grün. Mike muss 0.4.3 (Sprung) und 0.4.4 noch bestätigen
 - 20.12.2026 · Claude · 0.4.3 · Mike: „springt immer noch“ (0.4.2) – Ursache: zweiter, unbedingter `ListeCursorZeigen` in `OrdnerGelesen` hob den 0.4.1-Fix auf; entfernt. Selbsttest prüft jetzt Rollposition beim Auto-Aktualisieren (alter Stand rot: Oben 0, neu grün). Mike muss bestätigen
 - 20.12.2026 · Claude · 0.4.2 · Weiße Streifen beim Teiler-Ziehen endgültig behoben: Umbau in CATransaction begin/commit (per Video gemessen 40 → 0 Streifenbilder), Teiler per 10-ms-Takt statt Schleife – **von Mike bestätigt: „sauber, sehr gut“**; Messwerkzeug `wackeln` + Video-Auswertung (Wiki bausteine/gui-test)
 - 20.12.2026 · Claude · 0.4.1 · Mike-Rückmeldung: helle Streifen beim Teiler-/Fensterziehen behoben (MacJetztAnzeigen, Ebenenfarbe), Liste springt beim Auto-Aktualisieren nicht mehr nach oben; Mike muss beides noch bestätigen

@@ -1,9 +1,9 @@
 ﻿; SimpliNC PB – Zweispalten-Dateimanager in PureBasic (Claude, 20.12.2026)
 ; Vorbild: SimpliNC 0.5.38 (Python/Qt). Plan: PLAN.md, Stand: UEBERGABE.md. Bauen: ./build.sh
-; Stufe 1: anschauen und navigieren. Verändernde Dateiaktionen folgen in Stufe 2 (Knöpfe schon sichtbar, ausgegraut).
+; Ziel: genauer Ersatz für SimpliNC (nur macOS). Dateiaktionen laufen im Hintergrund (src/kern/auftraege.pbi).
 EnableExplicit
 
-#VERSION$ = "0.4.3"
+#VERSION$ = "0.4.4"
 #APPNAME$ = "SimpliNC PB"
 
 XIncludeFile "src/werkzeugkasten.pbi"
@@ -182,7 +182,10 @@ EndProcedure
 
 ; --- Navigation ------------------------------------------------------------------------------------------------------
 Global Dim CursorZeigen.i(1)
-Procedure Gehe(s.i, pfad.s, cursorName.s = "")
+; zeigen: Die Zeile cursorName nach dem Laden ins Bild holen (neu angelegt, umbenannt). Das automatische Aktualisieren
+; ruft mit #False – dort bleibt die Rollposition stehen.
+Procedure Gehe(s.i, pfad.s, cursorName.s = "", zeigen.i = #True)
+  Protected still.i
   pfad = PfadNormal(pfad)
   If pfad = "" : pfad = "/" : EndIf
   If PfadNormal(Seite(s)\Pfad) <> pfad
@@ -190,14 +193,21 @@ Procedure Gehe(s.i, pfad.s, cursorName.s = "")
     If s = Aktiv : SetGadgetText(#G_Filter, "") : EndIf
     Seite(s)\Oben = 0
     CursorZeigen(s) = #True                        ; neuer Ordner: nach dem Laden Cursorzeile ins Bild holen
+  Else
+    ; derselbe Ordner, der schon ohne Fehler angezeigt wird: still neu laden (kein „lädt …“, kein Schnappschuss)
+    still = Bool(Seite(s)\Fehler = "" And Seite(s)\Pfad <> "")
+    If cursorName <> "" And zeigen : CursorZeigen(s) = #True : EndIf
   EndIf
   Seite(s)\Pfad = pfad
   Seite(s)\Laedt = #True
+  Seite(s)\LaedtStill = still
+  Seite(s)\LaedtSeit = ElapsedMilliseconds()
   Ausstehend(s) = cursorName
   LeserStarten(s, pfad, Einst\ZeigeVersteckte)
-  ; Großer/langsamer Ordner bekannt? Schnappschuss sofort zeigen, frisches Lesen ersetzt ihn (nur Anzeige)
+  ; Großer/langsamer Ordner bekannt? Schnappschuss sofort zeigen, frisches Lesen ersetzt ihn (nur Anzeige).
+  ; Nicht beim stillen Neuladen: Dort steht derselbe Stand schon da, das Übernehmen kostete nur Zeit.
   Protected schnapp.LeseAuftrag
-  If CacheLesen(pfad, schnapp\Eintraege())
+  If Not still And CacheLesen(pfad, schnapp\Eintraege())
     If Not Einst\ZeigeVersteckte
       ForEach schnapp\Eintraege()
         If schnapp\Eintraege()\Versteckt : DeleteElement(schnapp\Eintraege()) : EndIf
@@ -209,18 +219,20 @@ Procedure Gehe(s.i, pfad.s, cursorName.s = "")
     Seite(s)\Laedt = #True
   EndIf
   If s = Aktiv
-    Titel()
-    Leiste\AktuellerPfad = pfad
-    LeisteZeichnen(@Leiste)
+    If Not still
+      Titel()
+      Leiste\AktuellerPfad = pfad
+      LeisteZeichnen(@Leiste)
+    EndIf
     FreiStarten(pfad)
   EndIf
-  ListeZeichnen(@Seite(s))
+  If Not still : ListeZeichnen(@Seite(s)) : EndIf
 EndProcedure
 
 Procedure Aktualisieren(s.i)
   Protected name.s
   If Seite(s)\Cursor >= 0 And Seite(s)\Cursor < Seite(s)\Anzahl : name = Seite(s)\Zeile(Seite(s)\Cursor)\Name : EndIf
-  Gehe(s, Seite(s)\Pfad, name)
+  Gehe(s, Seite(s)\Pfad, name, #False)
 EndProcedure
 
 Procedure Hoch(s.i)
@@ -230,9 +242,9 @@ EndProcedure
 
 Procedure MitStandardprogrammOeffnen(pfad.s)
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
-    RunProgram("/usr/bin/open", Chr(34) + pfad + Chr(34), "")
+    RunProgram("/usr/bin/open", PfadArg(pfad), "")
   CompilerElse
-    RunProgram("xdg-open", Chr(34) + pfad + Chr(34), "")
+    RunProgram("xdg-open", PfadArg(pfad), "")
   CompilerEndIf
 EndProcedure
 
@@ -479,9 +491,9 @@ Procedure MenueEreignis(m.i)
         p = *l\Pfad
       EndIf
       CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
-        RunProgram("/usr/bin/open", "-R " + Chr(34) + p + Chr(34), "")
+        RunProgram("/usr/bin/open", "-R " + PfadArg(p), "")
       CompilerElse
-        RunProgram("xdg-open", Chr(34) + GetPathPart(p) + Chr(34), "")
+        RunProgram("xdg-open", PfadArg(GetPathPart(p)), "")
       CompilerEndIf
     Case #MP_PfadKopieren
       If *l\Cursor >= 0 And *l\Cursor < *l\Anzahl And *l\Zeile(*l\Cursor)\Typ <> #Typ_Hoch
@@ -514,7 +526,7 @@ Procedure MenueEreignis(m.i)
     Case #MP_Packen : AktionPacken()
     Case #MP_Auspacken : AktionAuspacken()
     Case #MP_Auftraege : AuftraegeFensterOeffnen()
-    Case #MP_Terminal : RunProgram("/usr/bin/open", "-a Terminal " + Chr(34) + *l\Pfad + Chr(34), "")
+    Case #MP_Terminal : RunProgram("/usr/bin/open", "-a Terminal " + PfadArg(*l\Pfad), "")
     Case #PB_Menu_Preferences, #MP_Einstellungen : EinstFensterOeffnen()
     Case #PB_Menu_About
       MessageRequester(#APPNAME$, #APPNAME$ + " " + #VERSION$ + #LF$ + "Zweispalten-Dateimanager in PureBasic" + #LF$ + "Schwester von SimpliNC")
@@ -887,16 +899,18 @@ Procedure SelbsttestWeiter()
       Next
       PrintN("  MESSUNG Größe ändern + Anordnen (echte Größenänderung): " + StrD((ElapsedMilliseconds() - tz) / 20.0, 1) + " ms")
       tz = ElapsedMilliseconds()
-      For i = 1 To 20 : ResizeGadget(#G_ListeL, #PB_Ignore, #PB_Ignore, 600 + (i % 2) * 40, 600 + (i % 2) * 30) : Next
- tz = ElapsedMilliseconds()
       For i = 1 To 20 : ResizeGadget(#G_ListeL, #PB_Ignore, #PB_Ignore, 600 + (i % 2) * 40, 600 + (i % 2) * 30) : ListeZeichnen(@Seite(0)) : Next
       PrintN("  MESSUNG Canvas-Größe + Neuzeichnen: " + StrD((ElapsedMilliseconds() - tz) / 20.0, 1) + " ms")
-      PrintN("  MESSUNG nur Canvas-Größe ändern: " + StrD((ElapsedMilliseconds() - tz) / 20.0, 1) + " ms")
       ResizeWindow(#Fenster, #PB_Ignore, #PB_Ignore, 1400, 760) : Anordnen()   ; Messung aufräumen
       AuftragFrageHandler = 0
     Case 15
-      Gehe(0, d)
+      Seite(0)\Cursor = 0 : Seite(0)\Oben = 0
+      Gehe(0, d, "datei0900.txt")                  ; wie nach Umbenennen/Neu: genannte Zeile muss ins Bild
+      Pruefe(Bool(Seite(0)\Laedt And Seite(0)\LaedtStill), "Neuladen desselben Ordners läuft still (kein „lädt …“)")
     Case 16
+      n = ListeSichtZeilen(@Seite(0))
+      Pruefe(Bool(Seite(0)\Zeile(Seite(0)\Cursor)\Name = "datei0900.txt" And Seite(0)\Cursor >= Seite(0)\Oben And Seite(0)\Cursor < Seite(0)\Oben + n), "genannte Zeile nach dem Neuladen im Bild (Cursor " + Str(Seite(0)\Cursor) + ", Oben " + Str(Seite(0)\Oben) + ")")
+      Pruefe(Bool(Seite(0)\ZaehlDateien + Seite(0)\ZaehlOrdner + Seite(0)\ZaehlLinks = ListSize(Seite(0)\Alle())), "Fußzeilen-Zähler stimmen mit der Liste überein")
       ; von außen anlegen: der 2-s-Abgleich muss es ohne Zutun zeigen (Original P-71)
       If CreateFile(0, d + "/von-aussen.txt") : CloseFile(0) : EndIf
       Seite(0)\Cursor = 0 : Seite(0)\Oben = 500                         ; weggerollt, Auswahl oben (Mike 20.12.2026)
@@ -990,14 +1004,14 @@ Procedure Starten()
   CanvasGadget(#G_ListeL, 0, 0, 10, 10, #PB_Canvas_Keyboard)
   CanvasGadget(#G_ListeR, 0, 0, 10, 10, #PB_Canvas_Keyboard)
   CanvasGadget(#G_Griff, 0, 0, 10, 10)
-  ButtonGadget(#G_Stop, 0, 0, 10, 10, "✕")         : GadgetToolTip(#G_Stop, "Kopieren / Verschieben abbrechen (Stufe 2)")
-  ButtonGadget(#G_Kopieren, 0, 0, 10, 10, "⧉")     : GadgetToolTip(#G_Kopieren, "Kopieren (Stufe 2)")
-  ButtonGadget(#G_Verschieben, 0, 0, 10, 10, "✥")  : GadgetToolTip(#G_Verschieben, "Verschieben (Stufe 2)")
+  ButtonGadget(#G_Stop, 0, 0, 10, 10, "✕")        
+  ButtonGadget(#G_Kopieren, 0, 0, 10, 10, "⧉")    
+  ButtonGadget(#G_Verschieben, 0, 0, 10, 10, "✥") 
   ButtonGadget(#G_Anfang, 0, 0, 10, 10, "⤒")       : GadgetToolTip(#G_Anfang, "Zum Anfang der aktiven Dateiseite")
   ButtonGadget(#G_Ende, 0, 0, 10, 10, "⤓")         : GadgetToolTip(#G_Ende, "Zum Ende der aktiven Dateiseite")
   ButtonGadget(#G_Stern, 0, 0, 10, 10, "☆")        : GadgetToolTip(#G_Stern, "Lesezeichen / Orte")
-  ButtonGadget(#G_Auftraege, 0, 0, 10, 10, "☰")    : GadgetToolTip(#G_Auftraege, "Aufträge (Stufe 2)")
-  ButtonGadget(#G_Papierkorb, 0, 0, 10, 10, "🗑")  : GadgetToolTip(#G_Papierkorb, "In den Papierkorb (Stufe 2)")
+  ButtonGadget(#G_Auftraege, 0, 0, 10, 10, "☰")   
+  ButtonGadget(#G_Papierkorb, 0, 0, 10, 10, "🗑") 
   ButtonGadget(#G_Zahnrad, 0, 0, 10, 10, "⚙")      : GadgetToolTip(#G_Zahnrad, "Einstellungen")
   ButtonGadget(#G_Ansicht, 0, 0, 10, 10, "↕")
   ButtonGadget(#G_Info, 0, 0, 10, 10, "Info")
@@ -1119,6 +1133,11 @@ Procedure Verarbeite(ev.i)
       ElseIf EventTimer() = 5
         GriffTakt()
       ElseIf EventTimer() = 4
+        For g = 0 To 1                               ; stilles Neuladen dauert länger als 1 s → doch „lädt …“ zeigen
+          If Seite(g)\Laedt And Seite(g)\LaedtStill And ElapsedMilliseconds() - Seite(g)\LaedtSeit > 1000
+            Seite(g)\LaedtStill = #False : ListeZeichnen(@Seite(g))
+          EndIf
+        Next
         If GetWindowState(#Fenster) <> #PB_Window_Minimize And AuftraegeAktiv() = 0 And Not DialogOffen
           SignaturTakt(Seite(0)\Pfad, Seite(1)\Pfad, Bool(GetActiveWindow() >= 0), Seite(0)\Laedt, Seite(1)\Laedt)
         EndIf

@@ -25,10 +25,15 @@ Structure Liste
   Pfad.s
   Aktiv.i
   Laedt.i
+  LaedtStill.i              ; stilles Neuladen desselben Ordners: kein „lädt …“ (flackerte sonst alle 2 s)
+  LaedtSeit.q
   Fehler.s
   List Alle.Eintrag()       ; gelesen und sortiert (ohne "..")
   Array Zeile.Eintrag(0)    ; sichtbar: ".." + gefilterte Einträge
   Anzahl.i                  ; Zeilen in Zeile()
+  ZaehlOrdner.i             ; für die Fußzeile, beim Übernehmen gezählt (nicht bei jedem Zeichnen)
+  ZaehlDateien.i
+  ZaehlLinks.i
   Cursor.i
   Oben.i                    ; erste sichtbare Zeile
   Map Korb.i()              ; markierte Vollpfade
@@ -125,9 +130,15 @@ Procedure ListeUebernehmen(*l.Liste, *a.LeseAuftrag, cursorName.s = "")
   *l\Laedt = #False
   *l\Fehler = *a\Fehler
   ClearList(*l\Alle())
+  *l\ZaehlOrdner = 0 : *l\ZaehlDateien = 0 : *l\ZaehlLinks = 0
   ForEach *a\Eintraege()
     AddElement(*l\Alle())
     *l\Alle() = *a\Eintraege()
+    Select *l\Alle()\Typ
+      Case #Typ_Ordner : *l\ZaehlOrdner + 1
+      Case #Typ_Link : *l\ZaehlLinks + 1
+      Default : *l\ZaehlDateien + 1
+    EndSelect
   Next
   ; Korb: Einträge dieses Ordners, die es nicht mehr gibt, fallen heraus
   If *l\Fehler = "" And MapSize(*l\Korb()) > 0
@@ -200,15 +211,20 @@ Procedure ListeIcon(x.i, y.i, h.i, typ.i, farbe.i, S.d)
   EndSelect
 EndProcedure
 
+; Kürzt text auf breite Pixel und hängt „…“ an. Die passende Länge wird durch Halbieren gesucht: Zeichen für Zeichen
+; kürzen kostete bei langen Namen je Zeile über hundert Textmessungen (1000 lange Namen: 20 ms je Bild statt 3 ms,
+; gemessen 20.12.2026).
 Procedure ListeTextKurz(text.s, breite.i, *gekuerzt.String)
-  Protected t.s = text
-  If TextWidth(t) <= breite Or breite <= 0
-    *gekuerzt\s = t : ProcedureReturn
+  Protected unten.i, oben.i, mitte.i
+  If breite <= 0 Or TextWidth(text) <= breite
+    *gekuerzt\s = text : ProcedureReturn
   EndIf
-  While Len(t) > 1 And TextWidth(t + "…") > breite
-    t = Left(t, Len(t) - 1)
+  unten = 1 : oben = Len(text) - 1
+  While unten < oben
+    mitte = (unten + oben + 1) / 2
+    If TextWidth(Left(text, mitte) + "…") <= breite : unten = mitte : Else : oben = mitte - 1 : EndIf
   Wend
-  *gekuerzt\s = t + "…"
+  *gekuerzt\s = Left(text, unten) + "…"
 EndProcedure
 
 Procedure ListeZeichnen(*l.Liste)
@@ -241,7 +257,7 @@ Procedure ListeZeichnen(*l.Liste)
   If *l\PfadH
   Box(0, 0, *l\Breite, *l\PfadH, IIfI(*l\Aktiv, Farbe\PfadAktiv, Farbe\PfadInaktiv))
   pfadText = PfadAnzeige(*l\Pfad, GetHomeDirectory())
-  If *l\Laedt : pfadText + "   · lädt …" : EndIf
+  If *l\Laedt And Not *l\LaedtStill : pfadText + "   · lädt …" : EndIf
   If *l\Filter <> "" : pfadText + "   · Filter: " + *l\Filter : EndIf
   DrawingFont(FontID(SchriftKlein))
   ListeTextKurz(pfadText, *l\Breite - Int(16 * S), @k)
@@ -352,14 +368,7 @@ Procedure ListeZeichnen(*l.Liste)
   If *l\FussH
   y = *l\Hoehe - *l\FussH
   Box(0, y, *l\Breite, *l\FussH, IIfI(*l\Aktiv, Farbe\PfadAktiv, Farbe\PfadInaktiv))
-  ForEach *l\Alle()
-    Select *l\Alle()\Typ
-      Case #Typ_Ordner : zaehlO + 1
-      Case #Typ_Link : zaehlL + 1
-      Default : zaehlD + 1
-    EndSelect
-  Next
-  fuss = FmtZaehler(zaehlO, zaehlD, zaehlL)
+  fuss = FmtZaehler(*l\ZaehlOrdner, *l\ZaehlDateien, *l\ZaehlLinks)
   If MapSize(*l\Korb())
     fuss + " · " + Str(MapSize(*l\Korb())) + " markiert"
     ziel = MapSize(*l\Korb()) - ListeKorbSichtbar(*l)

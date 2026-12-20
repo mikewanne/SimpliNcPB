@@ -168,7 +168,7 @@ Procedure.i EinstITermDa()
         name = DirectoryEntryName(d)
         If Left(name, 5) = "iTerm" And Right(name, 4) = ".app"
           pfad = ordner + name + "/Contents/Info.plist"
-          prog = RunProgram("/usr/bin/plutil", "-extract CFBundleIdentifier raw -o - " + Chr(34) + pfad + Chr(34), "", #PB_Program_Open | #PB_Program_Read)
+          prog = RunProgram("/usr/bin/plutil", "-extract CFBundleIdentifier raw -o - " + PfadArg(pfad), "", #PB_Program_Open | #PB_Program_Read)
           If prog
             ausgabe = ""
             While ProgramRunning(prog) Or AvailableProgramOutput(prog)

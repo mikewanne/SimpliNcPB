@@ -364,7 +364,7 @@ Procedure AktionEditor()
     SysClose(fd)
     Gehe(Aktiv, *l\Pfad, name)
   EndIf
-  RunProgram("/usr/bin/open", "-t " + Chr(34) + p + Chr(34), "")
+  RunProgram("/usr/bin/open", "-t " + PfadArg(p), "")
 EndProcedure
 
 Procedure AktionPacken()

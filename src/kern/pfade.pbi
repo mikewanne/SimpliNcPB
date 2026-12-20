@@ -6,6 +6,7 @@
 ;   PfadVerbinden(a, b)      "/a" + "b" → "/a/b"; ist b absolut, gilt b (wie os.path.join)
 ;   PfadName(p)              "/a/b.txt" → "b.txt", "/" → ""
 ;   PfadAnzeige(p, home)     "/Users/mike/Doku" → "~/Doku"
+;   PfadArg(p)               Pfad als EIN Argument für RunProgram (auch mit Leerzeichen, " und \ im Namen)
 
 EnableExplicit
 
@@ -67,4 +68,22 @@ Procedure.s PfadAnzeige(p.s, home.s)
     ProcedureReturn "~" + Mid(text, Len(h) + 1)
   EndIf
   ProcedureReturn text
+EndProcedure
+
+; Ein Pfad als genau EIN Argument für RunProgram. PureBasic zerlegt die Parameter wie Windows (gemessen 20.12.2026):
+; Text in Anführungszeichen ist ein Argument, \" ist ein Anführungszeichen im Text, und Rückstriche zählen nur
+; direkt vor einem Anführungszeichen als Maskierung (dort verdoppeln). Ohne das zerfiel ein Name mit " in zwei Teile.
+Procedure.s PfadArg(p.s)
+  Protected aus.s = Chr(34), i.i, n.i = Len(p), c.s, rueck.i = 0
+  For i = 1 To n
+    c = Mid(p, i, 1)
+    If c = "\"
+      rueck + 1
+    ElseIf c = Chr(34)
+      aus + RSet("", rueck * 2 + 1, "\") + Chr(34) : rueck = 0
+    Else
+      aus + RSet("", rueck, "\") + c : rueck = 0
+    EndIf
+  Next
+  ProcedureReturn aus + RSet("", rueck * 2, "\") + Chr(34)
 EndProcedure

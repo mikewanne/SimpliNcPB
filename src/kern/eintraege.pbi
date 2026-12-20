@@ -40,13 +40,18 @@ EndProcedure
 ; Vergleicht zwei Namen ohne Groß/klein; Ziffernfolgen zählen als Zahl (beliebig lang, ohne Überlauf, weil Ziffer für
 ; Ziffer verglichen wird). Gleicher Zahlenwert mit verschieden vielen führenden Nullen: weniger Nullen zuerst
 ; ("a1" < "a01"), damit die Ordnung eindeutig bleibt. Ergebnis 0 nur, wenn die Namen bis auf Groß/klein gleich sind.
-Procedure.i EtrVergleichNatuerlich(a.s, b.s)
-  Protected la.s = LCase(a), lb.s = LCase(b)
-  Protected *pa.Character = @la, *pb.Character = @lb
+; Kern: beide Texte sind schon kleingeschrieben (Zeiger auf die Zeichen; 0 = leerer Text). Das Sortieren ruft ihn mit
+; einmal vorbereiteten Schlüsseln – sonst entstünden je Vergleich zwei neue Texte (gemessen 20.12.2026).
+Procedure.i EtrVergleichKlein(*pa.Character, *pb.Character)
   Protected *sa.Character, *sb.Character
   Protected nullenA.i, nullenB.i, laengeA.i, laengeB.i, nullenUnterschied.i, i.i
   Protected ca.i, cb.i
 
+  If *pa = 0 Or *pb = 0
+    If *pa And *pa\c <> 0 : ProcedureReturn 1 : EndIf
+    If *pb And *pb\c <> 0 : ProcedureReturn -1 : EndIf
+    ProcedureReturn 0
+  EndIf
   While *pa\c <> 0 And *pb\c <> 0
     If EtrIstZiffer(*pa\c) And EtrIstZiffer(*pb\c)
       nullenA = 0 : nullenB = 0
@@ -82,6 +87,11 @@ Procedure.i EtrVergleichNatuerlich(a.s, b.s)
   If *pa\c = 0 And *pb\c <> 0 : ProcedureReturn -1 : EndIf
   If *pa\c <> 0 And *pb\c = 0 : ProcedureReturn 1 : EndIf
   ProcedureReturn nullenUnterschied
+EndProcedure
+
+Procedure.i EtrVergleichNatuerlich(a.s, b.s)
+  Protected la.s = LCase(a), lb.s = LCase(b)
+  ProcedureReturn EtrVergleichKlein(@la, @lb)
 EndProcedure
 
 ; --- Art ---------------------------------------------------------------------------------------------------------------
@@ -149,6 +159,27 @@ Procedure.i EtrVergleichEintraege(*a.Eintrag, *b.Eintrag, spalte.i, aufsteigend.
   ProcedureReturn erg
 EndProcedure
 
+; Wie EtrVergleichEintraege, aber über die beim Sortieren vorbereiteten Schlüssel (gleiche Reihenfolge, viel schneller).
+Procedure.i EtrVergleichIndex(Array alle.Eintrag(1), Array klein.s(1), Array art.s(1), Array rang.i(1), a.i, b.i, spalte.i, aufsteigend.i)
+  Protected erg.i
+  If rang(a) <> rang(b)
+    If rang(a) < rang(b) : ProcedureReturn -1 : EndIf
+    ProcedureReturn 1
+  EndIf
+  If rang(a) = 0 : ProcedureReturn 0 : EndIf
+  Select spalte
+    Case #Spalte_Art
+      erg = EtrVergleichKlein(@art(a), @art(b))
+    Case #Spalte_Groesse
+      If rang(a) = 2 : erg = EtrVergleichQuad(alle(a)\Groesse, alle(b)\Groesse) : EndIf
+    Case #Spalte_Datum
+      erg = EtrVergleichQuad(alle(a)\Datum, alle(b)\Datum)
+  EndSelect
+  If erg = 0 : erg = EtrVergleichKlein(@klein(a), @klein(b)) : EndIf
+  If Not aufsteigend : erg = -erg : EndIf
+  ProcedureReturn erg
+EndProcedure
+
 ; Sortiert stabil (Mischen von Teilfolgen über ein Indexfeld). SortStructuredList taugt hier nicht: es kennt nur einen
 ; Schlüssel, keine natürliche Reihenfolge und keine Gruppen.
 Procedure EtrSortieren(List e.Eintrag(), spalte.i, aufsteigend.i)
@@ -157,10 +188,16 @@ Procedure EtrSortieren(List e.Eintrag(), spalte.i, aufsteigend.i)
   Dim alle.Eintrag(n - 1)
   Dim idx.i(n - 1)
   Dim hilf.i(n - 1)
+  Dim klein.s(n - 1)                    ; Name kleingeschrieben – einmal je Eintrag statt je Vergleich
+  Dim art.s(n - 1)                      ; Art kleingeschrieben (nur beim Sortieren nach Art gefüllt)
+  Dim rang.i(n - 1)
   i = 0
   ForEach e()
     alle(i) = e()
     idx(i) = i
+    klein(i) = LCase(e()\Name)
+    rang(i) = EtrRang(@e())
+    If spalte = #Spalte_Art : art(i) = LCase(EtrArt(@e())) : EndIf
     i + 1
   Next
   breite = 1
@@ -173,7 +210,7 @@ Procedure EtrSortieren(List e.Eintrag(), spalte.i, aufsteigend.i)
       If bis > n : bis = n : EndIf
       l = von : r = mitte : k = von
       While l < mitte And r < bis
-        If EtrVergleichEintraege(@alle(idx(r)), @alle(idx(l)), spalte, aufsteigend) < 0
+        If EtrVergleichIndex(alle(), klein(), art(), rang(), idx(r), idx(l), spalte, aufsteigend) < 0
           hilf(k) = idx(r) : r + 1
         Else
           hilf(k) = idx(l) : l + 1

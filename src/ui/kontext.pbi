@@ -103,7 +103,7 @@ Procedure AgentTerminalOeffnen(agent.s, ordner.s, argumente.s, terminal.s)
   bDatei = sDatei + ".cmd"
   f = CreateFile(#PB_Any, sDatei, #PB_UTF8) : If f : WriteString(f, skript, #PB_UTF8) : CloseFile(f) : EndIf
   f = CreateFile(#PB_Any, bDatei, #PB_UTF8) : If f : WriteString(f, befehl, #PB_UTF8) : CloseFile(f) : EndIf
-  RunProgram("/usr/bin/osascript", Chr(34) + sDatei + Chr(34) + " " + Chr(34) + bDatei + Chr(34), "")
+  RunProgram("/usr/bin/osascript", PfadArg(sDatei) + " " + PfadArg(bDatei), "")
 EndProcedure
 
 ; --- Auswahl ---------------------------------------------------------------------------------------------------------
@@ -318,9 +318,9 @@ Procedure.i KontextEreignis(m.i)
     Case #K_Info : AktionInfo()
     Case #K_Bearbeiten
       If Einst\Editor <> ""
-        RunProgram("/usr/bin/open", "-a " + Chr(34) + Einst\Editor + Chr(34) + " " + Chr(34) + KontextGeklickt + Chr(34), "")
+        RunProgram("/usr/bin/open", "-a " + PfadArg(Einst\Editor) + " " + PfadArg(KontextGeklickt), "")
       Else
-        RunProgram("/usr/bin/open", "-t " + Chr(34) + KontextGeklickt + Chr(34), "")
+        RunProgram("/usr/bin/open", "-t " + PfadArg(KontextGeklickt), "")
       EndIf
     Case #K_Umbenennen : AktionUmbenennen()
     Case #K_NurKopieren, #K_NurVerschieben

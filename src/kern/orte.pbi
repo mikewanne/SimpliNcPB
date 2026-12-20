@@ -2,6 +2,7 @@
 ; Kein Zugriff auf Inhalte von Laufwerken: /Volumes bzw. /proc/mounts werden nur gelistet (Netzlaufwerke können
 ; hängen). Der freie Speicher (df) läuft im Aufrufer-Thread – darum OrtFreiErmitteln nur aus einem Thread aufrufen.
 EnableExplicit
+XIncludeFile "pfade.pbi"            ; PfadArg für den df-Aufruf
 
 Enumeration OrtGruppe
   #Gruppe_Laufwerke
@@ -118,7 +119,7 @@ EndProcedure
 ; Ermittelt den freien Speicher für pfad (blockiert bis df fertig ist – nur aus einem Thread aufrufen).
 Procedure.i OrtFreiErmitteln(pfad.s, *frei.Quad, *gesamt.Quad)
   Protected p, ausgabe.s, ok = #False
-  p = RunProgram("/bin/df", "-Pk " + Chr(34) + pfad + Chr(34), "", #PB_Program_Open | #PB_Program_Read | #PB_Program_Error | #PB_Program_Hide)
+  p = RunProgram("/bin/df", "-Pk " + PfadArg(pfad), "", #PB_Program_Open | #PB_Program_Read | #PB_Program_Error | #PB_Program_Hide)
   If p = 0 : ProcedureReturn #False : EndIf
   While ProgramRunning(p) Or AvailableProgramOutput(p)
     If AvailableProgramOutput(p)
