@@ -412,6 +412,42 @@ Procedure ListeMarkSetzen(*l.Liste, zeile.i, an.i)
   EndIf
 EndProcedure
 
+; Bewegung bei gedrückter Taste (Rollbalken, Spaltengrenze, Umschalt+Ziehen, Drag-Schwelle). mx/my in Pixeln.
+Procedure.i ListeBewegung(*l.Liste, mx.i, my.i)
+  Protected d, a, b, zeile, sicht = ListeSichtZeilen(*l), S.d = *l\S
+  If S <= 0 : S = 1 : EndIf
+      If *l\ZiehRollen
+    d = ((my - *l\ZiehRollY) * *l\Anzahl) / MaxI(1, *l\Hoehe - *l\PfadH - *l\KopfH - *l\FussH)
+    *l\Oben = ClampI(*l\ZiehRollOben + d, 0, MaxI(0, *l\Anzahl - sicht))
+    *l\Cursor = ClampI(*l\Cursor, *l\Oben, MinI(*l\Anzahl - 1, *l\Oben + sicht - 1))
+    ProcedureReturn #LA_Neuzeichnen
+  EndIf
+  If *l\ZiehSpalte
+    d = Int((mx - *l\ZiehStartX) / S)
+    ; Grenze ändert nur ihre beiden Nachbarn; links von Grenze 1 steht Name (nimmt den Rest)
+    Select *l\ZiehSpalte
+      Case 1 : LBreiteArt = MaxI(#L_MinSpalte, *l\ZiehStartBreiteB - d)
+      Case 2
+        a = *l\ZiehStartBreiteA + d : b = *l\ZiehStartBreiteB - d
+        If a >= #L_MinSpalte And b >= #L_MinSpalte : LBreiteArt = a : LBreiteGroesse = b : EndIf
+      Case 3
+        a = *l\ZiehStartBreiteA + d : b = *l\ZiehStartBreiteB - d
+        If a >= #L_MinSpalte And b >= #L_MinSpalte : LBreiteGroesse = a : LBreiteDatum = b : EndIf
+    EndSelect
+    ProcedureReturn #LA_BreiteGeaendert
+  EndIf
+  If *l\ZiehKandidat >= 0 And *l\ZiehMark < 0
+    If Abs(mx - *l\ZiehX) + Abs(my - *l\ZiehY) > Int(8 * S) : ProcedureReturn #LA_ZiehenStart : EndIf
+    ProcedureReturn #LA_Nichts
+  EndIf
+  If *l\ZiehMark >= 0
+    zeile = ListeZeileBei(*l, my)
+    If zeile >= 0 : ListeMarkSetzen(*l, zeile, *l\ZiehMark) : ProcedureReturn #LA_MarkGeaendert : EndIf
+  EndIf
+  ProcedureReturn #LA_Nichts
+
+EndProcedure
+
 ; Verarbeitet ein Canvas-Ereignis. Rückgabe: #LA_*
 Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
   Protected mx, my, zeile, grenze, umschalt, d, sicht, spalte, a, b, S.d = *l\S
@@ -467,35 +503,7 @@ Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
         ProcedureReturn #LA_Nichts
       EndIf
       ListeMaus(*l, fenster, @mx, @my)
-      If *l\ZiehRollen
-        d = ((my - *l\ZiehRollY) * *l\Anzahl) / MaxI(1, *l\Hoehe - *l\PfadH - *l\KopfH - *l\FussH)
-        *l\Oben = ClampI(*l\ZiehRollOben + d, 0, MaxI(0, *l\Anzahl - sicht))
-        *l\Cursor = ClampI(*l\Cursor, *l\Oben, MinI(*l\Anzahl - 1, *l\Oben + sicht - 1))
-        ProcedureReturn #LA_Neuzeichnen
-      EndIf
-      If *l\ZiehSpalte
-        d = Int((mx - *l\ZiehStartX) / S)
-        ; Grenze ändert nur ihre beiden Nachbarn; links von Grenze 1 steht Name (nimmt den Rest)
-        Select *l\ZiehSpalte
-          Case 1 : LBreiteArt = MaxI(#L_MinSpalte, *l\ZiehStartBreiteB - d)
-          Case 2
-            a = *l\ZiehStartBreiteA + d : b = *l\ZiehStartBreiteB - d
-            If a >= #L_MinSpalte And b >= #L_MinSpalte : LBreiteArt = a : LBreiteGroesse = b : EndIf
-          Case 3
-            a = *l\ZiehStartBreiteA + d : b = *l\ZiehStartBreiteB - d
-            If a >= #L_MinSpalte And b >= #L_MinSpalte : LBreiteGroesse = a : LBreiteDatum = b : EndIf
-        EndSelect
-        ProcedureReturn #LA_BreiteGeaendert
-      EndIf
-      If *l\ZiehKandidat >= 0 And *l\ZiehMark < 0
-        If Abs(mx - *l\ZiehX) + Abs(my - *l\ZiehY) > Int(8 * S) : ProcedureReturn #LA_ZiehenStart : EndIf
-        ProcedureReturn #LA_Nichts
-      EndIf
-      If *l\ZiehMark >= 0
-        zeile = ListeZeileBei(*l, my)
-        If zeile >= 0 : ListeMarkSetzen(*l, zeile, *l\ZiehMark) : ProcedureReturn #LA_MarkGeaendert : EndIf
-      EndIf
-      ProcedureReturn #LA_Nichts
+      ProcedureReturn ListeBewegung(*l, mx, my)
 
     Case #PB_EventType_LeftButtonUp
       If *l\ZiehSpalte : *l\ZiehSpalte = 0 : ProcedureReturn #LA_BreiteGeaendert : EndIf
@@ -563,4 +571,18 @@ Procedure ListeNeu(*l.Liste, gadget.i, seite.i)
   *l\MausEinheit = -1
   *l\SortAuf = #True
   *l\S = 1
+EndProcedure
+
+; Nach einem DragStart liefert macOS keine Mausbewegungen mehr: selbst abfragen, solange die Taste gedrückt ist.
+Procedure ListeVerfolgen(*l.Liste, fenster.i)
+  Protected gx = GadgetX(*l\Gadget, #PB_Gadget_WindowCoordinate), gy = GadgetY(*l\Gadget, #PB_Gadget_WindowCoordinate)
+  Protected wx, wy, a
+  While CocoaMessage(0, 0, "NSEvent pressedMouseButtons") & 1
+    wx = WindowMouseX(fenster) : wy = WindowMouseY(fenster)
+    If wx >= 0 And wy >= 0
+      a = ListeBewegung(*l, Int((wx - gx) * *l\S), Int((wy - gy) * *l\S))
+      If a <> #LA_Nichts : ListeZeichnen(*l) : EndIf
+    EndIf
+    Delay(16)
+  Wend
 EndProcedure

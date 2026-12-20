@@ -34,27 +34,26 @@ Das Wiki ist `~/Projects/Wissen/programmieren/purebasic/`. **Sofort** eintragen,
 - im Projekt getesteter, wiederverwendbarer Baustein → `bausteine/` samt Tests, mit Verweis auf dieses Projekt
   (Kandidaten: einstellungen.pbi, orte.pbi `OrtDfAuswerten`, leser.pbi, später die Canvas-Liste)
 
-## Stand (20.12.2026, Version 0.3.0 = Stufe 1–3, nur macOS – Mike: „Linux ist noch nicht relevant“)
+## Stand (20.12.2026, Version 0.3.0, nur macOS – Mike: „Linux ist noch nicht relevant“)
+App 2,7 MB · 4.828 Zeilen PureBasic · 1.906 Zeilen Tests.
 - **geprüft und läuft:**
-  - 66 PureUnit-Tests grün: kern 58 und posix 8, dazu der Rauchtest für den Auftragsmotor.
-  - GUI-Selbsttest mit 30 Prüfungen (`./tests/selbsttest.sh`):
-    - Navigation, Sortierung, Filter, Korb, Anordnung, Einstellungen, Cache
-    - Kopieren, Konflikt „Beide behalten“, Verschieben, Papierkorb, Packen, Auspacken
-    - keine Zwischendateien übrig
-  - Bildschirmfotos aller Ansichten sowie von Auftragsfenster und Konfliktdialog (`./tests/selbsttest.sh --zeigen --dialoge`).
-  - Echte Mausklicks: Cursor, Umschalt+Markieren, Doppelklick.
-- **gebaut, nicht ausprobiert:**
-  - Drag&Drop mit echter Maus. Der Test kollidierte mit einem parallel laufenden Helfer-Test und ist zu wiederholen.
-  - Dialoge per Hand: Umbenennen mit Teilauswahl, Neu, Info, Packen, Beenden mit laufenden Aufträgen, Stopp,
-    Endgültig-Löschen-Frage.
-  - RAR (braucht 7zz).
-  - Einstellungsfenster, Stern-Menü, Kontextmenü, Spalten und Teilung ziehen, Tastatur.
-  - Mac-Datenschutzabfragen.
+  - **111 PureUnit-Tests grün:** Kern 58, Systemschicht 9, Rauchtest 1 und Auftragsmotor 43 (von Sonnet, deckte 3
+    echte Fehler auf, alle behoben).
+  - **GUI-Selbsttest mit 30 Prüfungen** (`./tests/selbsttest.sh`): Navigation, Sortierung, Filter, Korb, Anordnung,
+    Einstellungen, Cache, Kopieren, Konflikt, Verschieben, Papierkorb, Packen, Auspacken, keine Reste.
+  - **Echte Mausereignisse:** Klick, Umschalt+Klick, Doppelklick, Umschalt+Ziehen-Markieren, Start eines Datei-Drags.
+  - **Bildschirmfotos:** alle Ansichten, Auftragsfenster, Konfliktdialog.
+- **gebaut, nicht ausprobiert (Abnahme durch Mike):**
+  - **Ablegen** bei Drag&Drop, zwischen den Seiten und vom Finder. Künstliche Mausereignisse lösen auf dem Mac kein
+    Ablegen aus, das ist im Wiki dokumentiert.
+  - Spaltenbreiten und Teilung ziehen (über die neue eigene Mausverfolgung).
+  - Dialoge per Hand (Umbenennen, Neu, Info, Packen, Beenden mit Aufträgen, Stopp, Endgültig löschen), RAR,
+    Einstellungsfenster, Stern- und Kontextmenü, Tastatur, Datenschutzabfragen.
 - **kaputt oder fehlt:**
   - Der erste Klick in das inaktive Fenster aktiviert nur.
-  - Umlaute (NFD) beim Sortieren und Filtern ungeprüft.
-  - Kein eigenes Drag-Vorschaubild (die System-Vorschau wird gezeigt).
-  - Netzwerk-Lesezeichen (SMB) aus SimpliNC fehlen. Eingehängte Laufwerke erscheinen unter „Laufwerke“.
+  - Kein eigenes Drag-Vorschaubild.
+  - Keine SMB-Lesezeichen.
+  - TAR-Archive mit Links sind ungeprüft (Link-Erkennung gibt es nur für ZIP).
 
 ## Start und Prüfen
 - Bauen: `./build.sh` → `build/SimpliNC PB.app` (öffnen mit `open "build/SimpliNC PB.app"`)
@@ -62,11 +61,11 @@ Das Wiki ist `~/Projects/Wissen/programmieren/purebasic/`. **Sofort** eintragen,
 - Ereignisse mitschreiben: `SIMPLINC_PB_EREIGNISSE=1`
 
 ## Nächste Schritte
-1. Drag&Drop-Klicktest wiederholen.
-2. Ergebnisse der gründlichen Motor-Tests (Sonnet) einarbeiten.
-3. Mike nimmt ab (Liste oben).
+1. Mike nimmt ab (Liste oben, vor allem Drag&Drop und Dialoge).
+2. Danach ins Dock (Entscheidung 7).
 
 ## Verlauf
+- 20.12.2026 · Claude + Sonnet · 3 Motorfehler aus Sonnet-Tests behoben (Symlink-Ziel, unerlaubtes Ersetzen, ZIP-Links + PB-Zählfehler), DragStart gebunden + eigene Mausverfolgung, NFC-Filter, Zeitzone
 - 20.12.2026 · Claude + Sonnet · Stufe 2+3 (0.3.0): Systemschicht posix, Auftragsmotor nach DeepSeek-Prüfung (RENAME_EXCL, Byte-Prüfung, Journal, Einzelinstanz), Dialoge, Auftragsfenster, Drag&Drop, Cache, Terminal
 - 20.12.2026 · Claude · Stufe 1 (0.1.0) gebaut: Liste, Seitenleiste, Hauptfenster, GUI-Selbsttest, Klicktests; 6 neue Erkenntnisse ins Wiki
 - 20.12.2026 · Claude + Sonnet-Helfer · Interview, Plan mit DeepSeek-Prüfung, Kern-Bausteine mit Tests

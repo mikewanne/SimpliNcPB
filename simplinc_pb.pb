@@ -110,6 +110,7 @@ Global Dim Ausstehend.s(1)        ; Cursorname nach dem nächsten Einlesen
 Global GriffZiehen.i
 Global Selbsttest.i, SelbsttestOrdner.s, SelbsttestSchritt.i, SelbsttestFehler.i
 Global Beenden.i
+Global EreignisProtokoll.i = Bool(GetEnvironmentVariable("SIMPLINC_PB_EREIGNISSE") = "1")
 
 #LeisteFilterH = 26
 #LeisteFreiH = 22
@@ -554,8 +555,32 @@ Procedure ZiehenStarten(s.i)
     text = p
   EndIf
   DragQuelle = s : DragText = text
-  DragFiles(text, #PB_Drag_Copy)
+  Protected ergebnis = DragFiles(text, #PB_Drag_Copy)
   DragEnde = ElapsedMilliseconds()
+  If EreignisProtokoll : PrintN("DragFiles Ergebnis " + Str(ergebnis) + " für " + text) : EndIf
+EndProcedure
+
+Procedure.i EinstListeBreitenGeaendert()
+  ProcedureReturn #True
+EndProcedure
+
+; macOS: DragStart muss sofort im Ereignis behandelt werden (BindGadgetEvent), sonst ist es zu spät und die
+; Bewegungen danach gehen verloren (Handbuch CanvasGadget/ExplorerList, geprüft mit echten Mausereignissen 20.12.2026)
+Procedure ListeDragStartGebunden()
+  Protected s = Bool(EventGadget() = #G_ListeR), *l.Liste = @Seite(s)
+  If EreignisProtokoll : PrintN("DragStart gebunden Seite " + Str(s) + " Kandidat " + Str(*l\ZiehKandidat)) : EndIf
+  If *l\ZiehKandidat >= 0 And *l\ZiehMark < 0 And *l\ZiehSpalte = 0 And Not *l\ZiehRollen
+    ZiehenStarten(s)
+  ElseIf *l\ZiehMark >= 0 Or *l\ZiehSpalte Or *l\ZiehRollen
+    ; Nach DragStart liefert macOS keine Bewegungen mehr – selbst verfolgen, solange die Taste gedrückt ist
+    ListeVerfolgen(*l, #Fenster)
+    If EinstListeBreitenGeaendert() : ListenZeichnen() : EndIf
+  EndIf
+EndProcedure
+
+Declare GriffVerfolgen()
+Procedure GriffDragStartGebunden()
+  GriffVerfolgen()
 EndProcedure
 
 Procedure.i OptionGedrueckt()
@@ -575,6 +600,7 @@ Procedure AblegenVerarbeiten()
     If p <> "" And FileSize(p) <> -1 : AddElement(q()) : q() = PfadNormal(p) : EndIf
   Next
   intern = Bool(DragQuelle >= 0 And text = DragText And ElapsedMilliseconds() - DragEnde < 3000)
+  If EreignisProtokoll : PrintN("Ablegen auf Gadget " + Str(g) + " intern " + Str(intern) + " Aktion " + Str(EventDropAction()) + " Dateien " + text) : EndIf
   Select g
     Case #G_Leiste
       ForEach q()
@@ -596,8 +622,11 @@ Procedure AblegenVerarbeiten()
   DragQuelle = -1
 EndProcedure
 
+Procedure AblegenGebunden()
+  If Not DialogOffen : AblegenVerarbeiten() : EndIf
+EndProcedure
+
 ; --- Ereignisse der Listen -------------------------------------------------------------------------------------------
-Global EreignisProtokoll.i = Bool(GetEnvironmentVariable("SIMPLINC_PB_EREIGNISSE") = "1")
 Procedure ListenEreignis(s.i, typ.i)
   Protected a = ListeEreignis(@Seite(s), #Fenster, typ)
   If EreignisProtokoll And typ <> #PB_EventType_MouseMove
@@ -616,6 +645,18 @@ Procedure ListenEreignis(s.i, typ.i)
     Case #LA_Neuzeichnen, #LA_MarkGeaendert : ListeZeichnen(@Seite(s))
     Case #LA_ZiehenStart : ZiehenStarten(s)
   EndSelect
+EndProcedure
+
+Declare GriffEreignis(typ.i)
+Procedure GriffVerfolgen()
+  ; Teiler ziehen: Mausposition selbst abfragen, solange die linke Taste gedrückt ist
+  GriffZiehen = #True
+  While CocoaMessage(0, 0, "NSEvent pressedMouseButtons") & 1
+    GriffEreignis(#PB_EventType_MouseMove)
+    Delay(16)
+  Wend
+  GriffZiehen = #False
+  Speichern()
 EndProcedure
 
 Procedure GriffEreignis(typ.i)
@@ -810,7 +851,7 @@ Procedure SelbsttestWeiter()
     Case 75
       If ProgramParameter(3) = "--dialoge" And IsWindow(#D_Fenster) : PostEvent(#PB_Event_CloseWindow, #D_Fenster, 0) : EndIf
     Case 90
-      If ProgramParameter(2) = "--zeigen"
+      If ProgramParameter(3) = "--dialoge"
         ResizeWindow(#Fenster, #PB_Ignore, #PB_Ignore, 760, 820) : Anordnen()
       EndIf
     Default
@@ -909,6 +950,11 @@ Procedure Starten()
     MenuItem(#MP_Auftraege, "Aufträge …")
   EndIf
 
+  BindGadgetEvent(#G_ListeL, @ListeDragStartGebunden(), #PB_EventType_DragStart)
+  BindGadgetEvent(#G_ListeR, @ListeDragStartGebunden(), #PB_EventType_DragStart)
+  BindGadgetEvent(#G_Griff, @GriffDragStartGebunden(), #PB_EventType_DragStart)
+  ; Ablegen ebenfalls gebunden: findet es während eines (gebundenen) DragFiles statt, erreicht es die Hauptschleife nicht
+  BindEvent(#PB_Event_GadgetDrop, @AblegenGebunden(), #Fenster)
   EnableGadgetDrop(#G_ListeL, #PB_Drop_Files, #PB_Drag_Copy | #PB_Drag_Move)
   EnableGadgetDrop(#G_ListeR, #PB_Drop_Files, #PB_Drag_Copy | #PB_Drag_Move)
   EnableGadgetDrop(#G_Leiste, #PB_Drop_Files, #PB_Drag_Copy | #PB_Drag_Link)
@@ -982,8 +1028,6 @@ Procedure Verarbeite(ev.i)
       AddElement(FragenOffen()) : FragenOffen() = EventData()
     Case #Ereignis_AuftragFertig
       AktionAuftragFertig(EventData())
-    Case #PB_Event_GadgetDrop
-      If Not DialogOffen : AblegenVerarbeiten() : EndIf
     Case #PB_Event_Gadget
       If DialogOffen : ProcedureReturn : EndIf
       g = EventGadget() : typ = EventType()
