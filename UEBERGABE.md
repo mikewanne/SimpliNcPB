@@ -27,9 +27,17 @@ Zweck: erstes echtes PureBasic-Projekt, prüft die neue Kette `pb check/run/buil
 6. **Lesezeichen aus SimpliNC einmalig und nur lesend übernehmen.** Alles andere startet mit Standardwerten.
 7. **Ablage:** `build/SimpliNC PB.app` im Projekt. Ins Dock erst nach Mikes Abnahme von Stufe 1.
 
+## Wissen sichern (Mike, 20.12.2026: „Erkenntnisse und Lösungen gehören ins Wiki“)
+Das Wiki ist `~/Projects/Wissen/programmieren/purebasic/`. **Sofort** eintragen, nicht erst am Ende:
+- gelöster Fehler → `PROBLEME.md` (Symptom, Ursache, Lösung)
+- neue Falle → `FALLSTRICKE.md` mit [Geprüft] und Ausgabe
+- im Projekt getesteter, wiederverwendbarer Baustein → `bausteine/` samt Tests, mit Verweis auf dieses Projekt
+  (Kandidaten: einstellungen.pbi, orte.pbi `OrtDfAuswerten`, leser.pbi, später die Canvas-Liste)
+
 ## Stand
-- geprüft und läuft: –
-- gebaut, nicht ausprobiert: –
+- geprüft und läuft: Kern-Bausteine mit 58 PureUnit-Tests, alle grün (`for t in tests/test_*.pb; do pb test $t; done`).
+  Dazu gehören format, eintraege, pfade und anordnung (Sonnet, 46 Tests) sowie einstellungen und orte (Claude, 12).
+- gebaut, nicht ausprobiert: src/kern/leser.pbi (Thread-Leser), src/ui/thema.pbi
 - kaputt oder fehlt: alles (noch kein Code)
 
 ## Nächste Schritte
@@ -38,4 +46,5 @@ Zweck: erstes echtes PureBasic-Projekt, prüft die neue Kette `pb check/run/buil
 3. Plan mit DeepSeek-Prüfung, dann bauen.
 
 ## Verlauf
+- 20.12.2026 · Claude + Sonnet-Helfer · Interview, Plan mit DeepSeek-Prüfung, Kern-Bausteine mit Tests
 - 20.12.2026 · Claude · Ordner und Übergabe angelegt, Funktionsumfang von SimpliNC gesichtet (README, 10.133 Zeilen Python).

@@ -13,6 +13,7 @@ ProcedureUnit Groesse_Einheitenwechsel_bei_1024()
   AssertString(FmtGroesse(1536), "1,5 KB")
   AssertString(FmtGroesse(1048576), "1,0 MB")
   AssertString(FmtGroesse(1073741824), "1,0 GB")
+  AssertString(FmtGroesse(51200), "50,0 KB", "zweistellig behält die Nachkommastelle")
 EndProcedureUnit
 
 ProcedureUnit Groesse_Beispiel_aus_der_Aufgabe()
