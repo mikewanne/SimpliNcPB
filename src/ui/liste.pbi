@@ -46,6 +46,7 @@ Structure Liste
   ZiehStartX.i
   ZiehStartBreiteA.i
   ZiehStartBreiteB.i
+  ZiehLinks.i               ; Spalte links der gezogenen Grenze: 0 Name, 1 Art, 2 Größe
   ZiehRollen.i              ; Rollbalken wird gezogen
   ZiehRollY.i
   ZiehRollOben.i
@@ -75,7 +76,7 @@ Global LKoepfe.i = #True, LPfadzeile.i = #True, LFusszeile.i = #True
 Global LFreiText.s                  ; „Frei x / y“ für die Fußzeile der aktiven Seite
 Global LHeute.q                ; Zeitpunkt „jetzt“ fürs Datumsformat (beim Zeichnen gesetzt)
 
-#L_MinSpalte = 36              ; Punkte
+#L_MinSpalte = #Ano_SpalteMin  ; Punkte (Original P-19: 56)
 #L_IconB = 18
 
 Procedure.s ListeVoll(*l.Liste, name.s)
@@ -179,16 +180,30 @@ Procedure ListeCursorZeigen(*l.Liste)
   *l\Oben = ClampI(*l\Oben, 0, MaxI(0, *l\Anzahl - sicht))
 EndProcedure
 
-; Spalten-x (Pixel): gibt die linken Kanten zurück; Name nimmt den Rest.
+; Wirksame Spaltenbreiten dieser Liste in Punkten: Benutzerbreiten, in den Platz eingepasst (AnoSpaltenPassen).
+; Ausgeblendete Spalten haben 0. Rückgabe #True, wenn die Schrumpf-Automatik greift.
+Procedure.i ListeBreiten(*l.Liste, *name.Integer, *art.Integer, *gr.Integer, *dat.Integer)
+  Protected S.d = *l\S
+  If S <= 0 : S = 1 : EndIf
+  *art\i = IIfI(LZeigeArt, LBreiteArt, 0)
+  *gr\i = IIfI(LZeigeGroesse, LBreiteGroesse, 0)
+  *dat\i = IIfI(LZeigeDatum, LBreiteDatum, 0)
+  ProcedureReturn AnoSpaltenPassen(Int((*l\Breite - *l\RollB) / S), *name, *art, *gr, *dat)
+EndProcedure
+
+; Spalten-x (Pixel): gibt die linken Kanten zurück. Name nimmt den Rest; ist die Liste zu schmal, geben die Spalten
+; Breite ab (Original P-25). Vorher lagen die Spalten dann über dem Namen (Mike 20.12.2026, Bild).
 Procedure ListeSpalten(*l.Liste, *xArt.Integer, *xGr.Integer, *xDat.Integer, *ende.Integer)
-  Protected S.d = *l\S, rechts = *l\Breite - *l\RollB
-  Protected bDat = IIfI(LZeigeDatum, Int(LBreiteDatum * S), 0)
-  Protected bGr = IIfI(LZeigeGroesse, Int(LBreiteGroesse * S), 0)
-  Protected bArt = IIfI(LZeigeArt, Int(LBreiteArt * S), 0)
-  *ende\i = rechts
-  *xDat\i = rechts - bDat
-  *xGr\i = *xDat\i - bGr
-  *xArt\i = *xGr\i - bArt
+  Protected S.d = *l\S, rechts = *l\Breite - *l\RollB, name, art, gr, dat, bArt, bGr, bDat, nameB
+  If S <= 0 : S = 1 : EndIf
+  ListeBreiten(*l, @name, @art, @gr, @dat)
+  bArt = Int(art * S) : bGr = Int(gr * S) : bDat = Int(dat * S)
+  nameB = rechts - bArt - bGr - bDat                    ; passt alles, endet die letzte Spalte genau am Rand
+  If nameB < Int(name * S) : nameB = Int(name * S) : EndIf   ; sonst bleibt der Name, rechts wird abgeschnitten
+  *xArt\i = nameB
+  *xGr\i = *xArt\i + bArt
+  *xDat\i = *xGr\i + bGr
+  *ende\i = *xDat\i + bDat
 EndProcedure
 
 ; --- Zeichnen --------------------------------------------------------------------------------------------------------
@@ -216,9 +231,11 @@ EndProcedure
 ; gemessen 20.12.2026).
 Procedure ListeTextKurz(text.s, breite.i, *gekuerzt.String)
   Protected unten.i, oben.i, mitte.i
-  If breite <= 0 Or TextWidth(text) <= breite
+  If breite <= 0 : *gekuerzt\s = "" : ProcedureReturn : EndIf      ; kein Platz: nichts (vorher lief der ganze Text über)
+  If TextWidth(text) <= breite
     *gekuerzt\s = text : ProcedureReturn
   EndIf
+  If TextWidth("…") > breite : *gekuerzt\s = "" : ProcedureReturn : EndIf
   unten = 1 : oben = Len(text) - 1
   While unten < oben
     mitte = (unten + oben + 1) / 2
@@ -269,24 +286,30 @@ Procedure ListeZeichnen(*l.Liste)
   If *l\KopfH
   Box(0, y, *l\Breite, *l\KopfH, Farbe\Kopf)
   Line(0, y + *l\KopfH - 1, *l\Breite, 1, Farbe\Trenner)
+  ClipOutput(0, y, *l\Breite - *l\RollB, *l\KopfH)
   ty = y + (*l\KopfH - TextHeight("Ä")) / 2
   txt = "Name" : If *l\SortSpalte = #Spalte_Name : txt + IIfS(*l\SortAuf, " ▲", " ▼") : EndIf
-  DrawText(Int(8 * S), ty, txt, Farbe\KopfText)
+  ListeTextKurz(txt, xArt - Int(12 * S), @k)
+  DrawText(Int(8 * S), ty, k\s, Farbe\KopfText)
   If LZeigeArt
     txt = "Art" : If *l\SortSpalte = #Spalte_Art : txt + IIfS(*l\SortAuf, " ▲", " ▼") : EndIf
-    DrawText(xArt + Int(6 * S), ty, txt, Farbe\KopfText)
+    ListeTextKurz(txt, xGr - xArt - Int(10 * S), @k)
+    DrawText(xArt + Int(6 * S), ty, k\s, Farbe\KopfText)
     Line(xArt, y + Int(3 * S), 1, *l\KopfH - Int(6 * S), Farbe\Trenner)
   EndIf
   If LZeigeGroesse
     txt = "Größe" : If *l\SortSpalte = #Spalte_Groesse : txt + IIfS(*l\SortAuf, " ▲", " ▼") : EndIf
-    DrawText(xDat - Int(8 * S) - TextWidth(txt), ty, txt, Farbe\KopfText)
+    ListeTextKurz(txt, xDat - xGr - Int(14 * S), @k)
+    DrawText(xDat - Int(8 * S) - TextWidth(k\s), ty, k\s, Farbe\KopfText)
     Line(xGr, y + Int(3 * S), 1, *l\KopfH - Int(6 * S), Farbe\Trenner)
   EndIf
   If LZeigeDatum
     txt = "Datum" : If *l\SortSpalte = #Spalte_Datum : txt + IIfS(*l\SortAuf, " ▲", " ▼") : EndIf
-    DrawText(xDat + Int(8 * S), ty, txt, Farbe\KopfText)
+    ListeTextKurz(txt, ende - xDat - Int(12 * S), @k)
+    DrawText(xDat + Int(8 * S), ty, k\s, Farbe\KopfText)
     Line(xDat, y + Int(3 * S), 1, *l\KopfH - Int(6 * S), Farbe\Trenner)
   EndIf
+  UnclipOutput()
   EndIf
 
   ; Zeilen
@@ -347,7 +370,8 @@ Procedure ListeZeichnen(*l.Liste)
         Else
           txt = FmtGroesse(*l\Zeile(i)\Groesse)
         EndIf
-        DrawText(xDat - Int(8 * S) - TextWidth(txt), ty, txt, vg)
+        ListeTextKurz(txt, xDat - xGr - Int(14 * S), @k)
+        DrawText(xDat - Int(8 * S) - TextWidth(k\s), ty, k\s, vg)
       EndIf
       If LZeigeDatum
         ListeTextKurz(FmtDatum(*l\Zeile(i)\Datum, LHeute), ende - xDat - Int(12 * S), @k)
@@ -460,15 +484,19 @@ Procedure.i ListeBewegung(*l.Liste, mx.i, my.i)
   EndIf
   If *l\ZiehSpalte
     d = Int((mx - *l\ZiehStartX) / S)
-    ; Grenze ändert nur ihre beiden Nachbarn; links von Grenze 1 steht Name (nimmt den Rest)
+    ; Grenze ändert nur ihre beiden sichtbaren Nachbarn, die Summe bleibt (Original P-21): d wird begrenzt, sodass
+    ; keine der beiden unter die Mindestbreite fällt. Links von der ersten sichtbaren Grenze steht Name (Rest).
+    a = #L_MinSpalte - *l\ZiehStartBreiteA : b = *l\ZiehStartBreiteB - #L_MinSpalte
+    If a > b : ProcedureReturn #LA_Nichts : EndIf           ; beide schon am Minimum: nichts zu verteilen
+    d = ClampI(d, a, b)
+    Select *l\ZiehLinks
+      Case 1 : LBreiteArt = *l\ZiehStartBreiteA + d
+      Case 2 : LBreiteGroesse = *l\ZiehStartBreiteA + d
+    EndSelect
     Select *l\ZiehSpalte
-      Case 1 : LBreiteArt = MaxI(#L_MinSpalte, *l\ZiehStartBreiteB - d)
-      Case 2
-        a = *l\ZiehStartBreiteA + d : b = *l\ZiehStartBreiteB - d
-        If a >= #L_MinSpalte And b >= #L_MinSpalte : LBreiteArt = a : LBreiteGroesse = b : EndIf
-      Case 3
-        a = *l\ZiehStartBreiteA + d : b = *l\ZiehStartBreiteB - d
-        If a >= #L_MinSpalte And b >= #L_MinSpalte : LBreiteGroesse = a : LBreiteDatum = b : EndIf
+      Case 1 : LBreiteArt = *l\ZiehStartBreiteB - d
+      Case 2 : LBreiteGroesse = *l\ZiehStartBreiteB - d
+      Case 3 : LBreiteDatum = *l\ZiehStartBreiteB - d
     EndSelect
     ProcedureReturn #LA_BreiteGeaendert
   EndIf
@@ -502,11 +530,22 @@ Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
       If my >= *l\PfadH And my < *l\PfadH + *l\KopfH
         grenze = ListeGrenzeBei(*l, mx)
         If grenze
+          ; Beginnt das Ziehen, werden die gerade wirksamen (evtl. geschrumpften) Breiten zu Benutzerbreiten (P-26b)
+          Protected wName, wArt, wGr, wDat
+          ListeBreiten(*l, @wName, @wArt, @wGr, @wDat)
+          If LZeigeArt : LBreiteArt = wArt : EndIf
+          If LZeigeGroesse : LBreiteGroesse = wGr : EndIf
+          If LZeigeDatum : LBreiteDatum = wDat : EndIf
           *l\ZiehSpalte = grenze : *l\ZiehStartX = mx
+          ; links der Grenze liegt die nächste SICHTBARE Spalte (bei ausgeblendeter Art also Name oder Größe)
+          *l\ZiehLinks = 0 : *l\ZiehStartBreiteA = wName
+          If grenze = 3 And LZeigeGroesse : *l\ZiehLinks = 2 : *l\ZiehStartBreiteA = wGr
+          ElseIf grenze >= 2 And LZeigeArt : *l\ZiehLinks = 1 : *l\ZiehStartBreiteA = wArt
+          EndIf
           Select grenze
-            Case 1 : *l\ZiehStartBreiteA = 0 : *l\ZiehStartBreiteB = LBreiteArt
-            Case 2 : *l\ZiehStartBreiteA = LBreiteArt : *l\ZiehStartBreiteB = LBreiteGroesse
-            Case 3 : *l\ZiehStartBreiteA = LBreiteGroesse : *l\ZiehStartBreiteB = LBreiteDatum
+            Case 1 : *l\ZiehStartBreiteB = wArt
+            Case 2 : *l\ZiehStartBreiteB = wGr
+            Case 3 : *l\ZiehStartBreiteB = wDat
           EndSelect
         Else
           *l\KopfKlickSpalte = ListeSpalteBei(*l, mx)

@@ -3,7 +3,7 @@
 ; Ziel: genauer Ersatz für SimpliNC (nur macOS). Dateiaktionen laufen im Hintergrund (src/kern/auftraege.pbi).
 EnableExplicit
 
-#VERSION$ = "0.4.4"
+#VERSION$ = "0.4.5"
 #APPNAME$ = "SimpliNC PB"
 
 XIncludeFile "src/werkzeugkasten.pbi"
@@ -29,6 +29,7 @@ UseZipPacker()
 UseLzmaPacker()
 UseTarPacker()
 UseCRC32Fingerprint()
+UsePNGImageEncoder()
 
 Enumeration Fenster
   #Fenster
@@ -931,6 +932,27 @@ Procedure SelbsttestWeiter()
         Gehe(0, SelbsttestOrdner) : Gehe(1, SelbsttestOrdner + "/unter")
         SeiteAktivieren(0)
         ListeMarkSetzen(@Seite(0), 3, #True) : ListeMarkSetzen(@Seite(0), 4, #True)
+      EndIf
+    Case 122
+      ; Listen als Bild speichern (SIMPLINC_PB_BILD=<Pfad ohne Endung>): Sichtprüfung ohne Bildschirm, auch wenn er
+      ; gesperrt ist. Schmale Liste dazu: Einstellung TeilungQuer im Wegwerf-Ordner vorgeben.
+      If GetEnvironmentVariable("SIMPLINC_PB_BILD") <> ""
+        ListenZeichnen()
+        For i = 0 To 1
+          n = CreateImage(#PB_Any, Seite(i)\Breite, Seite(i)\Hoehe)
+          If n
+            If StartDrawing(ImageOutput(n))
+              DrawImage(GetGadgetAttribute(Seite(i)\Gadget, #PB_Canvas_Image), 0, 0, Seite(i)\Breite, Seite(i)\Hoehe)
+              StopDrawing()
+            EndIf
+            SaveImage(n, GetEnvironmentVariable("SIMPLINC_PB_BILD") + "-" + Str(i) + ".png", #PB_ImagePlugin_PNG)
+            FreeImage(n)
+          EndIf
+        Next
+        ; Spalten dürfen sich nie überlappen und der Name behält seine Mindestbreite
+        Protected sxArt, sxGr, sxDat, sEnde
+        ListeSpalten(@Seite(0), @sxArt, @sxGr, @sxDat, @sEnde)
+        PrintN("  BILD Seite 0: Breite " + Str(Seite(0)\Breite) + " px, Name bis " + Str(sxArt) + ", Größe ab " + Str(sxGr) + ", Datum ab " + Str(sxDat) + ", Ende " + Str(sEnde))
       EndIf
     Case 130
       If ProgramParameter(3) = "--dialoge" : AuftraegeFensterOeffnen() : EndIf

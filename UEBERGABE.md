@@ -2,7 +2,7 @@
 
 **Für die nächste Instanz:** Diese Datei ist die vollständige Übergabe. Danach lesen: `FUNKTIONSLISTE.md` (Soll),
 `git log --oneline | head -20` (Ist) und das Wiki `~/Projects/Wissen/programmieren/purebasic/README.md`
-(Werkzeug `pb`, Fallen). Stand: **20.12.2026, Version 0.4.4**, letzter Bearbeiter Claude (Opus) mit Sonnet-Helfer.
+(Werkzeug `pb`, Fallen). Stand: **20.12.2026, Version 0.4.5**, letzter Bearbeiter Claude (Opus) mit Sonnet-Helfer.
 
 ## Auftrag (Mike, wörtlich)
 - 20.12.2026: „erstelle dafür ein Verzeichnis … und ich würde gerne diesen Dateimanager umgesetzt haben mit allen
@@ -46,8 +46,8 @@ und `STUFE2_ENTWURF.md`.
   `simplinc_pb.info.plist`, ad-hoc signiert). Kopie für Mike: `ditto "build/SimpliNC PB.app" "./SimpliNC PB.app"`.
 - **Starten:** `open "./SimpliNC PB.app"`. Läuft schon eine Instanz, auch eine aus der IDE als `/tmp/PureBasic.0.app`,
   meldet die App zu Recht „läuft bereits“ (Sperre `~/Library/Application Support/SimpliNC PB/instanz.lock`).
-- **Unit-Tests:** `for f in tests/test_*.pb; do pb test $f; done`. Das sind **124 Tests**: Motor 44, Härtung 11,
-  Einstellungen 8, Einträge 18, Format 13, Pfade 9, Anordnung 6, Orte 5, posix 9, Rauch 1. Alle laufen in Wegwerf-Ordnern; die
+- **Unit-Tests:** `for f in tests/test_*.pb; do pb test $f; done`. Das sind **128 Tests**: Motor 44, Härtung 11,
+  Einstellungen 8, Einträge 18, Format 13, Pfade 9, Anordnung 10, Orte 5, posix 9, Rauch 1. Alle laufen in Wegwerf-Ordnern; die
   Motor-Tests hängen kurz eine RAM-Disk ein.
 - **GUI-Selbsttest:** `./tests/selbsttest.sh`, etwa 25 s. Er baut die App und bedient sie selbst in einem Wegwerf-Ordner
   mit Wegwerf-Einstellungen: Navigation, Sortieren, Filter, Korb, Anordnung, Einstellungen, Cache, Kopieren, Konflikt,
@@ -55,6 +55,8 @@ und `STUFE2_ENTWURF.md`.
   - `./tests/selbsttest.sh --zeigen` hält das Fenster für Fotos offen.
   - `--zeigen --dialoge` führt zusätzlich Auftragsfenster und Konfliktdialog vor.
   - `SIMPLINC_PB_EREIGNISSE=1` protokolliert die Canvas-Ereignisse.
+  - `SIMPLINC_PB_BILD=/pfad/name` speichert beide Listen als `name-0.png` und `name-1.png` (Sichtprüfung ohne
+    Bildschirm, auch bei gesperrtem Bildschirm).
 - **Echte Mausklicks** (Werkzeuge im Sitzungs-Zwischenordner, bei Bedarf neu bauen, siehe Wiki README „Oberflächen
   automatisch testen“): nur klicken, wenn genau die Test-PID vorne liegt. Künstliches Drag&Drop löst **kein**
   Ablegen aus; das prüft nur Mike von Hand.
@@ -153,7 +155,9 @@ Abschnitt 11 aktualisieren). Bekannt offen sind:
 - **Liste:**
   - Tooltip für abgeschnittene Namen (P-45)
   - Auto-Scroll beim Umschalt-Ziehen am Rand (P-48)
-  - Schrumpf-Automatik der Spalten bis 44 px (P-25)
+  - ~~Schrumpf-Automatik der Spalten bis 44 px (P-25)~~ erledigt in 0.4.5, mit bewusster Abweichung: Der Name
+    behält die halbe Listenbreite (höchstens 140), im Original schrumpft er bis 56. Mike kann „wie Original“ verlangen:
+    dann `#Ano_NameSoll` in `src/kern/anordnung.pbi` auf 56 setzen und die Tests anpassen.
   - Pfadanzeige mit „ › “ statt „/“ (P-03)
   - Fußzeile mit Frei-Balken 70×10 (P-07)
   - Zählertext wie Original plus Größensumme der Markierung (P-73)
@@ -213,6 +217,7 @@ Abschnitt 11 aktualisieren). Bekannt offen sind:
   `mikewanne/Wissen`, privat).
 
 ## Verlauf
+- 20.12.2026 · Claude (Fable) · 0.4.5 · Mikes Bild: In schmaler Liste liefen Name, Größe und Datum übereinander. Ursache: negativer Rest für den Namen und `ListeTextKurz` gab bei Breite ≤ 0 den ganzen Text zurück. Jetzt Spalten einpassen (`AnoSpaltenPassen`, nach P-25, Name behält die halbe Breite bis 140), Kopf- und Größentext gekürzt, Spaltengrenze ziehen wie Original P-21 (begrenzen statt verweigern, Mindestbreite 56, richtige Nachbarspalte bei ausgeblendeter Art). Selbsttest kann die Listen als Bild speichern. 128 Tests + Selbsttest grün. Mike muss bestätigen
 - 20.12.2026 · Claude (Fable) + Sonnet + DeepSeek · 0.4.4 · Durchsicht „Fehler, Tempo, Oberfläche“ (Mike). **Tempo:** lange Namen zeichnen 20 → 5 ms (`ListeTextKurz` halbiert), Sortieren 50.000 Einträge 283 → 118 ms (vorbereitete Schlüssel), viele kleine Dateien kopieren 1,9 → 1,5 s je 3000 (Journal schreibt je Datei einmal), Fußzeilen-Zähler nicht mehr je Bild. **Fehler:** `"` im Dateinamen (Öffnen, Editor, Finder, Terminal, 7zz, df) über `PfadArg`; neue Zeile nach Umbenennen/Neu wieder im Bild (Rückfall aus 0.4.3); „lädt …“ flackert nicht mehr beim Auto-Aktualisieren. **Kopiermotor nach DeepSeek (8 Befunde, 6 umgesetzt):** Pipes/Sockets werden übersprungen statt zu hängen, kaputte ZIPs lesen nicht mehr hinter den Speicher, Packen in den eigenen Ordner nimmt das Archiv nicht in sich auf, Quelle wird vor dem Löschen noch einmal verglichen, Ziel-über-Link gilt als derselbe Ordner, Löschen prüft den Ordner nach. Zweite DeepSeek-Runde auf den Patch: 1 Befund (Pack-Ausnahme nur für genau die eigene Datei) übernommen. Tests: 124 + Selbsttest grün. Mike muss 0.4.3 (Sprung) und 0.4.4 noch bestätigen
 - 20.12.2026 · Claude · 0.4.3 · Mike: „springt immer noch“ (0.4.2) – Ursache: zweiter, unbedingter `ListeCursorZeigen` in `OrdnerGelesen` hob den 0.4.1-Fix auf; entfernt. Selbsttest prüft jetzt Rollposition beim Auto-Aktualisieren (alter Stand rot: Oben 0, neu grün). Mike muss bestätigen
 - 20.12.2026 · Claude · 0.4.2 · Weiße Streifen beim Teiler-Ziehen endgültig behoben: Umbau in CATransaction begin/commit (per Video gemessen 40 → 0 Streifenbilder), Teiler per 10-ms-Takt statt Schleife – **von Mike bestätigt: „sauber, sehr gut“**; Messwerkzeug `wackeln` + Video-Auswertung (Wiki bausteine/gui-test)

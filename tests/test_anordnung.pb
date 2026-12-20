@@ -52,3 +52,50 @@ ProcedureUnit Gleiche_Grenzen_und_Sonderwerte()
   Assert(AnoBestimmen(0, 1000, 1100, #Anordnung_Neben) = #Anordnung_Unter, "Breite 0")
   Assert(AnoBestimmen(1050, 1000, 1100, 99) = #Anordnung_Neben, "unbekanntes bisher gilt als Neben")
 EndProcedureUnit
+
+; --- Spalten einpassen (nach Original P-24/P-25, Name behält die halbe Breite bis 140) · Claude 20.12.2026 ----------------
+ProcedureUnit Spalten_genug_Platz_Name_nimmt_den_Rest()
+  Protected n, a = 56, g = 92, d = 154
+  Assert(AnoSpaltenPassen(600, @n, @a, @g, @d) = #False, "keine Automatik")
+  Assert(n = 298 And a = 56 And g = 92 And d = 154, "Name = Rest, Spalten unverändert: " + Str(n))
+  a = 56 : g = 92 : d = 154
+  Assert(AnoSpaltenPassen(442, @n, @a, @g, @d) = #False, "genau an der Grenze (Name 140): noch keine Automatik")
+  Assert(n = 140 And d = 154, "Name 140, nichts geschrumpft")
+EndProcedureUnit
+
+ProcedureUnit Spalten_zu_schmal_breiteste_gibt_ab()
+  ; Mikes Bild: Art aus, Größe 92, Datum 154, Platz 259 → Name behält die Hälfte (129), Datum und Größe teilen sich 130
+  Protected n, a = 0, g = 92, d = 154
+  Assert(AnoSpaltenPassen(259, @n, @a, @g, @d) = #True, "Automatik greift")
+  Assert(n + a + g + d = 259, "Summe passt genau: " + Str(n + a + g + d))
+  Assert(n = 129 And a = 0 And g = 65 And d = 65, "Name 129, Größe 65, Datum 65: " + Str(n) + "/" + Str(g) + "/" + Str(d))
+  ; erst gibt nur die breiteste ab: Platz 400 → Name 140, Datum 154 → 112, Art und Größe bleiben
+  a = 56 : g = 92 : d = 154
+  AnoSpaltenPassen(400, @n, @a, @g, @d)
+  Assert(n = 140 And a = 56 And g = 92 And d = 112, "nur Datum gibt ab: " + Str(n) + "/" + Str(a) + "/" + Str(g) + "/" + Str(d))
+EndProcedureUnit
+
+ProcedureUnit Spalten_Gleichstand_die_linke_zuerst_und_Boden_44()
+  Protected n, a = 56, g = 92, d = 154
+  AnoSpaltenPassen(358, @n, @a, @g, @d)
+  ; 218 für die drei: Datum bis 92 (62 ab), dann Größe und Datum abwechselnd je 11 (links zuerst)
+  Assert(n = 140 And a = 56 And g = 81 And d = 81, "gleichmäßig von oben: " + Str(n) + "/" + Str(a) + "/" + Str(g) + "/" + Str(d))
+  a = 56 : g = 92 : d = 153
+  AnoSpaltenPassen(357, @n, @a, @g, @d)
+  Assert(g = 80 And d = 81, "ungerader Rest: bei Gleichstand gibt die linke zuerst ab: " + Str(g) + "/" + Str(d))
+  a = 56 : g = 92 : d = 154
+  AnoSpaltenPassen(230, @n, @a, @g, @d)
+  Assert(a = 44 And g = 44 And d = 44 And n = 98, "alle drei am Boden, dann gibt der Name nach: " + Str(n))
+  a = 56 : g = 92 : d = 154
+  Assert(AnoSpaltenPassen(100, @n, @a, @g, @d) = #True, "viel zu schmal")
+  Assert(n = 44 And a = 44 And g = 44 And d = 44, "alle am Boden 44, Überlauf bleibt: " + Str(n) + "/" + Str(a) + "/" + Str(g) + "/" + Str(d))
+EndProcedureUnit
+
+ProcedureUnit Spalten_ausgeblendete_bleiben_0()
+  Protected n, a = 0, g = 0, d = 0
+  Assert(AnoSpaltenPassen(30, @n, @a, @g, @d) = #True, "nur Name, zu schmal")
+  Assert(n = 44 And a = 0 And g = 0 And d = 0, "Name am Boden, Rest 0: " + Str(n))
+  a = 0 : g = 0 : d = 154
+  AnoSpaltenPassen(150, @n, @a, @g, @d)
+  Assert(a = 0 And g = 0 And n = 75 And d = 75, "ausgeblendete Spalten bleiben 0: " + Str(n) + "/" + Str(d))
+EndProcedureUnit
