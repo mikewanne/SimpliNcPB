@@ -45,6 +45,31 @@ tests/test_*.pb             PureUnit je kern-Datei
 build.sh                    pb build → build/SimpliNC PB.app
 ```
 
+## Festlegungen nach DeepSeek-Prüfung (20.12.2026, Urteil „überarbeiten“, alle 3 Punkte übernommen)
+1. **macOS-Zugriffsrechte (TCC):** Keine Sandbox. Die App ist normal und ad-hoc signiert, wie SimpliNC. Die
+   Basis-Plist `simplinc_pb.info.plist` enthält ab Stufe 1 diese Erlaubnistexte:
+   - `NSDesktopFolderUsageDescription`, `NSDocumentsFolderUsageDescription` und `NSDownloadsFolderUsageDescription`
+   - `NSRemovableVolumesUsageDescription` und `NSNetworkVolumesUsageDescription`
+   Wird ein Zugriff verweigert, zeigt die Liste eine verständliche Fehlerzeile („Kein Zugriff – Systemeinstellungen →
+   Datenschutz“) statt einer leeren Liste. Offen: Ob macOS erteilte Rechte nach jedem Neubau mit neuer
+   Ad-hoc-Signatur erneut abfragt, wird bei der Abnahme beobachtet und notiert.
+2. **Markierungsmodell:**
+   - Jede Seite hat einen eigenen **Korb voller Pfade** (`Map` mit dem Pfad als Schlüssel), nicht Zeilennummern.
+   - Ordnerwechsel und Aktualisieren behalten den Korb. Verschwindet eine Datei, fällt sie beim nächsten Einlesen
+     aus dem Korb.
+   - Der Filter blendet nur aus. Die Fußzeile zeigt dann „3 markiert (1 hier nicht sichtbar)“.
+   - Wer zur anderen Seite wechselt, leert den Korb der verlassenen Seite, wie bei SimpliNC.
+   - Stufe 2: Eine Aktion gilt für den ganzen Korb. Enthält er Einträge, die gerade nicht sichtbar sind, nennt die
+     Rückfrage diese ausdrücklich (Anzahl und Liste). Nie still mitnehmen.
+3. **Beenden mit Threads:**
+   - **Stufe 1:** Ordner-Leser lesen nur. Beim Beenden bekommen sie ein Haltesignal und höchstens 2 s Wartezeit.
+     Hängt einer an einem Netzlaufwerk, endet der Prozess trotzdem, denn es geht dabei nichts verloren. Die
+     Einstellungen werden vorher atomar gespeichert.
+   - **Stufe 2:** Wer mit laufenden oder wartenden Aufträgen beenden will, bekommt die Wahl wie bei SimpliNC:
+     weiterarbeiten, nach Abschluss schließen, oder abbrechen und nach dem Aufräumen schließen. Abbrechen geht nur
+     an sicheren Punkten: zwischen Dateien bzw. Blöcken, nie zwischen Umbenennen des Ziels und Löschen der Quelle.
+     Eigene Zwischendateien heißen `.simplinc-pb-tmp-<id>`; beim Start werden Reste gesucht und gemeldet.
+
 ## Stufe 1 · Zwei Listen, Navigation, Seitenleiste, Einstellungen (0.1.x)
 Fertig heißt, dass Mike die App benutzen kann, um zu **schauen und zu navigieren**:
 1. **Fenster:** Titel mit Version und aktivem Pfad. Größe, Position und Teilung werden gespeichert, getrennt für
