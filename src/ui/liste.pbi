@@ -602,13 +602,14 @@ EndProcedure
 ; Nach einem DragStart liefert macOS keine Mausbewegungen mehr: selbst abfragen, solange die Taste gedrückt ist.
 Procedure ListeVerfolgen(*l.Liste, fenster.i)
   Protected gx = GadgetX(*l\Gadget, #PB_Gadget_WindowCoordinate), gy = GadgetY(*l\Gadget, #PB_Gadget_WindowCoordinate)
-  Protected wx, wy, a
+  Protected wx, wy, a, altX = -99999, altY = -99999
   While CocoaMessage(0, 0, "NSEvent pressedMouseButtons") & 1
     wx = WindowMouseX(fenster) : wy = WindowMouseY(fenster)
-    If wx >= 0 And wy >= 0
+    If (wx <> altX Or wy <> altY) And wx >= 0 And wy >= 0     ; nur bei echter Bewegung
+      altX = wx : altY = wy
       a = ListeBewegung(*l, Int((wx - gx) * *l\S), Int((wy - gy) * *l\S))
       If a <> #LA_Nichts : ListeZeichnen(*l) : EndIf
     EndIf
-    Delay(16)
+    Delay(8)
   Wend
 EndProcedure

@@ -262,14 +262,18 @@ EndProcedure
 XIncludeFile "src/ui/aktionen.pbi"
 
 ; --- Anordnung -------------------------------------------------------------------------------------------------------
+Global GrenzSchrift.i, GrenzName.i, GrenzM.i          ; Textbreiten je Schrift gemerkt (nicht bei jedem Ziehen messen)
 Procedure.i AnordnungGrenzen(*schmal.Integer, *breit.Integer)
   Protected name, art, gr, dat, panel, leiste, mm
-  If StartDrawing(CanvasOutput(#G_ListeL))
-    DrawingFont(FontID(SchriftNormal))
-    name = TextWidth("MMMMMMMMMMMMMMMMMM") : mm = TextWidth("M")
-    StopDrawing()
+  If GrenzSchrift <> SchriftNormal Or GrenzName = 0
+    If StartDrawing(CanvasOutput(#G_ListeL))
+      DrawingFont(FontID(SchriftNormal))
+      GrenzName = TextWidth("MMMMMMMMMMMMMMMMMM") : GrenzM = TextWidth("M")
+      StopDrawing()
+      GrenzSchrift = SchriftNormal
+    EndIf
   EndIf
-  name = Int(name / Seite(0)\S) : mm = Int(mm / Seite(0)\S)
+  name = Int(GrenzName / Seite(0)\S) : mm = Int(GrenzM / Seite(0)\S)
   art = IIfI(LZeigeArt, LBreiteArt, 0) : gr = IIfI(LZeigeGroesse, LBreiteGroesse, 0) : dat = IIfI(LZeigeDatum, LBreiteDatum, 0)
   panel = name + art + gr + dat + 28
   leiste = IIfI(Einst\ZeigeSeitenleiste, Einst\SeitenleisteBreite, 0)
@@ -346,14 +350,21 @@ Procedure Anordnen()
     ux = x0 + (i % proReihe) * (ub + 6)
     ResizeGadget(u(i), ux, fh - untenH - 2 + (i / proReihe) * #UntenH, ub, #UntenH - 4)
   Next
-  ; Griff zeichnen
-  If StartDrawing(CanvasOutput(#G_Griff))
-    Box(0, 0, OutputWidth(), OutputHeight(), Farbe\Fenster)
-    Circle(OutputWidth() / 2, OutputHeight() / 2, 2 * Seite(0)\S, Farbe\Gruppe)
-    StopDrawing()
+  ; Griff und Seitenleiste nur neu zeichnen, wenn sich ihre Größe geändert hat (spart Zeit beim Ziehen)
+  Static griffB, griffH, leisteH, leisteB, leisteThema
+  If griffB <> GadgetWidth(#G_Griff) Or griffH <> GadgetHeight(#G_Griff) Or leisteThema <> Farbe\Fenster
+    griffB = GadgetWidth(#G_Griff) : griffH = GadgetHeight(#G_Griff)
+    If StartDrawing(CanvasOutput(#G_Griff))
+      Box(0, 0, OutputWidth(), OutputHeight(), Farbe\Fenster)
+      Circle(OutputWidth() / 2, OutputHeight() / 2, 2 * Seite(0)\S, Farbe\Gruppe)
+      StopDrawing()
+    EndIf
   EndIf
   ListenZeichnen()
-  LeisteZeichnen(@Leiste)
+  If leisteH <> GadgetHeight(#G_Leiste) Or leisteB <> GadgetWidth(#G_Leiste) Or leisteThema <> Farbe\Fenster
+    leisteH = GadgetHeight(#G_Leiste) : leisteB = GadgetWidth(#G_Leiste) : leisteThema = Farbe\Fenster
+    LeisteZeichnen(@Leiste)
+  EndIf
 EndProcedure
 
 Procedure GroesseGeaendert()
@@ -365,6 +376,9 @@ Procedure ThemaAnwenden()
   ThemaSetzen(Einst\Thema)
   ThemaSchriften(Einst\SchriftName, Einst\SchriftGroesse)
   SetWindowColor(#Fenster, Farbe\Fenster)
+  MacFensterFaerben(#Fenster, Farbe\Fenster)
+  MacGadgetFaerben(#G_ListeL, Farbe\Liste) : MacGadgetFaerben(#G_ListeR, Farbe\Liste)
+  MacGadgetFaerben(#G_Leiste, Farbe\Leiste) : MacGadgetFaerben(#G_Griff, Farbe\Fenster)
   SetGadgetColor(#G_Frei, #PB_Gadget_FrontColor, Farbe\TextGedimmt)
   SetGadgetColor(#G_Frei, #PB_Gadget_BackColor, Farbe\Leiste)
   EinstUebernehmenListe()
@@ -645,10 +659,18 @@ EndProcedure
 Declare GriffEreignis(typ.i)
 Procedure GriffVerfolgen()
   ; Teiler ziehen: Mausposition selbst abfragen, solange die linke Taste gedrückt ist
+  Protected altX = -99999, altY = -99999, mx, my, start.q
   GriffZiehen = #True
   While CocoaMessage(0, 0, "NSEvent pressedMouseButtons") & 1
-    GriffEreignis(#PB_EventType_MouseMove)
-    Delay(16)
+    mx = WindowMouseX(#Fenster) : my = WindowMouseY(#Fenster)
+    If mx <> altX Or my <> altY                 ; nur bei echter Bewegung neu anordnen
+      altX = mx : altY = my
+      start = ElapsedMilliseconds()
+      GriffEreignis(#PB_EventType_MouseMove)
+      Delay(MaxI(1, 8 - (ElapsedMilliseconds() - start)))
+    Else
+      Delay(8)
+    EndIf
   Wend
   GriffZiehen = #False
   Speichern()
@@ -831,6 +853,27 @@ Procedure SelbsttestWeiter()
       n = 0 : ForEach AuftragListe() : *a = AuftragListe() : If *a\Status <> #St_Fertig : n + 1 : EndIf : Next
       UnlockMutex(AuftragMutex)
       Pruefe(Bool(n = 0), "alle Aufträge ohne Probleme fertig")
+      ; Messung: wie lange dauern Neuzeichnen und Anordnen? (Ruckeln beim Fensterziehen)
+      Protected tz.q = ElapsedMilliseconds()
+      For i = 1 To 20 : ListeZeichnen(@Seite(0)) : Next
+      PrintN("  MESSUNG Liste zeichnen (1000 Dateien): " + StrD((ElapsedMilliseconds() - tz) / 20.0, 1) + " ms")
+      tz = ElapsedMilliseconds()
+      For i = 1 To 20 : LeisteZeichnen(@Leiste) : Next
+      PrintN("  MESSUNG Seitenleiste zeichnen: " + StrD((ElapsedMilliseconds() - tz) / 20.0, 1) + " ms")
+      tz = ElapsedMilliseconds()
+      For i = 1 To 20 : Anordnen() : Next
+      PrintN("  MESSUNG Anordnen gesamt: " + StrD((ElapsedMilliseconds() - tz) / 20.0, 1) + " ms")
+      tz = ElapsedMilliseconds()
+      For i = 1 To 20
+        ResizeWindow(#Fenster, #PB_Ignore, #PB_Ignore, 1400 + (i % 2) * 37, 760 + (i % 2) * 23)   ; löst Anordnen selbst aus
+      Next
+      PrintN("  MESSUNG Größe ändern + Anordnen (echte Größenänderung): " + StrD((ElapsedMilliseconds() - tz) / 20.0, 1) + " ms")
+      tz = ElapsedMilliseconds()
+      For i = 1 To 20 : ResizeGadget(#G_ListeL, #PB_Ignore, #PB_Ignore, 600 + (i % 2) * 40, 600 + (i % 2) * 30) : Next
+ tz = ElapsedMilliseconds()
+      For i = 1 To 20 : ResizeGadget(#G_ListeL, #PB_Ignore, #PB_Ignore, 600 + (i % 2) * 40, 600 + (i % 2) * 30) : ListeZeichnen(@Seite(0)) : Next
+      PrintN("  MESSUNG Canvas-Größe + Neuzeichnen: " + StrD((ElapsedMilliseconds() - tz) / 20.0, 1) + " ms")
+      PrintN("  MESSUNG nur Canvas-Größe ändern: " + StrD((ElapsedMilliseconds() - tz) / 20.0, 1) + " ms")
       AuftragFrageHandler = 0
     Case 15
       Gehe(0, d)
