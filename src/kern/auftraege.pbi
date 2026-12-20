@@ -242,7 +242,7 @@ Procedure AuftragKonfliktFuellen(*f.Frage, quelle.s, ziel.s)
   SysInfo(quelle, @q) : SysInfo(ziel, @z)
   *f\QOrdner = Bool(SysTyp(@q) = #SYS_S_IFDIR) : *f\ZOrdner = Bool(SysTyp(@z) = #SYS_S_IFDIR)
   *f\QGroesse = q\Groesse : *f\ZGroesse = z\Groesse
-  *f\QDatum = q\MSek : *f\ZDatum = z\MSek
+  *f\QDatum = SysOrtszeit(q\MSek) : *f\ZDatum = SysOrtszeit(z\MSek)
   *f\ErsetzenErlaubt = Bool(Not *f\QOrdner And Not *f\ZOrdner)
 EndProcedure
 
@@ -667,6 +667,12 @@ Procedure AuftragAuspacken(*a.Auftrag)
   EndIf
   pack = OpenPack(#PB_Any, archiv, plugin)
   If pack = 0 : AuftragProblem(*a, "Archiv nicht lesbar (verschlüsselt oder beschädigt?): " + archiv) : SysRmdir(basis) : ProcedureReturn : EndIf
+  ; erst zählen (für Fortschritt), dann auspacken
+  If ExaminePack(pack)
+    While NextPackEntry(pack)
+      If PackEntryType(pack) <> #PB_Packer_Directory : *a\DateienGesamt + 1 : *a\BytesGesamt + PackEntrySize(pack) : EndIf
+    Wend
+  EndIf
   If ExaminePack(pack)
     While NextPackEntry(pack) And Not *a\Abbrechen
       rel = AuftragEintragSicher(PackEntryName(pack))

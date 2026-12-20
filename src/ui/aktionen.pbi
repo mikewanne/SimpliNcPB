@@ -327,7 +327,7 @@ Procedure AktionInfo()
     Default
       text + "Art: Datei (" + EtrArt(@*l\Zeile(*l\Cursor)) + ")" + #LF$ + "Größe: " + FmtGroesse(st\Groesse) + " (" + DialogBytes(st\Groesse) + ")" + #LF$
   EndSelect
-  text + "Erstellt: " + DialogDatum(st\BSek) + #LF$ + "Geändert: " + DialogDatum(st\MSek) + #LF$
+  text + "Erstellt: " + DialogDatum(SysOrtszeit(st\BSek)) + #LF$ + "Geändert: " + DialogDatum(SysOrtszeit(st\MSek)) + #LF$
   m = st\Mode & $1FF
   For i = 8 To 0 Step -1
     If m & (1 << i)

@@ -77,7 +77,14 @@ ImportC ""
   SysErrnoZeiger.i() As "___error"
   SysGetpid.l() As "_getpid"
   SysKill.l(pid.l, signal.l) As "_kill"
+  SysTime.q(*t) As "_time"
 EndImport
+
+; lstat liefert UTC-Sekunden, PureBasic-Datumsbefehle (Date, FormatDate, DirectoryEntryDate) rechnen in Ortszeit.
+; Umrechnung über den aktuellen Abstand (Sommerzeit-genau genug für Anzeigen; geprüft 20.12.2026).
+Procedure.q SysOrtszeit(utc.q)
+  ProcedureReturn utc + (Date() - SysTime(0))
+EndProcedure
 
 Procedure.i SysErrno()
   Protected *e.Long = SysErrnoZeiger()

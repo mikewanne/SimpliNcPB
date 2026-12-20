@@ -715,12 +715,23 @@ Procedure SelbsttestWeiter()
         SeiteAktivieren(0)
         ListeMarkSetzen(@Seite(0), 3, #True) : ListeMarkSetzen(@Seite(0), 4, #True)
       EndIf
-    Case 60
+    Case 30
+      If ProgramParameter(2) = "--zeigen" : AuftraegeFensterOeffnen() : EndIf
+    Case 45
+      If ProgramParameter(2) = "--zeigen"
+        CloseWindow(#Fenster_Auftraege)
+        Protected f.Frage
+        AuftragKonfliktFuellen(@f, d + "/datei0002.txt", d + "/unter/datei0001.txt")
+        DialogOffen = #True : DialogKonflikt(@f) : DialogOffen = #False
+      EndIf
+    Case 75
+      If ProgramParameter(2) = "--zeigen" And IsWindow(#D_Fenster) : PostEvent(#PB_Event_CloseWindow, #D_Fenster, 0) : EndIf
+    Case 90
       If ProgramParameter(2) = "--zeigen"
         ResizeWindow(#Fenster, #PB_Ignore, #PB_Ignore, 760, 820) : Anordnen()
       EndIf
     Default
-      If SelbsttestSchritt >= IIfI(Bool(ProgramParameter(2) = "--zeigen"), 150, 40)
+      If SelbsttestSchritt >= IIfI(Bool(ProgramParameter(2) = "--zeigen"), 130, 40)
         PrintN(IIfS(Bool(SelbsttestFehler = 0), "SELBSTTEST BESTANDEN", "SELBSTTEST: " + Str(SelbsttestFehler) + " Fehler"))
         Beenden = #True
       EndIf
