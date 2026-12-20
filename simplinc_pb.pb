@@ -3,7 +3,7 @@
 ; Stufe 1: anschauen und navigieren. Verändernde Dateiaktionen folgen in Stufe 2 (Knöpfe schon sichtbar, ausgegraut).
 EnableExplicit
 
-#VERSION$ = "0.1.0"
+#VERSION$ = "0.2.0"
 #APPNAME$ = "SimpliNC PB"
 
 XIncludeFile "src/werkzeugkasten.pbi"
@@ -14,9 +14,17 @@ XIncludeFile "src/kern/anordnung.pbi"
 XIncludeFile "src/kern/einstellungen.pbi"
 XIncludeFile "src/kern/orte.pbi"
 XIncludeFile "src/kern/leser.pbi"
+XIncludeFile "src/plattform/posix.pbi"
+XIncludeFile "src/kern/auftraege.pbi"
 XIncludeFile "src/ui/thema.pbi"
 XIncludeFile "src/ui/liste.pbi"
 XIncludeFile "src/ui/seitenleiste.pbi"
+XIncludeFile "src/ui/dialoge.pbi"
+
+UseZipPacker()
+UseLzmaPacker()
+UseTarPacker()
+UseCRC32Fingerprint()
 
 Enumeration Fenster
   #Fenster
@@ -78,6 +86,14 @@ Enumeration MenuePunkte 100
   #MP_FavoritHinzu
   #MP_Einstellungen
   #MP_Ueber
+  #MP_Umbenennen
+  #MP_Papierkorb
+  #MP_Info
+  #MP_Kopieren
+  #MP_Verschieben
+  #MP_Packen
+  #MP_Auspacken
+  #MP_Auftraege
 EndEnumeration
 #MP_Favorit = 1000          ; + Index
 #MP_FavoritWeg = 2000       ; + Index
@@ -212,6 +228,8 @@ Procedure SeiteAktivieren(s.i)
   FreiStarten(Seite(Aktiv)\Pfad)
   ListenZeichnen()
 EndProcedure
+
+XIncludeFile "src/ui/aktionen.pbi"
 
 ; --- Anordnung -------------------------------------------------------------------------------------------------------
 Procedure.i AnordnungGrenzen(*schmal.Integer, *breit.Integer)
@@ -420,12 +438,21 @@ Procedure KontextMenue()
   MenuItem(#MP_Oeffnen, "Öffnen")
   MenuItem(#MP_ImFinder, IIfS(Bool(#PB_Compiler_OS = #PB_OS_MacOS), "Im Finder zeigen", "Im Dateimanager zeigen"))
   MenuItem(#MP_PfadKopieren, "Pfad kopieren")
+  MenuItem(#MP_Info, "Info …")
   MenuBar()
+  MenuItem(#MP_Kopieren, "Kopieren " + IIfS(Bool(Aktiv = 0), "→", "←") + " andere Seite")
+  MenuItem(#MP_Verschieben, "Verschieben " + IIfS(Bool(Aktiv = 0), "→", "←") + " andere Seite")
+  MenuItem(#MP_Packen, "Packen …")
+  MenuItem(#MP_Auspacken, "Auspacken")
+  MenuBar()
+  MenuItem(#MP_Umbenennen, "Umbenennen …")
   MenuItem(#MP_AllesMarkieren, "Alles markieren")
   MenuItem(#MP_MarkAufheben, "Markierung aufheben")
   MenuBar()
   MenuItem(#MP_Aktualisieren, "Aktualisieren")
   MenuItem(#MP_FavoritHinzu, "Ordner als Favorit")
+  MenuBar() : MenuBar()
+  MenuItem(#MP_Papierkorb, "In den Papierkorb")
   DisplayPopupMenu(#M_Kontext, WindowID(#Fenster))
 EndProcedure
 
@@ -467,6 +494,14 @@ Procedure MenueEreignis(m.i)
       Einst\Lesezeichen()\Pfad = p
       Einst\Lesezeichen()\Name = IIfS(Bool(PfadName(p) = ""), p, PfadName(p))
       Speichern() : OrteNeu()
+    Case #MP_Umbenennen : AktionUmbenennen()
+    Case #MP_Papierkorb : AktionAuftrag(#Art_Papierkorb)
+    Case #MP_Info : AktionInfo()
+    Case #MP_Kopieren : AktionAuftrag(#Art_Kopieren)
+    Case #MP_Verschieben : AktionAuftrag(#Art_Verschieben)
+    Case #MP_Packen : AktionPacken()
+    Case #MP_Auspacken : AktionAuspacken()
+    Case #MP_Auftraege : AuftraegeFensterOeffnen()
     Case #PB_Menu_Preferences, #MP_Einstellungen : EinstFensterOeffnen()
     Case #PB_Menu_About
       MessageRequester(#APPNAME$, #APPNAME$ + " " + #VERSION$ + #LF$ + "Zweispalten-Dateimanager in PureBasic" + #LF$ + "Schwester von SimpliNC")
@@ -559,10 +594,35 @@ Procedure Pruefe(bedingung.i, text.s)
   EndIf
 EndProcedure
 
+Procedure.i SelbsttestAntwort(*a.Auftrag, *f.Frage)
+  Select *f\Art
+    Case #F_Konflikt : ProcedureReturn #A_Beide
+    Case #F_Platz : ProcedureReturn #A_Ja
+  EndSelect
+  ProcedureReturn #A_Nein
+EndProcedure
+
+Procedure.i SelbsttestReste(ordner.s)
+  ; zählt übrig gebliebene Zwischendateien (rekursiv)
+  Protected n = 0, verz = ExamineDirectory(#PB_Any, ordner, "*"), name.s
+  If verz
+    While NextDirectoryEntry(verz)
+      name = DirectoryEntryName(verz)
+      If StartsWith(name, #SYS_TMP_PRAEFIX$) : n + 1 : EndIf
+      If DirectoryEntryType(verz) = #PB_DirectoryEntry_Directory And name <> "." And name <> ".."
+        n + SelbsttestReste(ordner + "/" + name)
+      EndIf
+    Wend
+    FinishDirectory(verz)
+  EndIf
+  ProcedureReturn n
+EndProcedure
+
 Procedure SelbsttestWeiter()
-  Protected *l.Liste = @Seite(0), i, n
-  ; Jeder Schritt wartet, bis beide Seiten fertig gelesen haben
-  If Seite(0)\Laedt Or Seite(1)\Laedt : ProcedureReturn : EndIf
+  Protected *l.Liste = @Seite(0), i, n, *a.Auftrag, d.s = SelbsttestOrdner
+  Protected NewList q.s()
+  ; Jeder Schritt wartet, bis beide Seiten gelesen und alle Aufträge fertig sind
+  If Seite(0)\Laedt Or Seite(1)\Laedt Or AuftraegeAktiv() > 0 : ProcedureReturn : EndIf
   SelbsttestSchritt + 1
   Select SelbsttestSchritt
     Case 1
@@ -609,6 +669,46 @@ Procedure SelbsttestWeiter()
       EinstLaden(@e)
       Pruefe(Bool(e\PfadLinks = PfadNormal(SelbsttestOrdner) And e\AktivRechts = 1), "Einstellungen gespeichert (Pfad, aktive Seite)")
     Case 6
+      ; --- Stufe 2: Dateiaktionen (nur im Wegwerf-Ordner) ---
+      AuftragFrageHandler = @SelbsttestAntwort()
+      Gehe(0, d) : Gehe(1, d + "/unter")
+      SeiteAktivieren(0)
+    Case 7
+      For i = 2 To 4 : ListeMarkSetzen(@Seite(0), i, #True) : Next      ; datei0001..0003
+      AktionAuftrag(#Art_Kopieren)
+    Case 8
+      Pruefe(Bool(FileSize(d + "/unter/datei0001.txt") = 0 And FileSize(d + "/unter/datei0003.txt") = 0), "Kopieren: 3 Dateien im Ziel")
+      Pruefe(Bool(FileSize(d + "/datei0001.txt") = 0), "Kopieren: Quelle bleibt")
+      Pruefe(Bool(MapSize(Seite(0)\Korb()) = 0), "Korb nach dem Start geleert")
+      For i = 2 To 4 : ListeMarkSetzen(@Seite(0), i, #True) : Next
+      AktionAuftrag(#Art_Kopieren)                                       ; → Konflikte → „Beide behalten“
+    Case 9
+      Pruefe(Bool(FileSize(d + "/unter/datei0001 (2).txt") = 0), "Konflikt „Beide behalten“ → „datei0001 (2).txt“")
+      Gehe(0, d, "datei0005.txt")
+    Case 10
+      AktionAuftrag(#Art_Verschieben)                                    ; Cursorzeile datei0005 → unter
+    Case 11
+      Pruefe(Bool(FileSize(d + "/unter/datei0005.txt") = 0 And FileSize(d + "/datei0005.txt") = -1), "Verschieben: Quelle weg, Ziel da")
+      If CreateFile(0, d + "/wegwerf.txt") : CloseFile(0) : EndIf
+      AddElement(q()) : q() = d + "/wegwerf.txt"
+      AuftragNeu(#Art_Papierkorb, d, q()) : AuftraegePlanen()
+    Case 12
+      Pruefe(Bool(FileSize(d + "/wegwerf.txt") = -1), "Papierkorb: Datei weg")
+      AddElement(q()) : q() = d + "/unter"
+      *a = AuftragNeu(#Art_Packen, d, q()) : *a\ZielName = "u.zip" : AuftraegePlanen()
+    Case 13
+      Pruefe(Bool(FileSize(d + "/u.zip") > 0), "Packen: u.zip angelegt")
+      AddElement(q()) : q() = d + "/u.zip"
+      AuftragNeu(#Art_Auspacken, d, q()) : AuftraegePlanen()
+    Case 14
+      Pruefe(Bool(FileSize(d + "/u/unter/drin.txt") = 1), "Auspacken: u/unter/drin.txt")
+      Pruefe(Bool(SelbsttestReste(d) = 0), "keine Zwischendateien übrig")
+      LockMutex(AuftragMutex)
+      n = 0 : ForEach AuftragListe() : *a = AuftragListe() : If *a\Status <> #St_Fertig : n + 1 : EndIf : Next
+      UnlockMutex(AuftragMutex)
+      Pruefe(Bool(n = 0), "alle Aufträge ohne Probleme fertig")
+      AuftragFrageHandler = 0
+    Case 15
       ; Bildschirmfoto möglich machen: Fenster kurz stehen lassen, dann Ende
       If ProgramParameter(2) = "--zeigen"
         Gehe(0, SelbsttestOrdner) : Gehe(1, SelbsttestOrdner + "/unter")
@@ -640,6 +740,13 @@ Procedure Starten()
     EndIf
   EndIf
   EinstLaden(@Einst)
+  ; Einzelinstanz (DeepSeek-Befund 3): Sperre im Einstellungsordner, solange die App läuft
+  Global InstanzFd = SysOeffnenSperrdatei(EinstOrdner() + "instanz.lock")
+  If InstanzFd < 0 Or SysFlock(InstanzFd, #SYS_LOCK_EX | #SYS_LOCK_NB) <> 0
+    MessageRequester(#APPNAME$, #APPNAME$ + " läuft bereits.")
+    End 3
+  EndIf
+  Global ResteGeloescht = JournalAufraeumen(EinstOrdner() + "journal.json")
   n = EinstLesezeichenUebernehmen(@Einst)
   If n Or Not Einst\LesezeichenUebernommen : EinstSpeichern(@Einst) : EndIf
 
@@ -655,6 +762,8 @@ Procedure Starten()
   EndIf
   WindowBounds(#Fenster, 560, 380, #PB_Ignore, #PB_Ignore)
   LeserFenster = #Fenster
+  AuftragFenster = #Fenster
+  DialogHaupt = #Fenster
 
   CanvasGadget(#G_Leiste, 0, 0, 10, 10)
   StringGadget(#G_Filter, 0, 0, 10, 10, "")
@@ -684,9 +793,13 @@ Procedure Starten()
   ButtonGadget(#G_Auspacken, 0, 0, 10, 10, "Auspacken")
   Global SchriftSymbole = LoadFont(#PB_Any, "Apple Symbols", 20)
   For n = #G_Stop To #G_Ansicht : SetGadgetFont(n, FontID(SchriftSymbole)) : Next
-  For n = #G_Info To #G_Auspacken : DisableGadget(n, #True) : GadgetToolTip(n, "kommt in Stufe 2") : Next
-  DisableGadget(#G_Stop, #True) : DisableGadget(#G_Kopieren, #True) : DisableGadget(#G_Verschieben, #True)
-  DisableGadget(#G_Auftraege, #True) : DisableGadget(#G_Papierkorb, #True)
+  GadgetToolTip(#G_Info, "Eigenschaften") : GadgetToolTip(#G_Editor, "Im Texteditor öffnen (ohne Datei: neuer Text)")
+  GadgetToolTip(#G_NeuOrdner, "Neuer Ordner im aktiven Ordner") : GadgetToolTip(#G_NeuDatei, "Neue leere Datei im aktiven Ordner")
+  GadgetToolTip(#G_Packen, "Auswahl als ZIP packen") : GadgetToolTip(#G_Auspacken, "Archiv in einen neuen Ordner auspacken")
+  GadgetToolTip(#G_Stop, "Kopieren / Verschieben abbrechen · mit Rückfrage")
+  GadgetToolTip(#G_Kopieren, "Kopieren") : GadgetToolTip(#G_Verschieben, "Verschieben")
+  GadgetToolTip(#G_Auftraege, "Aufträge und letzte Ergebnisse") : GadgetToolTip(#G_Papierkorb, "In den Papierkorb")
+  DisableGadget(#G_Stop, #True)
 
   ; Menüleiste (macOS: App-Menü mit Über / Einstellungen / Beenden)
   If CreateMenu(#M_Haupt, WindowID(#Fenster))
@@ -699,6 +812,7 @@ Procedure Starten()
       MenuItem(#MP_Einstellungen, "Einstellungen …")
     CompilerEndIf
     MenuItem(#MP_Aktualisieren, "Aktualisieren")
+    MenuItem(#MP_Auftraege, "Aufträge …")
   EndIf
 
   ListeNeu(@Seite(0), #G_ListeL, 0)
@@ -731,24 +845,30 @@ Procedure Ende()
   End 0
 EndProcedure
 
-; --- Ereignisschleife ------------------------------------------------------------------------------------------------
-Starten()
-Define ev, g, typ
-Repeat
-  ev = WaitWindowEvent()
+; --- Ereignisse -----------------------------------------------------------------------------------------------------
+; Verarbeite() bedient die Hauptschleife UND die Schleifen offener Dialoge (DialogNebenbei), damit keine Meldung der
+; Hintergrund-Aufträge verloren geht. Fragen der Aufträge werden nur vorgemerkt und nacheinander gestellt.
+Procedure Verarbeite(ev.i)
+  Protected g, typ, ziel.s, *a.Auftrag
   Select ev
     Case #PB_Event_CloseWindow
-      If EventWindow() = #Fenster_Einst
-        CloseWindow(#Fenster_Einst)
-      Else
-        Beenden = #True
-      EndIf
+      Select EventWindow()
+        Case #Fenster_Einst : CloseWindow(#Fenster_Einst)
+        Case #Fenster_Auftraege : CloseWindow(#Fenster_Auftraege)
+        Case #Fenster : If Not DialogOffen : Beenden = #True : EndIf
+      EndSelect
+    Case #PB_Event_SizeWindow
+      If EventWindow() = #Fenster_Auftraege : AuftraegeFensterGroesse() : EndIf
     Case #PB_Event_Menu
-      MenueEreignis(EventMenu())
+      If Not DialogOffen : MenueEreignis(EventMenu()) : EndIf
     Case #PB_Event_Timer
-      If Selbsttest : SelbsttestWeiter() : EndIf
+      If EventWindow() = #Fenster_Auftraege
+        AuftraegeFuellen() : AktionTitel()
+      ElseIf Selbsttest
+        SelbsttestWeiter()
+      EndIf
     Case #PB_Event_ActivateWindow
-      If EventWindow() = #Fenster And Not Selbsttest
+      If EventWindow() = #Fenster And Not Selbsttest And AuftraegeAktiv() = 0 And Not DialogOffen
         If Not Seite(0)\Laedt : Aktualisieren(0) : EndIf
         If Not Seite(1)\Laedt : Aktualisieren(1) : EndIf
         OrteNeu()
@@ -757,33 +877,77 @@ Repeat
       OrdnerGelesen(EventData())
     Case #Ereignis_FreiGelesen
       FreiGelesen(EventData())
+    Case #Ereignis_AuftragStand
+      AktionTitel()
+    Case #Ereignis_AuftragFrage
+      AddElement(FragenOffen()) : FragenOffen() = EventData()
+    Case #Ereignis_AuftragFertig
+      AktionAuftragFertig(EventData())
     Case #PB_Event_Gadget
+      If DialogOffen : ProcedureReturn : EndIf
       g = EventGadget() : typ = EventType()
-      If EventWindow() = #Fenster_Einst
-        EinstFensterEreignis(g)
-      Else
-        Select g
-          Case #G_ListeL : ListenEreignis(0, typ)
-          Case #G_ListeR : ListenEreignis(1, typ)
-          Case #G_Griff : GriffEreignis(typ)
-          Case #G_Leiste
-            Define ziel.s = LeisteEreignis(@Leiste, #Fenster, typ)
-            If ziel <> "" : Gehe(Aktiv, ziel) : SetActiveGadget(Seite(Aktiv)\Gadget) : EndIf
-          Case #G_Filter
-            If typ = #PB_EventType_Change
-              Seite(Aktiv)\Filter = GetGadgetText(#G_Filter)
-              ListeSichtBauen(@Seite(Aktiv))
-              ListeZeichnen(@Seite(Aktiv))
-            EndIf
-          Case #G_Anfang : Seite(Aktiv)\Cursor = 0 : ListeCursorZeigen(@Seite(Aktiv)) : ListeZeichnen(@Seite(Aktiv))
-          Case #G_Ende : Seite(Aktiv)\Cursor = MaxI(0, Seite(Aktiv)\Anzahl - 1) : ListeCursorZeigen(@Seite(Aktiv)) : ListeZeichnen(@Seite(Aktiv))
-          Case #G_Stern : SterneMenue()
-          Case #G_Zahnrad : EinstFensterOeffnen()
-          Case #G_Ansicht
-            ManuellAnordnung = IIfI(Bool(Anordnung = #Anordnung_Neben), #Anordnung_Unter, #Anordnung_Neben)
-            Anordnen()
-        EndSelect
-      EndIf
+      Select EventWindow()
+        Case #Fenster_Einst
+          EinstFensterEreignis(g)
+        Case #Fenster_Auftraege
+          Select g
+            Case #G_AListe : AuftraegeFuellen()
+            Case #G_ASchliessen : CloseWindow(#Fenster_Auftraege)
+            Case #G_AStop
+              If GetGadgetState(#G_AListe) >= 0
+                *a = GetGadgetItemData(#G_AListe, GetGadgetState(#G_AListe))
+                If *a : AktionStopp(*a) : AuftraegeFuellen() : EndIf
+              EndIf
+          EndSelect
+        Default
+          Select g
+            Case #G_ListeL : ListenEreignis(0, typ)
+            Case #G_ListeR : ListenEreignis(1, typ)
+            Case #G_Griff : GriffEreignis(typ)
+            Case #G_Leiste
+              ziel = LeisteEreignis(@Leiste, #Fenster, typ)
+              If ziel <> "" : Gehe(Aktiv, ziel) : SetActiveGadget(Seite(Aktiv)\Gadget) : EndIf
+            Case #G_Filter
+              If typ = #PB_EventType_Change
+                Seite(Aktiv)\Filter = GetGadgetText(#G_Filter)
+                ListeSichtBauen(@Seite(Aktiv))
+                ListeZeichnen(@Seite(Aktiv))
+              EndIf
+            Case #G_Anfang : Seite(Aktiv)\Cursor = 0 : ListeCursorZeigen(@Seite(Aktiv)) : ListeZeichnen(@Seite(Aktiv))
+            Case #G_Ende : Seite(Aktiv)\Cursor = MaxI(0, Seite(Aktiv)\Anzahl - 1) : ListeCursorZeigen(@Seite(Aktiv)) : ListeZeichnen(@Seite(Aktiv))
+            Case #G_Stern : SterneMenue()
+            Case #G_Zahnrad : EinstFensterOeffnen()
+            Case #G_Ansicht
+              ManuellAnordnung = IIfI(Bool(Anordnung = #Anordnung_Neben), #Anordnung_Unter, #Anordnung_Neben)
+              Anordnen()
+            Case #G_Kopieren : AktionAuftrag(#Art_Kopieren)
+            Case #G_Verschieben : AktionAuftrag(#Art_Verschieben)
+            Case #G_Papierkorb : AktionAuftrag(#Art_Papierkorb)
+            Case #G_Stop : AktionStopp()
+            Case #G_Auftraege : AuftraegeFensterOeffnen()
+            Case #G_Info : AktionInfo()
+            Case #G_Editor : AktionEditor()
+            Case #G_NeuOrdner : AktionNeuerOrdner()
+            Case #G_NeuDatei : AktionNeueDatei()
+            Case #G_Packen : AktionPacken()
+            Case #G_Auspacken : AktionAuspacken()
+          EndSelect
+          If g >= #G_Stop And g <= #G_Auspacken : SetActiveGadget(Seite(Aktiv)\Gadget) : EndIf
+      EndSelect
   EndSelect
+EndProcedure
+
+; --- Ereignisschleife ------------------------------------------------------------------------------------------------
+Starten()
+DialogNebenbei = @Verarbeite()
+If ResteGeloescht > 0
+  DialogWahl(#APPNAME$, Str(ResteGeloescht) + " unvollständige Zwischendatei(en) aus einem abgebrochenen Lauf wurden entfernt.", "OK")
+EndIf
+Repeat
+  Verarbeite(WaitWindowEvent())
+  FragenAbarbeiten()
+  If Beenden And Not Selbsttest
+    If Not AktionBeendenErlaubt() : Beenden = #False : EndIf
+  EndIf
 Until Beenden
 Ende()
