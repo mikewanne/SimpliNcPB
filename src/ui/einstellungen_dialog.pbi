@@ -57,7 +57,7 @@ Enumeration EinstDialogGadgets 700
 EndEnumeration
 
 ; Layout des Reiters, der gerade gebaut wird (x/Breite der Gruppenrahmen, aktuelle Zeile, laufende Gruppe)
-Global ED_x.i, ED_b.i, ED_Y.i, ED_Top.i, ED_Rahmen.i
+Global ED_x.i, ED_b.i, ED_Y.i, ED_Top.i, ED_Rahmen.i, ED_Mess.i
 #ED_LabelB = 128
 
 ; --- kleine Helfer -----------------------------------------------------------------------------------------------------
@@ -87,39 +87,38 @@ Procedure.s EinstUmbruch(text.s, spalten.i = 70)
   ProcedureReturn ergebnis
 EndProcedure
 
-; Höhe eines umbrechenden Textes in der Standardschrift der Gadgets bei gegebener Breite.
+; Höhe eines umbrechenden Textes in der Standardschrift der Gadgets bei gegebener Breite. Gemessen wird mit einem
+; unsichtbaren TextGadget (ED_Mess, Wunschgröße): Mit -da misst StartDrawing(WindowOutput) eine andere Schrift/Skala.
 Procedure.i EinstTextHoehe(text.s, breite.i)
-  Protected zeilen = 0, absatz.s, zeile.s, wort.s, probe.s, a, w, nA, nW, th = 16, fid
-  If StartDrawing(WindowOutput(#D_Fenster))
-    fid = GetGadgetFont(#PB_Default)
-    If fid : DrawingFont(fid) : EndIf
-    th = TextHeight("Ägy")
-    nA = CountString(text, #LF$) + 1
-    For a = 1 To nA
-      absatz = StringField(text, a, #LF$)
-      zeilen + 1
-      zeile = ""
-      nW = CountString(absatz, " ") + 1
-      For w = 1 To nW
-        wort = StringField(absatz, w, " ")
-        If zeile = ""
+  Protected zeilen = 0, absatz.s, zeile.s, wort.s, probe.s, a, w, nA, nW, th
+  If ED_Mess = 0
+    ProcedureReturn (Len(text) / 60 + 1) * 18 + 4
+  EndIf
+  SetGadgetText(ED_Mess, "Ägy")
+  th = GadgetHeight(ED_Mess, #PB_Gadget_RequiredSize)
+  nA = CountString(text, #LF$) + 1
+  For a = 1 To nA
+    absatz = StringField(text, a, #LF$)
+    zeilen + 1
+    zeile = ""
+    nW = CountString(absatz, " ") + 1
+    For w = 1 To nW
+      wort = StringField(absatz, w, " ")
+      If zeile = ""
+        zeile = wort
+      Else
+        probe = zeile + " " + wort
+        SetGadgetText(ED_Mess, probe)
+        If GadgetWidth(ED_Mess, #PB_Gadget_RequiredSize) > breite - 8
+          zeilen + 1
           zeile = wort
         Else
-          probe = zeile + " " + wort
-          If TextWidth(probe) > breite - 8
-            zeilen + 1
-            zeile = wort
-          Else
-            zeile = probe
-          EndIf
+          zeile = probe
         EndIf
-      Next
+      EndIf
     Next
-    StopDrawing()
-  Else
-    zeilen = Len(text) / 60 + 1
-  EndIf
-  ProcedureReturn zeilen * (th + 2) + 4
+  Next
+  ProcedureReturn zeilen * th + 4
 EndProcedure
 
 Procedure.s EinstSystemSchrift()
@@ -632,6 +631,7 @@ Procedure.i EinstDialog(*e.Einstellungen)
   DialogOeffnen("SimpliNC PB — Einstellungen", 620, 700)
   AddKeyboardShortcut(#D_Fenster, #PB_Shortcut_Return, 1)
   AddKeyboardShortcut(#D_Fenster, #PB_Shortcut_Escape, 2)
+  ED_Mess = TextGadget(#PB_Any, -3000, -3000, 20, 20, "")          ; Messgadget außerhalb des sichtbaren Bereichs
   PanelGadget(#EI_Reiter, 18, 16, 584, 640)
 
   AddGadgetItem(#EI_Reiter, -1, "Darstellung")
@@ -665,6 +665,7 @@ Procedure.i EinstDialog(*e.Einstellungen)
   EinstSeiteEntwickler(@k)
   seitenH(4) = ED_Y + 2
   CloseGadgetList()
+  FreeGadget(ED_Mess) : ED_Mess = 0
 
   ; Fensterhöhe = höchster fester Reiter (wie im Original, das keine feste Höhe hat), begrenzt auf den Bildschirm
   hoehenMax = 0

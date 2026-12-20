@@ -20,6 +20,7 @@ Structure LeseAuftrag
   Versteckte.i
   Fehler.s                  ; "" = gelesen
   DauerMs.i                 ; wie lange das Lesen dauerte (für den Cache)
+  Signatur.s                ; Ordnersignatur aus demselben Lauf (Basis für das automatische Aktualisieren)
   List Eintraege.Eintrag()
 EndStructure
 
@@ -35,6 +36,8 @@ Global LeserLaufend.i               ; Anzahl laufender Hintergrund-Threads (Lese
 Global LeserHalt.i                  ; Haltesignal beim Beenden
 Global LeserFenster.i = -1          ; Fenster für PostEvent
 Global Dim LeserNummer.i(2)         ; aktuelle Auftragsnummer je Seite (0 = links, 1 = rechts)
+Prototype.s LeserSignaturProto(pfad.s)
+Global LeserSignatur.LeserSignaturProto  ; vom Hauptprogramm gesetzt (beobachter.pbi SignaturBilden)
 
 Procedure LeserZaehlen(delta.i)
   LockMutex(LeserMutex)
@@ -99,6 +102,7 @@ EndProcedure
 
 Procedure LeserThread(*a.LeseAuftrag)
   Protected start.q = ElapsedMilliseconds()
+  If LeserSignatur : *a\Signatur = LeserSignatur(*a\Pfad) : EndIf     ; vor dem Lesen: nichts geht verloren
   LeserLesen(*a)
   *a\DauerMs = ElapsedMilliseconds() - start
   If LeserHalt

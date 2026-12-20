@@ -17,6 +17,8 @@ XIncludeFile "src/kern/leser.pbi"
 XIncludeFile "src/kern/cache.pbi"
 XIncludeFile "src/plattform/posix.pbi"
 XIncludeFile "src/kern/auftraege.pbi"
+XIncludeFile "src/kern/beobachter.pbi"
+XIncludeFile "src/plattform/mac.pbi"
 XIncludeFile "src/ui/thema.pbi"
 XIncludeFile "src/ui/liste.pbi"
 XIncludeFile "src/ui/seitenleiste.pbi"
@@ -691,6 +693,7 @@ Procedure OrdnerGelesen(*a.LeseAuftrag)
   If LeserAktuell(*a)
     If *a\Fehler = "" : CacheMerken(*a\Pfad, *a\Eintraege(), *a\DauerMs) : EndIf
     ListeUebernehmen(@Seite(s), *a, Ausstehend(s))
+    SigBasis(s) = *a\Signatur                      ; Signatur aus demselben Lauf = Basis (Original K-83)
     Ausstehend(s) = ""
     ListeCursorZeigen(@Seite(s))
     ListeZeichnen(@Seite(s))
@@ -837,29 +840,44 @@ Procedure SelbsttestWeiter()
       Pruefe(Bool(n = 0), "alle Aufträge ohne Probleme fertig")
       AuftragFrageHandler = 0
     Case 15
+      Gehe(0, d)
+    Case 16
+      ; von außen anlegen: der 2-s-Abgleich muss es ohne Zutun zeigen (Original P-71)
+      If CreateFile(0, d + "/von-aussen.txt") : CloseFile(0) : EndIf
+    Case 17 To 119
+      ; warten, bis der Abgleich (2 s, im Hintergrund 10 s) die Datei zeigt
+      For i = 0 To Seite(0)\Anzahl - 1
+        If Seite(0)\Zeile(i)\Name = "von-aussen.txt"
+          Pruefe(#True, "automatisch aktualisiert: von außen angelegte Datei erscheint (nach " + Str((SelbsttestSchritt - 16) * 150) + " ms)")
+          SelbsttestSchritt = 120 : Break
+        EndIf
+      Next
+    Case 120
+      Pruefe(#False, "automatisch aktualisiert: von außen angelegte Datei erscheint")
+    Case 121
       ; Bildschirmfoto möglich machen: Fenster kurz stehen lassen, dann Ende
       If ProgramParameter(2) = "--zeigen"
         Gehe(0, SelbsttestOrdner) : Gehe(1, SelbsttestOrdner + "/unter")
         SeiteAktivieren(0)
         ListeMarkSetzen(@Seite(0), 3, #True) : ListeMarkSetzen(@Seite(0), 4, #True)
       EndIf
-    Case 30
+    Case 130
       If ProgramParameter(3) = "--dialoge" : AuftraegeFensterOeffnen() : EndIf
-    Case 45
+    Case 145
       If ProgramParameter(3) = "--dialoge"
         CloseWindow(#Fenster_Auftraege)
         Protected f.Frage
         AuftragKonfliktFuellen(@f, d + "/datei0002.txt", d + "/unter/datei0001.txt")
         DialogOffen = #True : DialogKonflikt(@f) : DialogOffen = #False
       EndIf
-    Case 75
+    Case 175
       If ProgramParameter(3) = "--dialoge" And IsWindow(#D_Fenster) : PostEvent(#PB_Event_CloseWindow, #D_Fenster, 0) : EndIf
-    Case 90
+    Case 190
       If ProgramParameter(3) = "--dialoge"
         ResizeWindow(#Fenster, #PB_Ignore, #PB_Ignore, 760, 820) : Anordnen()
       EndIf
     Default
-      If SelbsttestSchritt >= IIfI(Bool(ProgramParameter(2) = "--zeigen"), 300, 40)
+      If SelbsttestSchritt >= IIfI(Bool(ProgramParameter(2) = "--zeigen"), 400, 125)
         PrintN(IIfS(Bool(SelbsttestFehler = 0), "SELBSTTEST BESTANDEN", "SELBSTTEST: " + Str(SelbsttestFehler) + " Fehler"))
         Beenden = #True
       EndIf
@@ -963,6 +981,9 @@ Procedure Starten()
   EnableGadgetDrop(#G_ListeR, #PB_Drop_Files, #PB_Drag_Copy | #PB_Drag_Move)
   EnableGadgetDrop(#G_Leiste, #PB_Drop_Files, #PB_Drag_Copy | #PB_Drag_Link)
   CacheOeffnen()
+  LeserSignatur = @SignaturBilden()
+  MacErsterKlickZulassen(#G_ListeL)            ; erster Klick ins inaktive Fenster wirkt sofort (Original P-54)
+  AddWindowTimer(#Fenster, 4, 2000)            ; Ordner-Abgleich alle 2 s (Original H-01)
   ListeNeu(@Seite(0), #G_ListeL, 0)
   ListeNeu(@Seite(1), #G_ListeR, 1)
   Seite(0)\SortSpalte = Einst\SortLinksSpalte : Seite(0)\SortAuf = Einst\SortLinksAuf
@@ -994,6 +1015,29 @@ Procedure Ende()
   End 0
 EndProcedure
 
+Procedure SignaturErgebnis(*s.SigAuftrag)
+  Protected s = *s\Seite, ziel.s
+  SigWartet(s) = #False
+  If PfadNormal(*s\Pfad) = PfadNormal(Seite(s)\Pfad) And Not Seite(s)\Laedt
+    If *s\Signatur = "WEG"
+      ; Ordner verschwunden (Laufwerk ausgeworfen?) → zum nächsten vorhandenen Elternordner
+      ziel = PfadEltern(Seite(s)\Pfad)
+      While ziel <> "/" And FileSize(ziel) <> -2 : ziel = PfadEltern(ziel) : Wend
+      If FileSize(ziel) <> -2 : ziel = GetHomeDirectory() : EndIf
+      MeldungZeigen("Ordner nicht mehr vorhanden (Laufwerk ausgeworfen?) – zurück zu " + ziel, 5000)
+      Gehe(s, ziel)
+    ElseIf *s\Signatur <> ""
+      If SigBasis(s) = ""
+        SigBasis(s) = *s\Signatur
+      ElseIf SigBasis(s) <> *s\Signatur
+        SigBasis(s) = *s\Signatur
+        Aktualisieren(s)                                ; still neu einlesen, ohne Meldung
+      EndIf
+    EndIf
+  EndIf
+  FreeStructure(*s)
+EndProcedure
+
 ; --- Ereignisse -----------------------------------------------------------------------------------------------------
 ; Verarbeite() bedient die Hauptschleife UND die Schleifen offener Dialoge (DialogNebenbei), damit keine Meldung der
 ; Hintergrund-Aufträge verloren geht. Fragen der Aufträge werden nur vorgemerkt und nacheinander gestellt.
@@ -1015,19 +1059,23 @@ Procedure Verarbeite(ev.i)
         AuftraegeFuellen() : AktionTitel()
       ElseIf EventTimer() = 3
         RemoveWindowTimer(#Fenster, 3) : Meldung = "" : AktionTitel()
+      ElseIf EventTimer() = 4
+        If GetWindowState(#Fenster) <> #PB_Window_Minimize And AuftraegeAktiv() = 0 And Not DialogOffen
+          SignaturTakt(Seite(0)\Pfad, Seite(1)\Pfad, Bool(GetActiveWindow() >= 0), Seite(0)\Laedt, Seite(1)\Laedt)
+        EndIf
       ElseIf Selbsttest And EventTimer() = 1
         SelbsttestWeiter()
       EndIf
     Case #PB_Event_ActivateWindow
-      If EventWindow() = #Fenster And Not Selbsttest And AuftraegeAktiv() = 0 And Not DialogOffen
-        If Not Seite(0)\Laedt : Aktualisieren(0) : EndIf
-        If Not Seite(1)\Laedt : Aktualisieren(1) : EndIf
+      If EventWindow() = #Fenster And Not Selbsttest And Not DialogOffen
         OrteNeu()
       EndIf
     Case #Ereignis_OrdnerGelesen
       OrdnerGelesen(EventData())
     Case #Ereignis_FreiGelesen
       FreiGelesen(EventData())
+    Case #Ereignis_Signatur
+      SignaturErgebnis(EventData())
     Case #Ereignis_AuftragStand
       AktionTitel()
     Case #Ereignis_AuftragFrage

@@ -205,6 +205,19 @@ Einstellen("blabla") : E\SchriftGroesse = 99 : E\FensterAnzahl = 1 : E\FreiAnzei
 Phase = 4 : Tick = 0
 ok = EinstDialog(@E)
 
+; 4) ThemaVorschauFarben ändert die globale Farbe nicht, ThemaSetzen schon; Altwerte hell/dunkel
+Define vf.Farben
+ThemaSetzen("dracula")
+ThemaVorschauFarben("light", @vf)
+Pruefe(Bool(Farbe\Fenster = RGB($21, $22, $2C) And vf\Fenster = RGB($EE, $F1, $F5) And ThemaDunkel = #True), "Vorschau-Farben lassen die globale Farbe (dracula) unberührt")
+ThemaSetzen("hell")
+Pruefe(Bool(Farbe\Fenster = RGB($EE, $F1, $F5) And ThemaDunkel = #False), "ThemaSetzen hell = light")
+ThemaSetzen("dunkel")
+Pruefe(Bool(Farbe\Fenster = RGB($14, $18, $20) And ThemaDunkel = #True), "ThemaSetzen dunkel = dark")
+ThemaSetzen("tokyo-night")
+Pruefe(Bool(Farbe\Akzent = RGB($7A, $A2, $F7) And Farbe\MarkiertText = RGB($1A, $12, $06) And Farbe\MarkiertRGBA = RGBA(245, 158, 11, 215)), "tokyo-night Akzent, Markierung fest (Text #1a1206, RGBA 245,158,11,215)")
+ThemaSetzen("system")
+
 FarbenAusgeben()
 PrintN(IIfS(Bool(Fehler = 0), "ALLES OK", "FEHLER: " + Str(Fehler)))
 End IIfI(Bool(Fehler = 0), 0, 1)
