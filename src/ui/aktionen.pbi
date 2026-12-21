@@ -194,7 +194,6 @@ Procedure TitelPilleZeichnen(sofort.i = #False)
   maxB = ClampI(WindowWidth(#Fenster) - 320, 150, 380)
   zielB = ClampI(textB + barB + 26, 92, maxB)
   MacTitelleisteBreite(#G_TitelFortschritt, zielB)
-  MacTitelleisteSichtbar(#True)
 
   If Not StartDrawing(CanvasOutput(#G_TitelFortschritt)) : ProcedureReturn : EndIf
   b = OutputWidth() : h = OutputHeight()
@@ -244,6 +243,8 @@ Procedure TitelPilleZeichnen(sofort.i = #False)
   DrawText(x, ty, k\s, fg)
   DrawText(b - pfeilB - Int(9 * S), ty, pfeil, Farbe\TextGedimmt)
   StopDrawing()
+  ; Erst nach dem Zeichnen einhängen, damit nie ein unbemaltes weißes Canvas aufblitzt
+  MacTitelleisteSichtbar(#True)
 EndProcedure
 
 ; Titelleiste: Pfad bleibt sichtbar, Fortschritt erscheint als klickbare Pille rechts in der Titelleiste

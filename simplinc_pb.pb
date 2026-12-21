@@ -3,7 +3,7 @@
 ; Ziel: genauer Ersatz für SimpliNC (nur macOS). Dateiaktionen laufen im Hintergrund (src/kern/auftraege.pbi).
 EnableExplicit
 
-#VERSION$ = "0.4.10"
+#VERSION$ = "0.4.11"
 #APPNAME$ = "SimpliNC PB"
 
 XIncludeFile "src/werkzeugkasten.pbi"
@@ -436,6 +436,7 @@ Procedure ThemaAnwenden()
   MacFensterFaerben(#Fenster, Farbe\Fenster)
   MacGadgetFaerben(#G_ListeL, Farbe\Liste) : MacGadgetFaerben(#G_ListeR, Farbe\Liste)
   MacGadgetFaerben(#G_Leiste, Farbe\Leiste) : MacGadgetFaerben(#G_Griff, Farbe\Fenster)
+  MacGadgetFaerben(#G_TitelFortschritt, Farbe\KopfAktiv)
   SetGadgetColor(#G_Frei, #PB_Gadget_FrontColor, Farbe\TextGedimmt)
   SetGadgetColor(#G_Frei, #PB_Gadget_BackColor, Farbe\Leiste)
   EinstUebernehmenListe()

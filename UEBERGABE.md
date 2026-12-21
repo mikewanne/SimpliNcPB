@@ -2,7 +2,7 @@
 
 **Für die nächste Instanz:** Diese Datei ist die vollständige Übergabe. Danach lesen: `FUNKTIONSLISTE.md` (Soll),
 `git log --oneline | head -20` (Ist) und das Wiki `~/Projects/Wissen/programmieren/purebasic/README.md`
-(Werkzeug `pb`, Fallen). Stand: **21.12.2026, Version 0.4.10**, letzter Bearbeiter Gemini (Antigravity).
+(Werkzeug `pb`, Fallen). Stand: **21.12.2026, Version 0.4.11**, letzter Bearbeiter Gemini (Antigravity).
 
 ## Auftrag (Mike, wörtlich)
 - 20.12.2026: „erstelle dafür ein Verzeichnis … und ich würde gerne diesen Dateimanager umgesetzt haben mit allen
@@ -214,6 +214,7 @@ Abschnitt 11 aktualisieren). Bekannt offen sind:
   `mikewanne/Wissen`, privat).
 
 ## Verlauf
+- 21.12.2026 · Gemini (Antigravity) · 0.4.11 · Mikes Bild: Im Leerlauf zeigte die Titelleiste rechts ein weißes abgerundetes Rechteck (unbemaltes `CanvasGadget`, weil `NSTitlebarAccessoryViewController setHidden:YES` vor dem Fenster-Anzeigen nicht reichte). Jetzt wird der Accessory-Controller im Leerlauf komplett ausgehängt (`removeTitlebarAccessoryViewControllerAtIndex:` + `HideGadget`) und erst nach dem Zeichnen der Pille eingehängt; Ebenenfarbe dunkel statt weiß. GUI-Selbsttest grün; App 0.4.11 gebaut und gestartet
 - 21.12.2026 · Gemini (Antigravity) · 0.4.10 · Mikes Bild: Das Auftragsfenster hatte unter einer einzelnen Karte viel leeren schwarzen Platz (feste Höhe 380 px) und rechts 10 px unnötigen Rollbalken-Rand. Jetzt passt sich die Fensterhöhe automatisch kompakt an die tatsächlichen Karten an (124–520 pt, 1 Karte ~168 pt), straffere Kartenabstände, Rollbalken-Platz nur bei Bedarf. GUI-Selbsttest grün; App 0.4.10 gebaut und gestartet
 - 21.12.2026 · Gemini (Antigravity) · 0.4.9 · Mikes Wunsch: Aufträge laufen standardmäßig immer im Hintergrund; rechts in der macOS-Fenstertitelleiste (`NSTitlebarAccessoryViewController` in `src/plattform/mac.pbi`) erscheint eine klickbare, abgerundete Fortschritts-Pille (`Kopieren 77 % · 366 MB/s · noch 13 s · +1`, Mini-Balken, Hover, `▾`/`▴`, kurz `✓ Fertig`, dauerhaft `⚠ Problem` bei Fehlern). Klick auf die Pille öffnet/schließt das Auftragsfenster; „Im Hintergrund“ schließt zurück in die Titelleiste; der Fenstertitel behält den aktuellen Pfad. GUI-Selbsttest grün; App 0.4.9 gebaut und gestartet
 - 21.12.2026 · Gemini (Antigravity) · 0.4.8 · Mikes Rückmeldung „kein Kopierdialog / Fortschritt / im Hintergrund weiterarbeiten / Aufträge anhängen“: Nichtmodales, themengerechtes Fortschritts- & Warteschlangenfenster (`#Fenster_Auftraege` in `src/ui/aktionen.pbi` mit Canvas-Karten, Fortschrittsbalken, Dateizähler, Bytes, Tempo MB/s, Restzeit, „Aktuell:“, Abbrechen/Entfernen je Karte, „Nacheinander (Warteschlange)“, „Erledigte ausblenden“ und „Im Hintergrund“). Öffnet automatisch nach 300 ms bzw. sofort beim Anhängen weiterer Kopier-/Verschiebeaufträge, ohne das Hauptfenster zu blockieren; fertige Teilaufträge frischen betroffene Seiten sofort auf. Motor-Tests (44 + 11) + GUI-Selbsttest grün; App 0.4.8 gebaut und gestartet

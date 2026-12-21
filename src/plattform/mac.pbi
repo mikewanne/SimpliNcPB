@@ -198,13 +198,16 @@ EndProcedure
 
 ; --- Klickbare Fortschritts-Pille in der macOS-Fenstertitelleiste (21.12.2026) ---------------------------------------
 ; Hängt ein CanvasGadget abgerundet (CALayer cornerRadius) über NSTitlebarAccessoryViewController rechts in die
-; Titelleiste des Hauptfensters. Zeigt laufende Hintergrundaufträge an; ein Klick öffnet/schließt den Auftragsdialog.
-Global MacTitelVC.i, MacTitelWrap.i, MacTitelSichtbar.i = -1, MacTitelAktBreite.i
+; Titelleiste des Hauptfensters. Im Leerlauf wird der Controller komplett ausgehängt (kein weißes Rechteck).
+Global MacTitelFenster.i = -1, MacTitelVC.i, MacTitelWrap.i, MacTitelGadget.i = -1
+Global MacTitelSichtbar.i = #False, MacTitelAktBreite.i
 
 Procedure MacTitelleisteEinhaengen(fenster.i, gadget.i, breite.i)
   If Not IsWindow(fenster) Or Not IsGadget(gadget) : ProcedureReturn : EndIf
   Protected gView = GadgetID(gadget), wr.NSRect, gr.NSRect, ebene, rad.d = 6.0
   Protected pool = CocoaMessage(0, 0, "NSAutoreleasePool new")
+  MacTitelFenster = fenster
+  MacTitelGadget = gadget
   wr\origin\x = 0 : wr\origin\y = 0 : wr\size\width = breite + 8 : wr\size\height = 32
   MacTitelWrap = CocoaMessage(0, CocoaMessage(0, 0, "NSView alloc"), "initWithFrame:@", @wr)
   CocoaMessage(0, gView, "removeFromSuperview")
@@ -221,8 +224,7 @@ Procedure MacTitelleisteEinhaengen(fenster.i, gadget.i, breite.i)
   MacTitelVC = CocoaMessage(0, CocoaMessage(0, 0, "NSTitlebarAccessoryViewController alloc"), "init")
   CocoaMessage(0, MacTitelVC, "setView:", MacTitelWrap)
   CocoaMessage(0, MacTitelVC, "setLayoutAttribute:", 2)          ; NSLayoutAttributeRight
-  CocoaMessage(0, WindowID(fenster), "addTitlebarAccessoryViewController:", MacTitelVC)
-  CocoaMessage(0, MacTitelVC, "setHidden:", #YES)
+  HideGadget(gadget, #True)
   MacTitelSichtbar = #False
   MacTitelAktBreite = breite
   CocoaMessage(0, pool, "drain")
@@ -239,8 +241,25 @@ Procedure MacTitelleisteBreite(gadget.i, breite.i)
 EndProcedure
 
 Procedure MacTitelleisteSichtbar(zeigen.i)
-  Protected soll = Bool(zeigen <> 0)
-  If MacTitelVC = 0 Or soll = MacTitelSichtbar : ProcedureReturn : EndIf
+  Protected soll = Bool(zeigen <> 0), arr, i, n
+  If MacTitelVC = 0 Or MacTitelFenster < 0 Or Not IsWindow(MacTitelFenster) : ProcedureReturn : EndIf
+  If soll = MacTitelSichtbar : ProcedureReturn : EndIf
   MacTitelSichtbar = soll
-  CocoaMessage(0, MacTitelVC, "setHidden:", Bool(Not soll))
+  If soll
+    If MacTitelGadget >= 0 And IsGadget(MacTitelGadget) : HideGadget(MacTitelGadget, #False) : EndIf
+    CocoaMessage(0, MacTitelVC, "setHidden:", #NO)
+    CocoaMessage(0, WindowID(MacTitelFenster), "addTitlebarAccessoryViewController:", MacTitelVC)
+  Else
+    arr = CocoaMessage(0, WindowID(MacTitelFenster), "titlebarAccessoryViewControllers")
+    If arr
+      n = CocoaMessage(0, arr, "count")
+      For i = n - 1 To 0 Step -1
+        If CocoaMessage(0, arr, "objectAtIndex:", i) = MacTitelVC
+          CocoaMessage(0, WindowID(MacTitelFenster), "removeTitlebarAccessoryViewControllerAtIndex:", i)
+        EndIf
+      Next
+    EndIf
+    CocoaMessage(0, MacTitelVC, "setHidden:", #YES)
+    If MacTitelGadget >= 0 And IsGadget(MacTitelGadget) : HideGadget(MacTitelGadget, #True) : EndIf
+  EndIf
 EndProcedure
