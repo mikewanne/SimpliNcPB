@@ -17,7 +17,17 @@ Enumeration ListeAktion
   #LA_BreiteGeaendert
   #LA_MarkGeaendert
   #LA_ZiehenStart        ; Datei-Drag beginnt (Hauptprogramm ruft DragFiles)
+  #LA_PfadSprung         ; Klick auf ein Brotkrumen-Segment in der Pfadzeile (Ziel in PfadKlickZiel)
+  #LA_PfadEingabe        ; Klick rechts in die Pfadzeile → direkte Pfadeingabe öffnen
+  #LA_PfadKontext        ; Rechtsklick auf die Pfadzeile
 EndEnumeration
+
+Structure PfadSegment
+  X1.i
+  X2.i
+  Text.s
+  Ziel.s
+EndStructure
 
 Structure Liste
   Gadget.i
@@ -36,10 +46,16 @@ Structure Liste
   ZaehlLinks.i
   Cursor.i
   Oben.i                    ; erste sichtbare Zeile
-  Map Korb.i()              ; markierte Vollpfade
+  Map Korb.q()              ; markierte Vollpfade → Dateigröße in Bytes (-1 für Ordner/Apps)
   SortSpalte.i
   SortAuf.i
   Filter.s
+  ; Brotkrumen-Geometrie der Pfadzeile (Pixel)
+  Array PfadSeg.PfadSegment(0)
+  PfadSegAnzahl.i
+  PfadEndeX.i
+  PfadHover.i               ; -1 = keins, sonst Index in PfadSeg()
+  PfadKlickZiel.s
   ; Interaktion
   ZiehMark.i                ; -1 aus, 0 demarkieren, 1 markieren (Umschalt+Ziehen)
   ZiehSpalte.i              ; -1 aus, sonst Grenze 1..3
@@ -74,6 +90,7 @@ Global LBequem.i = #False
 Global LKompakt.i, LOrdnerHervorheben.i = #True, LOrdnerFett.i = #True, LDateienFett.i
 Global LKoepfe.i = #True, LPfadzeile.i = #True, LFusszeile.i = #True
 Global LFreiText.s                  ; „Frei x / y“ für die Fußzeile der aktiven Seite
+Global LFreiBelegt.d = -1.0         ; 0.0..1.0 Belegung für den Speicher-Füllbalken (-1 = unbekannt)
 Global LHeute.q                ; Zeitpunkt „jetzt“ fürs Datumsformat (beim Zeichnen gesetzt)
 
 #L_MinSpalte = #Ano_SpalteMin  ; Punkte (Original P-19: 56)
@@ -147,16 +164,25 @@ Procedure ListeUebernehmen(*l.Liste, *a.LeseAuftrag, cursorName.s = "")
       Default : *l\ZaehlDateien + 1
     EndSelect
   Next
-  ; Korb: Einträge dieses Ordners, die es nicht mehr gibt, fallen heraus
+  ; Korb: Einträge dieses Ordners, die es nicht mehr gibt, fallen heraus; Größen vorhandener Dateien auffrischen
   If *l\Fehler = "" And MapSize(*l\Korb()) > 0
-    Protected NewMap da.i()
-    ForEach *l\Alle() : da(ListeEintragPfad(*l, @*l\Alle())) = 1 : Next
+    Protected NewMap da.q(), key.s
+    ForEach *l\Alle()
+      key = ListeEintragPfad(*l, @*l\Alle())
+      If *l\Alle()\Typ = #Typ_Datei And Not *l\Alle()\App
+        da(key) = *l\Alle()\Groesse
+      Else
+        da(key) = -1
+      EndIf
+    Next
     praefix = PfadNormal(*l\Pfad)
     If praefix <> "/" : praefix + "/" : EndIf
     ForEach *l\Korb()
       rest = MapKey(*l\Korb())
-      If StartsWith(rest, praefix) And FindString(Mid(rest, Len(praefix) + 1), "/") = 0
-        If FindMapElement(da(), rest) = 0 : DeleteMapElement(*l\Korb()) : EndIf
+      If FindMapElement(da(), rest)
+        *l\Korb() = da()
+      ElseIf StartsWith(rest, praefix) And FindString(Mid(rest, Len(praefix) + 1), "/") = 0
+        DeleteMapElement(*l\Korb())
       EndIf
     Next
   EndIf
@@ -214,22 +240,74 @@ EndProcedure
 
 ; --- Zeichnen --------------------------------------------------------------------------------------------------------
 Procedure ListeIcon(x.i, y.i, h.i, typ.i, farbe.i, S.d)
-  Protected b = Int(14 * S), hh = Int(11 * S), oy = y + (h - hh) / 2
+  Protected b.i, hh.i, oy.i
+  If LKompakt
+    b = Int(11 * S) : hh = Int(9 * S)
+  Else
+    b = Int(14 * S) : hh = Int(11 * S)
+  EndIf
+  If h > Int(8 * S) And hh > h - Int(4 * S) : hh = MaxI(Int(7 * S), h - Int(4 * S)) : EndIf
+  oy = y + (h - hh) / 2
   Select typ
     Case #Typ_Ordner, #Typ_Hoch
       If typ = #Typ_Hoch : ProcedureReturn : EndIf
       RoundBox(x, oy + Int(2 * S), b, hh - Int(2 * S), Int(2 * S), Int(2 * S), farbe)
-      RoundBox(x, oy, b / 2, Int(4 * S), Int(1 * S), Int(1 * S), farbe)
+      RoundBox(x, oy, b / 2, Int(3.5 * S), Int(1 * S), Int(1 * S), farbe)
     Default
       DrawingMode(#PB_2DDrawing_Outlined)
-      Box(x + Int(2 * S), oy - Int(1 * S), b - Int(4 * S), hh + Int(2 * S), farbe)
+      Box(x + Int(1.5 * S), oy - Int(1 * S), b - Int(3 * S), hh + Int(2 * S), farbe)
       DrawingMode(#PB_2DDrawing_Transparent)
-      Line(x + Int(4 * S), oy + Int(3 * S), b - Int(8 * S), 1, farbe)
-      Line(x + Int(4 * S), oy + Int(6 * S), b - Int(8 * S), 1, farbe)
+      Line(x + Int(3.5 * S), oy + Int(2.5 * S), MaxI(1, b - Int(7 * S)), 1, farbe)
+      Line(x + Int(3.5 * S), oy + Int(5 * S), MaxI(1, b - Int(7 * S)), 1, farbe)
       If typ = #Typ_Link
         DrawText(x + b - Int(5 * S), oy + hh - Int(6 * S), "↗", farbe)
       EndIf
   EndSelect
+EndProcedure
+
+; Zerlegt einen Pfad in klickbare Brotkrumen (~/Projects/SimpliNcPB → "~", "Projects", "SimpliNcPB").
+Procedure ListePfadSegmenteBauen(*l.Liste)
+  Protected p.s = PfadNormal(*l\Pfad), heim.s = PfadNormal(GetHomeDirectory())
+  Protected rest.s, kum.s, teil.s, n = 0, i, anzahlTeile
+  If p = "" : p = "/" : EndIf
+  Protected NewList segs.PfadSegment()
+  If p = heim Or StartsWith(p, heim + "/")
+    AddElement(segs()) : segs()\Text = "~" : segs()\Ziel = heim
+    kum = heim
+    If Len(p) > Len(heim) + 1 : rest = Mid(p, Len(heim) + 2) : EndIf
+  Else
+    AddElement(segs()) : segs()\Text = "/" : segs()\Ziel = "/"
+    kum = ""
+    If p <> "/" : rest = Mid(p, 2) : EndIf
+  EndIf
+  If rest <> ""
+    anzahlTeile = CountString(rest, "/") + 1
+    For i = 1 To anzahlTeile
+      teil = StringField(rest, i, "/")
+      If teil <> ""
+        kum + "/" + teil
+        AddElement(segs()) : segs()\Text = teil : segs()\Ziel = kum
+      EndIf
+    Next
+  EndIf
+  *l\PfadSegAnzahl = ListSize(segs())
+  ReDim *l\PfadSeg(MaxI(0, *l\PfadSegAnzahl - 1))
+  i = 0
+  ForEach segs()
+    *l\PfadSeg(i) = segs()
+    i + 1
+  Next
+EndProcedure
+
+Procedure.i ListePfadSegmentBei(*l.Liste, mx.i, my.i)
+  Protected i
+  If *l\PfadH <= 0 Or my < 0 Or my >= *l\PfadH : ProcedureReturn -1 : EndIf
+  For i = 0 To *l\PfadSegAnzahl - 1
+    If *l\PfadSeg(i)\X2 > *l\PfadSeg(i)\X1 And mx >= *l\PfadSeg(i)\X1 And mx <= *l\PfadSeg(i)\X2
+      ProcedureReturn i
+    EndIf
+  Next
+  ProcedureReturn -1
 EndProcedure
 
 ; Kürzt text auf breite Pixel und hängt „…“ an. Die passende Länge wird durch Halbieren gesucht: Zeichen für Zeichen
@@ -252,7 +330,8 @@ EndProcedure
 
 Procedure ListeZeichnen(*l.Liste)
   Protected S.d, i, y, z, xArt, xGr, xDat, ende, bg, fg, vg, ty, txt.s, k.String, sicht, korb, zaehlO, zaehlD, zaehlL
-  Protected pfadText.s, fuss.s, ziel, rbH, rbY, pad
+  Protected pfadText.s, fuss.s, ziel, rbH, rbY, pad, iconB, korbBytes.q, korbDateien.i
+  Protected sep.s, sepB, zusatz.s, zusatzB, maxB, startIdx, sx, sy, sw, j, gesB, barB, barH, barX, barY, barW, barFarbe, freiX
   If Not IsGadget(*l\Gadget) : ProcedureReturn : EndIf
   If Not StartDrawing(CanvasOutput(*l\Gadget)) : ProcedureReturn : EndIf
   *l\Breite = OutputWidth()
@@ -276,15 +355,69 @@ Procedure ListeZeichnen(*l.Liste)
   Box(0, 0, *l\Breite, *l\Hoehe, bg)
   DrawingMode(#PB_2DDrawing_Transparent)
 
-  ; Pfadleiste
+  ; Pfadleiste mit klickbaren Brotkrumen („~ › Projects › SimpliNcPB › src“)
   If *l\PfadH
-  Box(0, 0, *l\Breite, *l\PfadH, IIfI(*l\Aktiv, Farbe\PfadAktiv, Farbe\PfadInaktiv))
-  pfadText = PfadAnzeige(*l\Pfad, GetHomeDirectory())
-  If *l\Laedt And Not *l\LaedtStill : pfadText + "   · lädt …" : EndIf
-  If *l\Filter <> "" : pfadText + "   · Filter: " + *l\Filter : EndIf
-  DrawingFont(FontID(SchriftKlein))
-  ListeTextKurz(pfadText, *l\Breite - Int(16 * S), @k)
-  DrawText(Int(8 * S), (*l\PfadH - TextHeight(k\s)) / 2, k\s, IIfI(*l\Aktiv, Farbe\Text, Farbe\TextGedimmt))
+    Box(0, 0, *l\Breite, *l\PfadH, IIfI(*l\Aktiv, Farbe\PfadAktiv, Farbe\PfadInaktiv))
+    ListePfadSegmenteBauen(*l)
+    DrawingFont(FontID(SchriftKlein))
+    sep = " › " : sepB = TextWidth(sep)
+    zusatz = ""
+    If *l\Laedt And Not *l\LaedtStill : zusatz + "   · lädt …" : EndIf
+    If *l\Filter <> "" : zusatz + "   · Filter: " + *l\Filter : EndIf
+    zusatzB = IIfI(Bool(zusatz <> ""), TextWidth(zusatz), 0)
+    maxB = *l\Breite - Int(16 * S) - zusatzB
+    ; Prüfen, ob alle Segmente passen; sonst mittlere ab Index 1 ausblenden („~ › … › eltern › aktuell“)
+    gesB = 0
+    For j = 0 To *l\PfadSegAnzahl - 1
+      gesB + TextWidth(*l\PfadSeg(j)\Text)
+      If j < *l\PfadSegAnzahl - 1 : gesB + sepB : EndIf
+    Next
+    startIdx = 1
+    If gesB > maxB And *l\PfadSegAnzahl > 2
+      Protected festB = TextWidth(*l\PfadSeg(0)\Text) + sepB + TextWidth("…") + sepB
+      gesB = festB + TextWidth(*l\PfadSeg(*l\PfadSegAnzahl - 1)\Text)
+      startIdx = *l\PfadSegAnzahl - 1
+      While startIdx > 1 And gesB + sepB + TextWidth(*l\PfadSeg(startIdx - 1)\Text) <= maxB
+        startIdx - 1
+        gesB + sepB + TextWidth(*l\PfadSeg(startIdx)\Text)
+      Wend
+    EndIf
+    ClipOutput(0, 0, *l\Breite - Int(4 * S), *l\PfadH)
+    sx = Int(8 * S) : sy = (*l\PfadH - TextHeight("Ägy")) / 2
+    For j = 0 To *l\PfadSegAnzahl - 1
+      *l\PfadSeg(j)\X1 = 0 : *l\PfadSeg(j)\X2 = 0
+    Next
+    For j = 0 To *l\PfadSegAnzahl - 1
+      If j > 0 And j < startIdx
+        If j = 1
+          DrawText(sx, sy, sep, Farbe\TextGedimmt) : sx + sepB
+          DrawText(sx, sy, "…", Farbe\TextGedimmt) : sx + TextWidth("…")
+        EndIf
+        Continue
+      EndIf
+      If j > 0
+        DrawText(sx, sy, sep, Farbe\TextGedimmt) : sx + sepB
+      EndIf
+      sw = TextWidth(*l\PfadSeg(j)\Text)
+      *l\PfadSeg(j)\X1 = sx - Int(2 * S)
+      *l\PfadSeg(j)\X2 = sx + sw + Int(2 * S)
+      If j = *l\PfadHover And *l\PfadSeg(j)\Ziel <> ""
+        RoundBox(sx - Int(3 * S), Int(2 * S), sw + Int(6 * S), *l\PfadH - Int(4 * S), Int(3 * S), Int(3 * S), Farbe\Hover)
+        DrawText(sx, sy, *l\PfadSeg(j)\Text, Farbe\Akzent)
+      ElseIf j = *l\PfadSegAnzahl - 1 And *l\Aktiv
+        DrawText(sx, sy, *l\PfadSeg(j)\Text, Farbe\Text)
+      Else
+        DrawText(sx, sy, *l\PfadSeg(j)\Text, IIfI(*l\Aktiv, Farbe\TextGedimmt, Farbe\TextGedimmt))
+      EndIf
+      sx + sw
+    Next
+    *l\PfadEndeX = sx
+    If zusatz <> ""
+      DrawText(sx, sy, zusatz, Farbe\TextGedimmt)
+    EndIf
+    UnclipOutput()
+  Else
+    *l\PfadSegAnzahl = 0 : *l\PfadEndeX = 0
   EndIf
 
   ; Spaltenkopf
@@ -357,10 +490,11 @@ Procedure ListeZeichnen(*l.Liste)
       DrawingFont(FontID(SchriftNormal))
     EndIf
     ; Häkchen bei Markierten
+    iconB = IIfI(LKompakt, 14, #L_IconB)
     If korb : DrawText(Int(4 * S), ty, "✓", fg) : EndIf
     ListeIcon(Int(16 * S), z, *l\ZeileH, *l\Zeile(i)\Typ, fg, S)
-    ListeTextKurz(*l\Zeile(i)\Name, xArt - Int((16 + #L_IconB + 8) * S), @k)
-    DrawText(Int((16 + #L_IconB + 4) * S), ty, k\s, fg)
+    ListeTextKurz(*l\Zeile(i)\Name, xArt - Int((16 + iconB + 8) * S), @k)
+    DrawText(Int((16 + iconB + 4) * S), ty, k\s, fg)
     DrawingFont(FontID(SchriftNormal))
     If *l\Zeile(i)\Typ <> #Typ_Hoch
       If LZeigeArt
@@ -394,21 +528,50 @@ Procedure ListeZeichnen(*l.Liste)
     RoundBox(*l\Breite - *l\RollB + Int(2 * S), rbY, *l\RollB - Int(4 * S), rbH, Int(3 * S), Int(3 * S), Farbe\Rollbalken)
   EndIf
 
-  ; Fußzeile
+  ; Fußzeile (Zähler + Markierungs-Größensumme + farbiger Speicher-Füllbalken)
   If *l\FussH
-  y = *l\Hoehe - *l\FussH
-  Box(0, y, *l\Breite, *l\FussH, IIfI(*l\Aktiv, Farbe\PfadAktiv, Farbe\PfadInaktiv))
-  fuss = FmtZaehler(*l\ZaehlOrdner, *l\ZaehlDateien, *l\ZaehlLinks)
-  If MapSize(*l\Korb())
-    fuss + " · " + Str(MapSize(*l\Korb())) + " markiert"
-    ziel = MapSize(*l\Korb()) - ListeKorbSichtbar(*l)
-    If ziel > 0 : fuss + " (" + Str(ziel) + " hier nicht sichtbar)" : EndIf
-  EndIf
-  DrawingFont(FontID(SchriftKlein))
-  DrawText(Int(8 * S), y + (*l\FussH - TextHeight(fuss)) / 2, fuss, Farbe\TextGedimmt)
-  If *l\Aktiv And LFreiText <> ""
-    DrawText(*l\Breite - *l\RollB - Int(8 * S) - TextWidth(LFreiText), y + (*l\FussH - TextHeight(fuss)) / 2, LFreiText, Farbe\TextGedimmt)
-  EndIf
+    y = *l\Hoehe - *l\FussH
+    Box(0, y, *l\Breite, *l\FussH, IIfI(*l\Aktiv, Farbe\PfadAktiv, Farbe\PfadInaktiv))
+    fuss = FmtZaehler(*l\ZaehlOrdner, *l\ZaehlDateien, *l\ZaehlLinks)
+    If MapSize(*l\Korb())
+      korbBytes = 0 : korbDateien = 0
+      ForEach *l\Korb()
+        If *l\Korb() >= 0 : korbBytes + *l\Korb() : korbDateien + 1 : EndIf
+      Next
+      If korbDateien > 0
+        fuss + " · " + Str(MapSize(*l\Korb())) + " markiert (" + FmtGroesse(korbBytes) + ")"
+      Else
+        fuss + " · " + Str(MapSize(*l\Korb())) + " markiert"
+      EndIf
+      ziel = MapSize(*l\Korb()) - ListeKorbSichtbar(*l)
+      If ziel > 0 : fuss + " (" + Str(ziel) + " hier nicht sichtbar)" : EndIf
+    EndIf
+    DrawingFont(FontID(SchriftKlein))
+    DrawText(Int(8 * S), y + (*l\FussH - TextHeight(fuss)) / 2, fuss, Farbe\TextGedimmt)
+    If *l\Aktiv And LFreiText <> ""
+      barB = Int(58 * S) : barH = Int(7 * S)
+      barX = *l\Breite - *l\RollB - Int(8 * S) - barB
+      freiX = barX - Int(8 * S) - TextWidth(LFreiText)
+      If LFreiBelegt >= 0.0 And freiX > Int(16 * S) + TextWidth(fuss)
+        DrawText(freiX, y + (*l\FussH - TextHeight(LFreiText)) / 2, LFreiText, Farbe\TextGedimmt)
+        barY = y + (*l\FussH - barH) / 2
+        RoundBox(barX, barY, barB, barH, Int(3 * S), Int(3 * S), Farbe\Trenner)
+        barW = ClampI(Int(barB * LFreiBelegt), Int(2 * S), barB)
+        If LFreiBelegt >= 0.95
+          barFarbe = Farbe\Gefahr
+        ElseIf LFreiBelegt >= 0.85
+          barFarbe = RGB($F5, $9E, $0B)
+        Else
+          barFarbe = Farbe\Akzent
+        EndIf
+        RoundBox(barX, barY, barW, barH, Int(3 * S), Int(3 * S), barFarbe)
+      Else
+        freiX = *l\Breite - *l\RollB - Int(8 * S) - TextWidth(LFreiText)
+        If freiX > Int(14 * S) + TextWidth(fuss)
+          DrawText(freiX, y + (*l\FussH - TextHeight(LFreiText)) / 2, LFreiText, Farbe\TextGedimmt)
+        EndIf
+      EndIf
+    EndIf
   EndIf
 
   ; Rahmen der aktiven Seite
@@ -472,7 +635,11 @@ Procedure ListeMarkSetzen(*l.Liste, zeile.i, an.i)
   If *l\Zeile(zeile)\Typ = #Typ_Hoch : ProcedureReturn : EndIf
   p = ListeEintragPfad(*l, @*l\Zeile(zeile))
   If an
-    *l\Korb(p) = 1
+    If *l\Zeile(zeile)\Typ = #Typ_Datei And Not *l\Zeile(zeile)\App
+      *l\Korb(p) = *l\Zeile(zeile)\Groesse
+    Else
+      *l\Korb(p) = -1
+    EndIf
   ElseIf FindMapElement(*l\Korb(), p)
     DeleteMapElement(*l\Korb(), p)
   EndIf
@@ -520,13 +687,25 @@ EndProcedure
 
 ; Verarbeitet ein Canvas-Ereignis. Rückgabe: #LA_*
 Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
-  Protected mx, my, zeile, grenze, umschalt, d, sicht, spalte, a, b, S.d = *l\S
+  Protected mx, my, zeile, grenze, umschalt, d, sicht, spalte, a, b, hit, S.d = *l\S
   If S <= 0 : S = 1 : EndIf
   sicht = ListeSichtZeilen(*l)
   Select typ
     Case #PB_EventType_LeftButtonDown
       ListeMaus(*l, fenster, @mx, @my)
       umschalt = Bool(GetGadgetAttribute(*l\Gadget, #PB_Canvas_Modifiers) & #PB_Canvas_Shift)
+      ; Pfadzeile: Klick auf Brotkrume springt direkt hin, Klick rechts öffnet Pfadeingabe
+      If *l\PfadH > 0 And my >= 0 And my < *l\PfadH
+        hit = ListePfadSegmentBei(*l, mx, my)
+        If hit >= 0 And *l\PfadSeg(hit)\Ziel <> ""
+          If PfadNormal(*l\PfadSeg(hit)\Ziel) <> PfadNormal(*l\Pfad)
+            *l\PfadKlickZiel = *l\PfadSeg(hit)\Ziel
+            ProcedureReturn #LA_PfadSprung
+          EndIf
+          ProcedureReturn IIfI(*l\Aktiv, #LA_Nichts, #LA_Aktivieren)
+        EndIf
+        ProcedureReturn #LA_PfadEingabe
+      EndIf
       ; Rollbalken
       If mx >= *l\Breite - *l\RollB And my > *l\PfadH + *l\KopfH And my < *l\Hoehe - *l\FussH
         *l\ZiehRollen = #True : *l\ZiehRollY = my : *l\ZiehRollOben = *l\Oben
@@ -574,17 +753,32 @@ Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
 
     Case #PB_EventType_MouseMove
       If Not (GetGadgetAttribute(*l\Gadget, #PB_Canvas_Buttons) & #PB_Canvas_LeftButton)
-        ; Mauszeiger über Spaltengrenzen
+        ; Mauszeiger über Pfad-Brotkrumen oder Spaltengrenzen
         ListeMaus(*l, fenster, @mx, @my)
+        If *l\PfadH > 0 And my >= 0 And my < *l\PfadH
+          hit = ListePfadSegmentBei(*l, mx, my)
+          If hit >= 0
+            SetGadgetAttribute(*l\Gadget, #PB_Canvas_Cursor, #PB_Cursor_Hand)
+          Else
+            SetGadgetAttribute(*l\Gadget, #PB_Canvas_Cursor, #PB_Cursor_IBeam)
+          EndIf
+          If hit <> *l\PfadHover : *l\PfadHover = hit : ProcedureReturn #LA_Neuzeichnen : EndIf
+          ProcedureReturn #LA_Nichts
+        EndIf
         If my >= *l\PfadH And my < *l\PfadH + *l\KopfH And ListeGrenzeBei(*l, mx)
           SetGadgetAttribute(*l\Gadget, #PB_Canvas_Cursor, #PB_Cursor_LeftRight)
         Else
           SetGadgetAttribute(*l\Gadget, #PB_Canvas_Cursor, #PB_Cursor_Default)
         EndIf
+        If *l\PfadHover <> -1 : *l\PfadHover = -1 : ProcedureReturn #LA_Neuzeichnen : EndIf
         ProcedureReturn #LA_Nichts
       EndIf
       ListeMaus(*l, fenster, @mx, @my)
       ProcedureReturn ListeBewegung(*l, mx, my)
+
+    Case #PB_EventType_MouseLeave
+      If *l\PfadHover <> -1 : *l\PfadHover = -1 : ProcedureReturn #LA_Neuzeichnen : EndIf
+      ProcedureReturn #LA_Nichts
 
     Case #PB_EventType_LeftButtonUp
       If *l\ZiehSpalte : *l\ZiehSpalte = 0 : ProcedureReturn #LA_BreiteGeaendert : EndIf
@@ -614,6 +808,9 @@ Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
 
     Case #PB_EventType_RightButtonDown
       ListeMaus(*l, fenster, @mx, @my)
+      If *l\PfadH > 0 And my >= 0 And my < *l\PfadH
+        ProcedureReturn #LA_PfadKontext
+      EndIf
       zeile = ListeZeileBei(*l, my)
       *l\KontextZeile = -1
       If zeile >= 0 And zeile < *l\Anzahl : *l\Cursor = zeile : *l\KontextZeile = zeile : EndIf
@@ -650,6 +847,7 @@ Procedure ListeNeu(*l.Liste, gadget.i, seite.i)
   *l\ZiehMark = -1
   *l\KopfKlickSpalte = -1
   *l\ZiehKandidat = -1
+  *l\PfadHover = -1
   *l\MausEinheit = -1
   *l\SortAuf = #True
   *l\S = 1

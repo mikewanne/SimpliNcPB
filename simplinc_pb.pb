@@ -3,7 +3,7 @@
 ; Ziel: genauer Ersatz für SimpliNC (nur macOS). Dateiaktionen laufen im Hintergrund (src/kern/auftraege.pbi).
 EnableExplicit
 
-#VERSION$ = "0.4.13"
+#VERSION$ = "0.4.14"
 #APPNAME$ = "SimpliNC PB"
 
 XIncludeFile "src/werkzeugkasten.pbi"
@@ -60,6 +60,7 @@ Enumeration Gadgets
   #G_Packen
   #G_Auspacken
   #G_TitelFortschritt
+  #G_PfadEingabe
   ; Einstellungsfenster
   #E_Thema
   #E_SchriftName
@@ -79,6 +80,7 @@ Enumeration Menues
   #M_Haupt
   #M_Kontext
   #M_Sterne
+  #M_PfadKontext
 EndEnumeration
 
 Enumeration MenuePunkte 100
@@ -101,6 +103,10 @@ Enumeration MenuePunkte 100
   #MP_Auspacken
   #MP_Auftraege
   #MP_Terminal
+  #MP_PfadEingabeOeffnen
+  #MP_PfadDirektKopieren
+  #MP_PfadEingabeOk
+  #MP_PfadEingabeAbbruch
 EndEnumeration
 #MP_Favorit = 1000          ; + Index
 #MP_FavoritWeg = 2000       ; + Index
@@ -116,6 +122,8 @@ Global GriffZiehen.i
 Global Selbsttest.i, SelbsttestOrdner.s, SelbsttestSchritt.i, SelbsttestFehler.i
 Global Beenden.i
 Global MitteB.i = 50                  ; Breite des Mittelstegs (Original: groß 50, klein 46; aus = 0)
+Global PfadEingabeSeite.i = -1        ; -1 = aus, 0/1 = direkte Pfadeingabe aktiv auf dieser Seite
+Global PfadKontextSeite.i = 0         ; Seite des letzten Rechtsklicks auf die Pfadzeile
 Global EreignisProtokoll.i = Bool(GetEnvironmentVariable("SIMPLINC_PB_EREIGNISSE") = "1")
 
 #LeisteFilterH = 26
@@ -334,7 +342,70 @@ Procedure.i StapelObenHoehe(nutzH.i)
   ProcedureReturn th
 EndProcedure
 
+Procedure PfadEingabeSchliessen()
+  If PfadEingabeSeite < 0 : ProcedureReturn : EndIf
+  PfadEingabeSeite = -1
+  If IsGadget(#G_PfadEingabe) : HideGadget(#G_PfadEingabe, #True) : EndIf
+  RemoveKeyboardShortcut(#Fenster, #PB_Shortcut_Return)
+  RemoveKeyboardShortcut(#Fenster, #PB_Shortcut_Escape)
+  SetActiveGadget(Seite(Aktiv)\Gadget)
+EndProcedure
+
+Procedure PfadEingabeOeffnen(s.i)
+  Protected g.i, x.i, y.i, b.i, h.i, *l.Liste, p.s
+  If s < 0 Or s > 1 : s = Aktiv : EndIf
+  SeiteAktivieren(s)
+  *l = @Seite(s)
+  g = *l\Gadget
+  x = GadgetX(g, #PB_Gadget_WindowCoordinate) + 2
+  y = GadgetY(g, #PB_Gadget_WindowCoordinate) + 1
+  b = MaxI(80, GadgetWidth(g) - 4)
+  h = MaxI(22, Int(*l\PfadH / MaxD(1.0, *l\S)))
+  p = PfadAnzeige(*l\Pfad, GetHomeDirectory())
+  PfadEingabeSeite = s
+  ResizeGadget(#G_PfadEingabe, x, y, b, h)
+  SetGadgetText(#G_PfadEingabe, p)
+  HideGadget(#G_PfadEingabe, #False)
+  AddKeyboardShortcut(#Fenster, #PB_Shortcut_Return, #MP_PfadEingabeOk)
+  AddKeyboardShortcut(#Fenster, #PB_Shortcut_Escape, #MP_PfadEingabeAbbruch)
+  SetActiveGadget(#G_PfadEingabe)
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    CocoaMessage(0, GadgetID(#G_PfadEingabe), "selectText:", 0)
+  CompilerEndIf
+EndProcedure
+
+Procedure PfadEingabeBestaetigen()
+  Protected s = PfadEingabeSeite, roh.s, ziel.s
+  If s < 0 : ProcedureReturn : EndIf
+  roh = Trim(GetGadgetText(#G_PfadEingabe))
+  PfadEingabeSchliessen()
+  If roh = "" : ProcedureReturn : EndIf
+  If roh = "~"
+    ziel = GetHomeDirectory()
+  ElseIf Left(roh, 2) = "~/"
+    ziel = GetHomeDirectory() + Mid(roh, 3)
+  Else
+    ziel = roh
+  EndIf
+  ziel = PfadNormal(ziel)
+  If FileSize(ziel) = -2
+    Gehe(s, ziel)
+  Else
+    MeldungZeigen("Ordner nicht gefunden: " + ziel, 4000)
+  EndIf
+EndProcedure
+
+Procedure PfadKontextMenue(s.i)
+  PfadKontextSeite = s
+  If IsMenu(#M_PfadKontext) : FreeMenu(#M_PfadKontext) : EndIf
+  CreatePopupMenu(#M_PfadKontext)
+  MenuItem(#MP_PfadDirektKopieren, "Pfad kopieren")
+  MenuItem(#MP_PfadEingabeOeffnen, "Pfad eingeben …")
+  DisplayPopupMenu(#M_PfadKontext, WindowID(#Fenster))
+EndProcedure
+
 Procedure AnordnenInnen()
+  If PfadEingabeSeite >= 0 : PfadEingabeSchliessen() : EndIf
   MitteB = IIfI(Einst\ZeigeMittelsteg, IIfI(Bool(Einst\KnopfGroesse = "small"), 46, 50), 0)
   Protected fb = WindowWidth(#Fenster), fh = WindowHeight(#Fenster), lb, x0, w, h, lw, th, nutzH, schmal, breit, gewollt
   Protected Dim u.i(5), Dim uk.AnoKnopf(5), i, untenH, knopfH
@@ -592,6 +663,12 @@ Procedure MenueEreignis(m.i)
     Case #MP_Auspacken : AktionAuspacken()
     Case #MP_Auftraege : AuftraegeFensterOeffnen()
     Case #MP_Terminal : RunProgram("/usr/bin/open", "-a Terminal " + PfadArg(*l\Pfad), "")
+    Case #MP_PfadEingabeOeffnen : PfadEingabeOeffnen(Aktiv)
+    Case #MP_PfadDirektKopieren
+      SetClipboardText(Seite(PfadKontextSeite)\Pfad)
+      MeldungZeigen("Pfad kopiert: " + Seite(PfadKontextSeite)\Pfad, 3000)
+    Case #MP_PfadEingabeOk : PfadEingabeBestaetigen()
+    Case #MP_PfadEingabeAbbruch : PfadEingabeSchliessen()
     Case #PB_Menu_Preferences, #MP_Einstellungen : EinstFensterOeffnen()
     Case #PB_Menu_About
       MessageRequester(#APPNAME$, #APPNAME$ + " " + #VERSION$ + #LF$ + "Zweispalten-Dateimanager in PureBasic" + #LF$ + "Schwester von SimpliNC")
@@ -841,6 +918,11 @@ Procedure ListenEreignis(s.i, typ.i)
       If typ = #PB_EventType_LeftButtonUp : Speichern() : EndIf
     Case #LA_Neuzeichnen, #LA_MarkGeaendert : ListeZeichnen(@Seite(s))
     Case #LA_ZiehenStart : ZiehenStarten(s)
+    Case #LA_PfadSprung
+      SeiteAktivieren(s)
+      If Seite(s)\PfadKlickZiel <> "" : Gehe(s, Seite(s)\PfadKlickZiel) : EndIf
+    Case #LA_PfadEingabe : PfadEingabeOeffnen(s)
+    Case #LA_PfadKontext : SeiteAktivieren(s) : PfadKontextMenue(s)
   EndSelect
 EndProcedure
 
@@ -912,9 +994,15 @@ Procedure FreiGelesen(*f.FreiAuftrag)
   If *f\Ok And PfadNormal(*f\Pfad) = PfadNormal(Seite(Aktiv)\Pfad)
     FreiText = "Frei " + FmtGroesse(*f\Frei) + "/" + FmtGroesse(*f\Gesamt)
     LFreiText = FreiText
+    If *f\Gesamt > 0
+      LFreiBelegt = ClampD((*f\Gesamt - *f\Frei) / *f\Gesamt, 0.0, 1.0)
+    Else
+      LFreiBelegt = -1.0
+    EndIf
     SetGadgetText(#G_Frei, IIfS(Bool(Not Einst\ZeigeFusszeilen And Einst\FreiAnzeige = "sidebar"), FreiText, ""))
     Titel() : ListeZeichnen(@Seite(Aktiv))
   ElseIf Not *f\Ok
+    LFreiBelegt = -1.0
     SetGadgetText(#G_Frei, "")
   EndIf
   FreeStructure(*f)
@@ -1208,6 +1296,8 @@ Procedure Starten()
   ButtonGadget(#G_Auspacken, 0, 0, 10, 10, "Auspacken")
   CanvasGadget(#G_TitelFortschritt, 0, 0, 260, 22)
   GadgetToolTip(#G_TitelFortschritt, "Aufträge & Fortschritt anzeigen (klicken)")
+  StringGadget(#G_PfadEingabe, 0, 0, 100, 22, "")
+  HideGadget(#G_PfadEingabe, #True)
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
     MacTitelleisteEinhaengen(#Fenster, #G_TitelFortschritt, 260)
   CompilerElse
@@ -1234,8 +1324,14 @@ Procedure Starten()
       MenuItem(#MP_Einstellungen, "Einstellungen …")
     CompilerEndIf
     MenuItem(#MP_Aktualisieren, "Aktualisieren")
+    MenuItem(#MP_PfadEingabeOeffnen, "Pfad eingeben …" + #TAB$ + IIfS(Bool(#PB_Compiler_OS = #PB_OS_MacOS), "Cmd+L", "Ctrl+L"))
     MenuItem(#MP_Auftraege, "Aufträge …")
   EndIf
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    AddKeyboardShortcut(#Fenster, #PB_Shortcut_Command | #PB_Shortcut_L, #MP_PfadEingabeOeffnen)
+  CompilerElse
+    AddKeyboardShortcut(#Fenster, #PB_Shortcut_Control | #PB_Shortcut_L, #MP_PfadEingabeOeffnen)
+  CompilerEndIf
 
   BindGadgetEvent(#G_ListeL, @ListeDragStartGebunden(), #PB_EventType_DragStart)
   BindGadgetEvent(#G_ListeR, @ListeDragStartGebunden(), #PB_EventType_DragStart)
@@ -1377,6 +1473,11 @@ Procedure Verarbeite(ev.i)
           Beenden = #True
         EndIf
       ElseIf EventTimer() = 4
+        If ThemaFolgtSystem(Einst\Thema) And Not DialogOffen
+          If ThemaSystemDunkel() <> ThemaDunkel
+            ThemaAnwenden() : Anordnen() : LeisteZeichnen(@Leiste) : MacJetztAnzeigen(#Fenster)
+          EndIf
+        EndIf
         For g = 0 To 1                               ; stilles Neuladen dauert länger als 1 s → doch „lädt …“ zeigen
           If Seite(g)\Laedt And Seite(g)\LaedtStill And ElapsedMilliseconds() - Seite(g)\LaedtSeit > 1000
             Seite(g)\LaedtStill = #False : ListeZeichnen(@Seite(g))
@@ -1455,6 +1556,8 @@ Procedure Verarbeite(ev.i)
             Case #G_Packen : AktionPacken()
             Case #G_Auspacken : AktionAuspacken()
             Case #G_TitelFortschritt : TitelPilleEreignis(typ)
+            Case #G_PfadEingabe
+              If typ = #PB_EventType_LostFocus : PfadEingabeSchliessen() : EndIf
           EndSelect
           If g >= #G_Stop And g <= #G_Auspacken : SetActiveGadget(Seite(Aktiv)\Gadget) : EndIf
       EndSelect

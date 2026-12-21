@@ -67,7 +67,7 @@ Prototype EinstVorschauProto(*e.Einstellungen)
 Global EinstLiveHandler.EinstVorschauProto
 
 ; Layout des Reiters, der gerade gebaut wird (x/Breite der Gruppenrahmen, aktuelle Zeile, laufende Gruppe)
-Global ED_x.i, ED_b.i, ED_Y.i, ED_Top.i, ED_Rahmen.i, ED_Mess.i
+Global ED_x.i, ED_b.i, ED_Y.i, ED_Top.i, ED_Rahmen.i, ED_Mess.i, ED_SchriftenGeladen.i
 #ED_LabelB = 128
 
 ; --- kleine Helfer -----------------------------------------------------------------------------------------------------
@@ -386,10 +386,31 @@ Procedure EinstSchriftZuruecksetzen()
   Next
 EndProcedure
 
+Procedure EinstSchriftenNachladen(vorgabe.s)
+  Protected NewList familien.s(), i, wahl = -1
+  If ED_SchriftenGeladen : ProcedureReturn : EndIf
+  EinstSchriftenLaden(familien())
+  ClearGadgetItems(#EI_SchriftName)
+  ForEach familien()
+    AddGadgetItem(#EI_SchriftName, -1, familien())
+  Next
+  If vorgabe <> ""
+    For i = 0 To CountGadgetItems(#EI_SchriftName) - 1
+      If GetGadgetItemText(#EI_SchriftName, i) = vorgabe : wahl = i : Break : EndIf
+    Next
+  EndIf
+  If wahl < 0
+    For i = 0 To CountGadgetItems(#EI_SchriftName) - 1
+      If GetGadgetItemText(#EI_SchriftName, i) = EinstSystemSchrift() : wahl = i : Break : EndIf
+    Next
+  EndIf
+  SetGadgetState(#EI_SchriftName, MaxI(0, wahl))
+  ED_SchriftenGeladen = #True
+EndProcedure
+
 ; --- Reiter -------------------------------------------------------------------------------------------------------------
 
-Procedure EinstSeiteDarstellung(*k.Einstellungen, List familien.s())
-  Protected i, wahl = -1
+Procedure EinstSeiteDarstellung(*k.Einstellungen)
   EinstGruppe("Farbschema")
   EinstAuswahl(#EI_Thema, "Farbschema", "Gruvbox: warme, gedämpfte Farben — angenehm bei Kunstlicht und abends. Tokyo Night: tiefes Nachtblau mit klaren Akzenten. Dracula: dunkel mit Lila und Cyan. Markierungen bleiben in jedem Schema bernsteinfarben.")
   AddGadgetItem(#EI_Thema, -1, "System (hell/dunkel automatisch)")
@@ -407,20 +428,14 @@ Procedure EinstSeiteDarstellung(*k.Einstellungen, List familien.s())
   EinstGruppe("Schrift")
   EinstKasten(#EI_SystemSchrift, "Systemschrift verwenden", Bool(*k\SchriftName = ""))
   EinstAuswahl(#EI_SchriftName, "Schriftart")
-  ForEach familien()
-    AddGadgetItem(#EI_SchriftName, -1, familien())
-  Next
   If *k\SchriftName <> ""
-    For i = 0 To CountGadgetItems(#EI_SchriftName) - 1
-      If GetGadgetItemText(#EI_SchriftName, i) = *k\SchriftName : wahl = i : EndIf
-    Next
+    ; Eigene Schrift konfiguriert → alle Systemschriften sofort laden
+    EinstSchriftenNachladen(*k\SchriftName)
+  Else
+    ; Systemschrift aktiv → spart das Laden aller ~182 Systemschriften (erst bei Abhaken nachladen)
+    AddGadgetItem(#EI_SchriftName, -1, EinstSystemSchrift())
+    SetGadgetState(#EI_SchriftName, 0)
   EndIf
-  If wahl < 0
-    For i = 0 To CountGadgetItems(#EI_SchriftName) - 1
-      If GetGadgetItemText(#EI_SchriftName, i) = EinstSystemSchrift() : wahl = i : EndIf
-    Next
-  EndIf
-  SetGadgetState(#EI_SchriftName, MaxI(0, wahl))
   DisableGadget(#EI_SchriftName, Bool(GetGadgetState(#EI_SystemSchrift) <> 0))
   EinstAuswahl(#EI_SchriftGroesse, "Schriftgröße")
   EinstGroessenFuellen(#EI_SchriftGroesse, "Systemgröße", *k\SchriftGroesse)
@@ -709,11 +724,10 @@ EndProcedure
 Procedure.i EinstDialog(*e.Einstellungen)
   Protected k.Einstellungen, altKopie.Einstellungen, startStand.Einstellungen, letzteVorschau.Einstellungen
   Protected datei.s, g, wahl, ergebnis = #False, seite, iw, ih, chrome, panelH, hoehenMax, winH, altH, y
-  Protected NewList familien.s()
   Protected Dim seitenH.i(4)
   CopyStructure(*e, @altKopie, Einstellungen)
   CopyStructure(*e, @k, Einstellungen)
-  EinstSchriftenLaden(familien())
+  ED_SchriftenGeladen = #False
 
   DialogOeffnen("SimpliNC PB — Einstellungen", 620, 700)
   AddKeyboardShortcut(#D_Fenster, #PB_Shortcut_Return, 1)
@@ -726,7 +740,7 @@ Procedure.i EinstDialog(*e.Einstellungen)
   ih = GetGadgetAttribute(#EI_Reiter, #PB_Panel_ItemHeight)
   chrome = 640 - ih
   ED_x = 14 : ED_b = iw - 28 : ED_Y = 14
-  EinstSeiteDarstellung(@k, familien())
+  EinstSeiteDarstellung(@k)
   seitenH(0) = ED_Y + 2
 
   AddGadgetItem(#EI_Reiter, -1, "Fenster")
@@ -797,6 +811,9 @@ Procedure.i EinstDialog(*e.Einstellungen)
       Case #EI_Thema, #EI_SchriftName, #EI_SchriftGroesse, #EI_OrdnerFett, #EI_DateienFett
         EinstVorschauZeichnen()
       Case #EI_SystemSchrift
+        If GetGadgetState(#EI_SystemSchrift) = 0
+          EinstSchriftenNachladen(EinstSystemSchrift())
+        EndIf
         DisableGadget(#EI_SchriftName, Bool(GetGadgetState(#EI_SystemSchrift) <> 0))
         EinstVorschauZeichnen()
       Case #EI_SchriftReset

@@ -83,7 +83,7 @@ Procedure Neben(ev.i)
         Case 1
           Pruefe(Bool(GetGadgetState(#EI_Komfort) = 1 And GetGadgetState(#EI_Kompakt) = 0), "Start: Komfortabel an, Kompakt aus")
           Pruefe(Bool(GetGadgetState(#EI_SystemSchrift) = 1 And IsGadget(#EI_SchriftName)), "Start: Systemschrift an")
-          Pruefe(Bool(CountGadgetItems(#EI_SchriftName) > 5), "Schriftliste gefüllt (" + Str(CountGadgetItems(#EI_SchriftName)) + " Familien)")
+          Pruefe(Bool(CountGadgetItems(#EI_SchriftName) = 1), "Systemschrift an → Schriften erst bei Bedarf laden (1 Platzhalter)")
           Pruefe(Bool(CountGadgetItems(#EI_Thema) = 6 And GetGadgetItemText(#EI_Thema, 4) = "Tokyo Night – tiefes Nachtblau"), "Farbschema-Liste: 6 Einträge, Text wörtlich")
         Case 2
           SetGadgetState(#EI_Kompakt, 1)
@@ -96,10 +96,12 @@ Procedure Neben(ev.i)
           Pruefe(Bool(GetGadgetState(#EI_Komfort) = 1 And GetGadgetState(#EI_Kompakt) = 0), "Komfortabel an hakt Kompakt ab")
           SetGadgetState(#EI_Kompakt, 1) : PostEvent(#PB_Event_Gadget, #D_Fenster, #EI_Kompakt)
         Case 5
-          ; Eingaben
+          ; Systemschrift abhaken → lädt erst jetzt alle Systemschriften nach
           SetGadgetState(#EI_Thema, 3)                                   ; gruvbox
           PostEvent(#PB_Event_Gadget, #D_Fenster, #EI_Thema)
           SetGadgetState(#EI_SystemSchrift, 0) : PostEvent(#PB_Event_Gadget, #D_Fenster, #EI_SystemSchrift)
+        Case 6
+          Pruefe(Bool(CountGadgetItems(#EI_SchriftName) > 5), "Schriftliste bei Bedarf nachgeladen (" + Str(CountGadgetItems(#EI_SchriftName)) + " Familien)")
           For i = 0 To CountGadgetItems(#EI_SchriftName) - 1
             If GetGadgetItemText(#EI_SchriftName, i) = "Menlo" : SetGadgetState(#EI_SchriftName, i) : EndIf
           Next
@@ -116,7 +118,7 @@ Procedure Neben(ev.i)
           SetGadgetText(#EI_ArgsCodex, " --a ") : SetGadgetText(#EI_ArgsClaude, "--verbose  ") : SetGadgetText(#EI_ArgsMuse, "")
           SetGadgetState(#EI_HoehenAnpassen, 1)
           E\FensterB = 777                                                ; Hauptprogramm ändert *e, während der Dialog offen ist
-        Case 6
+        Case 7
           PostEvent(#PB_Event_Gadget, #D_Fenster, #EI_Speichern)
       EndSelect
     Case 3                                        ; Vorbelegung aus Altwerten

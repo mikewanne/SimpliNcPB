@@ -775,7 +775,8 @@ Procedure AktionUmbenennen()
   EndIf
   ; Markierung umziehen
   If FindMapElement(*l\Korb(), PfadVerbinden(*l\Pfad, alt)) And e = 0
-    DeleteMapElement(*l\Korb()) : *l\Korb(PfadVerbinden(*l\Pfad, neu)) = 1
+    Protected altGr.q = *l\Korb()
+    DeleteMapElement(*l\Korb()) : *l\Korb(PfadVerbinden(*l\Pfad, neu)) = altGr
   EndIf
   Gehe(Aktiv, *l\Pfad, IIfS(Bool(e = 0), neu, alt))
 EndProcedure
