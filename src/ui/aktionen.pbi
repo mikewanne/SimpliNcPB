@@ -27,10 +27,12 @@ Global AuftragScrollY.i, AuftragGesamtH.i, AuftragCanvasS.d = 1.0
 Global NewList AuftragKartenKnopf.AuftragKnopf()
 Global *AuftragHover.Auftrag
 Global AuftragLetztesZeichnen.q
+Global TitelPilleHover.i, TitelFertigBis.q, TitelPilleLetztes.q
 Declare AuftraegeStarten(zeigDialog.i = #True)
 Declare AuftraegeFuellen(sofort.i = #False)
 Declare AuftraegeFensterOeffnen(aktivieren.i = #True)
 Declare AuftraegeFensterSchliessen()
+Declare TitelPilleZeichnen(sofort.i = #False)
 Declare AktionStopp(*nur.Auftrag = 0)
 
 ; Auswahl der aktiven Seite: Korb, sonst Cursorzeile. Fragt nach, wenn Korb-Einträge gerade nicht sichtbar sind.
@@ -120,9 +122,19 @@ Procedure.s AktionTempo(*a.Auftrag)
   ProcedureReturn FmtGroesse(bps) + "/s"
 EndProcedure
 
-; Titelleiste: laufende Aufträge mit Prozent, Tempo, Restzeit und Warteschlange, sonst Pfad
-Procedure AktionTitel()
-  Protected n = 0, wartend = 0, *a.Auftrag, *erster.Auftrag, t.s, tempo.s, rest.s
+; Klickbare Fortschritts-Pille rechts in der Fenstertitelleiste (Mike 21.12.2026: immer im Hintergrund,
+; oben in der Titelleiste sichtbar; Klick öffnet/schließt das Auftragsfenster).
+Procedure TitelPilleZeichnen(sofort.i = #False)
+  Protected n = 0, wartend = 0, fehler = 0, *a.Auftrag, *erster.Auftrag
+  Protected modus = 0, text.s, tempo.s, rest.s, proz = 0, pfeil.s
+  Protected S.d = 1.0, b, h, zielB, textB, barB, bg, rand, fg, barF, x, k.String, maxB
+  CompilerIf #PB_Compiler_OS <> #PB_OS_MacOS
+    ProcedureReturn
+  CompilerEndIf
+  If Not IsGadget(#G_TitelFortschritt) : ProcedureReturn : EndIf
+  If Not sofort And ElapsedMilliseconds() - TitelPilleLetztes < 110 : ProcedureReturn : EndIf
+  TitelPilleLetztes = ElapsedMilliseconds()
+
   LockMutex(AuftragMutex)
   ForEach AuftragListe()
     *a = AuftragListe()
@@ -130,35 +142,123 @@ Procedure AktionTitel()
       n + 1
       If *a\Status = #St_Wartet : wartend + 1 : EndIf
       If *erster = 0 And *a\Status = #St_Laeuft : *erster = *a : EndIf
+    ElseIf *a\Status = #St_Fehler
+      fehler + 1
     EndIf
   Next
   UnlockMutex(AuftragMutex)
-  If n = 0
-    Titel()
-    If Meldung <> "" And ElapsedMilliseconds() < MeldungBis
-      SetWindowTitle(#Fenster, #APPNAME$ + " " + #VERSION$ + "  —  " + Meldung)
-    EndIf
-  Else
+
+  If n > 0
+    modus = 1
     If *erster
-      t = AktionArtText(*erster\Art)
+      proz = AktionProzent(*erster)
+      text = AktionArtText(*erster\Art)
       If *erster\BytesGesamt > 0 Or *erster\DateienGesamt > 0
-        t + " " + Str(AktionProzent(*erster)) + " %"
+        text + " " + Str(proz) + " %"
       Else
-        t + " …"
+        text + " …"
       EndIf
-      tempo = AktionTempo(*erster) : If tempo <> "" : t + " · " + tempo : EndIf
-      rest = AktionRestzeit(*erster) : If rest <> "" : t + " · " + rest : EndIf
+      tempo = AktionTempo(*erster) : If tempo <> "" : text + " · " + tempo : EndIf
+      rest = AktionRestzeit(*erster) : If rest <> "" : text + " · " + rest : EndIf
     Else
-      t = "wartet"
+      text = "Wartet"
     EndIf
     If wartend > 0
-      t + " · " + Str(wartend) + " in Warteschlange"
+      text + " · +" + Str(wartend)
     ElseIf n > 1
-      t + " · " + Str(n) + " Aufträge"
+      text + " · " + Str(n) + " Aufträge"
     EndIf
-    SetWindowTitle(#Fenster, #APPNAME$ + " " + #VERSION$ + "  —  " + t)
+  ElseIf fehler > 0
+    modus = 2
+    text = "⚠ " + Str(fehler) + IIfS(Bool(fehler = 1), " Auftrag mit Problemen", " Aufträge mit Problemen")
+  ElseIf ElapsedMilliseconds() < TitelFertigBis
+    modus = 3
+    text = "✓ Fertig"
+  Else
+    MacTitelleisteSichtbar(#False)
+    ProcedureReturn
+  EndIf
+
+  pfeil = IIfS(IsWindow(#Fenster_Auftraege), "▴", "▾")
+  ; Benötigte Breite messen
+  If StartDrawing(CanvasOutput(#G_TitelFortschritt))
+    S = OutputWidth() / MaxD(1, GadgetWidth(#G_TitelFortschritt))
+    If S < 1 : S = 1 : EndIf
+    DrawingFont(FontID(SchriftKlein))
+    textB = Int(TextWidth(text + "  " + pfeil) / S)
+    StopDrawing()
+  EndIf
+  barB = IIfI(Bool(modus = 1), 40, 0)
+  maxB = ClampI(WindowWidth(#Fenster) - 320, 150, 380)
+  zielB = ClampI(textB + barB + 26, 92, maxB)
+  MacTitelleisteBreite(#G_TitelFortschritt, zielB)
+  MacTitelleisteSichtbar(#True)
+
+  If Not StartDrawing(CanvasOutput(#G_TitelFortschritt)) : ProcedureReturn : EndIf
+  b = OutputWidth() : h = OutputHeight()
+  S = b / MaxD(1, GadgetWidth(#G_TitelFortschritt))
+  If S < 1 : S = 1 : EndIf
+  Select modus
+    Case 1
+      bg = IIfI(TitelPilleHover, Farbe\Hover, Farbe\KopfAktiv)
+      rand = Farbe\Akzent
+      fg = Farbe\Text
+      barF = IIfI(Bool(*erster <> 0), Farbe\Cursor, Farbe\Markiert)
+    Case 2
+      bg = IIfI(TitelPilleHover, Farbe\Hover, Farbe\Flaeche)
+      rand = Farbe\Fehler
+      fg = Farbe\Fehler
+    Case 3
+      bg = IIfI(TitelPilleHover, Farbe\Hover, Farbe\Flaeche)
+      rand = Farbe\Erfolg
+      fg = Farbe\Erfolg
+  EndSelect
+
+  Box(0, 0, b, h, bg)
+  DrawingMode(#PB_2DDrawing_Outlined)
+  RoundBox(0, 0, b, h, Int(6 * S), Int(6 * S), rand)
+  DrawingMode(#PB_2DDrawing_Transparent)
+
+  x = Int(10 * S)
+  If modus = 1
+    Protected mb = Int(32 * S), mh = Int(6 * S), my = (h - mh) / 2, fillB = 0
+    RoundBox(x, my, mb, mh, mh / 2, mh / 2, Farbe\Linie)
+    If *erster
+      If *erster\BytesGesamt > 0 Or *erster\DateienGesamt > 0
+        fillB = (mb * ClampI(proz, 0, 100)) / 100
+        If fillB > 0 And fillB < mh : fillB = mh : EndIf
+      Else
+        fillB = mb / 3
+      EndIf
+    EndIf
+    If fillB > 0 : RoundBox(x, my, fillB, mh, mh / 2, mh / 2, barF) : EndIf
+    x + mb + Int(8 * S)
+  EndIf
+
+  DrawingFont(FontID(SchriftKlein))
+  Protected pfeilB = TextWidth(pfeil)
+  ListeTextKurz(text, b - x - pfeilB - Int(14 * S), @k)
+  Protected ty = (h - TextHeight("Ä")) / 2
+  DrawText(x, ty, k\s, fg)
+  DrawText(b - pfeilB - Int(9 * S), ty, pfeil, Farbe\TextGedimmt)
+  StopDrawing()
+EndProcedure
+
+; Titelleiste: Pfad bleibt sichtbar, Fortschritt erscheint als klickbare Pille rechts in der Titelleiste
+Procedure AktionTitel()
+  Protected n = 0, *a.Auftrag
+  LockMutex(AuftragMutex)
+  ForEach AuftragListe()
+    *a = AuftragListe()
+    If *a\Status = #St_Laeuft Or *a\Status = #St_Wartet : n + 1 : EndIf
+  Next
+  UnlockMutex(AuftragMutex)
+  Titel()
+  If Meldung <> "" And ElapsedMilliseconds() < MeldungBis
+    SetWindowTitle(#Fenster, #APPNAME$ + " " + #VERSION$ + "  —  " + Meldung)
   EndIf
   DisableGadget(#G_Stop, Bool(n = 0))
+  TitelPilleZeichnen(Bool(n = 0))
 EndProcedure
 
 ; --- Auftragsfenster (nicht modal, themengerecht, mit Fortschrittsbalken, Tempo & Warteschlange) ---------------------
@@ -453,12 +553,14 @@ Procedure AuftraegeFensterOeffnen(aktivieren.i = #True)
   AuftraegeFensterThema()
   AuftraegeFensterGroesse()
   If Not aktivieren And IsWindow(#Fenster) : SetActiveWindow(#Fenster) : EndIf
+  TitelPilleZeichnen(#True)
 EndProcedure
 
 Procedure AuftraegeFensterSchliessen()
   AuftragFensterAusgeblendet = #True
   *AuftragHover = 0
   If IsWindow(#Fenster_Auftraege) : CloseWindow(#Fenster_Auftraege) : EndIf
+  TitelPilleZeichnen(#True)
 EndProcedure
 
 Procedure AuftraegeCanvasEreignis(typ.i)
@@ -512,21 +614,35 @@ Procedure AuftraegeCanvasEreignis(typ.i)
   EndSelect
 EndProcedure
 
-; Startet eingereihte Aufträge und öffnet bei Bedarf (nach 300 ms bzw. sofort beim Anhängen) das nichtmodale
-; Fortschritts- und Warteschlangenfenster, ohne das Weiterarbeiten im Hauptfenster zu blockieren.
+; Startet eingereihte Aufträge immer im Hintergrund; Fortschritt erscheint sofort als klickbare Pille
+; rechts in der Fenstertitelleiste. Ist das Auftragsfenster bereits offen, wird es direkt aktualisiert.
 Procedure AuftraegeStarten(zeigDialog.i = #True)
+  TitelFertigBis = 0
   AuftraegePlanen()
   AktionTitel()
+  TitelPilleZeichnen(#True)
   If IsWindow(#Fenster_Auftraege)
     AuftraegeFuellen(#True)
-  ElseIf zeigDialog And Not Selbsttest
-    AuftragFensterAusgeblendet = #False
-    If AuftraegeAktiv() >= 2
-      AuftraegeFensterOeffnen(#False)
-    Else
-      AddWindowTimer(#Fenster, 6, 300)
-    EndIf
   EndIf
+EndProcedure
+
+Procedure TitelPilleEreignis(typ.i)
+  Select typ
+    Case #PB_EventType_MouseEnter
+      TitelPilleHover = #True
+      SetGadgetAttribute(#G_TitelFortschritt, #PB_Canvas_Cursor, #PB_Cursor_Hand)
+      TitelPilleZeichnen(#True)
+    Case #PB_EventType_MouseLeave
+      TitelPilleHover = #False
+      SetGadgetAttribute(#G_TitelFortschritt, #PB_Canvas_Cursor, #PB_Cursor_Default)
+      TitelPilleZeichnen(#True)
+    Case #PB_EventType_LeftButtonDown
+      If IsWindow(#Fenster_Auftraege)
+        AuftraegeFensterSchliessen()
+      Else
+        AuftraegeFensterOeffnen(#True)
+      EndIf
+  EndSelect
 EndProcedure
 
 ; Stopp mit Rückfrage – gilt nur für die jetzt erfassten Kopier-/Verschiebeaufträge
@@ -751,9 +867,13 @@ Procedure AktionAuftragFertig(*a.Auftrag)
   KontextLetzteMerken(*a)
   If *a\KopiertStattVerschoben : MeldungZeigen("Anderes Laufwerk: kopiert statt verschoben.") : EndIf
   AuftraegePlanen()
+  If AuftraegeAktiv() = 0 And *a\Status = #St_Fertig And Not Selbsttest
+    TitelFertigBis = ElapsedMilliseconds() + 4000
+    AddWindowTimer(#Fenster, 6, 4100)
+  EndIf
   AktionTitel()
+  TitelPilleZeichnen(#True)
   AuftraegeFuellen(#True)
-  If *a\Status = #St_Fehler And Not Selbsttest : AuftraegeFensterOeffnen(#True) : EndIf
   If AuftraegeAktiv() = 0
     Aktualisieren(0) : Aktualisieren(1)
     FreiStarten(Seite(Aktiv)\Pfad)

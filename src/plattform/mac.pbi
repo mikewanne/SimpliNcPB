@@ -195,3 +195,52 @@ Procedure.i MacDragDateienStarten(gadget.i, List pfade.s(), bild.i, karteB.d, ka
   CocoaMessage(0, pool, "drain")
   ProcedureReturn Bool(session <> 0)
 EndProcedure
+
+; --- Klickbare Fortschritts-Pille in der macOS-Fenstertitelleiste (21.12.2026) ---------------------------------------
+; Hängt ein CanvasGadget abgerundet (CALayer cornerRadius) über NSTitlebarAccessoryViewController rechts in die
+; Titelleiste des Hauptfensters. Zeigt laufende Hintergrundaufträge an; ein Klick öffnet/schließt den Auftragsdialog.
+Global MacTitelVC.i, MacTitelWrap.i, MacTitelSichtbar.i = -1, MacTitelAktBreite.i
+
+Procedure MacTitelleisteEinhaengen(fenster.i, gadget.i, breite.i)
+  If Not IsWindow(fenster) Or Not IsGadget(gadget) : ProcedureReturn : EndIf
+  Protected gView = GadgetID(gadget), wr.NSRect, gr.NSRect, ebene, rad.d = 6.0
+  Protected pool = CocoaMessage(0, 0, "NSAutoreleasePool new")
+  wr\origin\x = 0 : wr\origin\y = 0 : wr\size\width = breite + 8 : wr\size\height = 32
+  MacTitelWrap = CocoaMessage(0, CocoaMessage(0, 0, "NSView alloc"), "initWithFrame:@", @wr)
+  CocoaMessage(0, gView, "removeFromSuperview")
+  gr\origin\x = 0 : gr\origin\y = 5 : gr\size\width = breite : gr\size\height = 22
+  CocoaMessage(0, gView, "setFrame:@", @gr)
+  CocoaMessage(0, gView, "setAutoresizingMask:", 0)
+  CocoaMessage(0, gView, "setWantsLayer:", #YES)
+  ebene = CocoaMessage(0, gView, "layer")
+  If ebene
+    CocoaMessage(0, ebene, "setCornerRadius:@", @rad)
+    CocoaMessage(0, ebene, "setMasksToBounds:", #YES)
+  EndIf
+  CocoaMessage(0, MacTitelWrap, "addSubview:", gView)
+  MacTitelVC = CocoaMessage(0, CocoaMessage(0, 0, "NSTitlebarAccessoryViewController alloc"), "init")
+  CocoaMessage(0, MacTitelVC, "setView:", MacTitelWrap)
+  CocoaMessage(0, MacTitelVC, "setLayoutAttribute:", 2)          ; NSLayoutAttributeRight
+  CocoaMessage(0, WindowID(fenster), "addTitlebarAccessoryViewController:", MacTitelVC)
+  CocoaMessage(0, MacTitelVC, "setHidden:", #YES)
+  MacTitelSichtbar = #False
+  MacTitelAktBreite = breite
+  CocoaMessage(0, pool, "drain")
+EndProcedure
+
+Procedure MacTitelleisteBreite(gadget.i, breite.i)
+  If MacTitelWrap = 0 Or Not IsGadget(gadget) : ProcedureReturn : EndIf
+  If breite = MacTitelAktBreite : ProcedureReturn : EndIf
+  MacTitelAktBreite = breite
+  Protected sz.NSSize
+  sz\width = breite + 8 : sz\height = 32
+  CocoaMessage(0, MacTitelWrap, "setFrameSize:@", @sz)
+  ResizeGadget(gadget, 0, 5, breite, 22)
+EndProcedure
+
+Procedure MacTitelleisteSichtbar(zeigen.i)
+  Protected soll = Bool(zeigen <> 0)
+  If MacTitelVC = 0 Or soll = MacTitelSichtbar : ProcedureReturn : EndIf
+  MacTitelSichtbar = soll
+  CocoaMessage(0, MacTitelVC, "setHidden:", Bool(Not soll))
+EndProcedure

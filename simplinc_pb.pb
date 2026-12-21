@@ -3,7 +3,7 @@
 ; Ziel: genauer Ersatz für SimpliNC (nur macOS). Dateiaktionen laufen im Hintergrund (src/kern/auftraege.pbi).
 EnableExplicit
 
-#VERSION$ = "0.4.8"
+#VERSION$ = "0.4.9"
 #APPNAME$ = "SimpliNC PB"
 
 XIncludeFile "src/werkzeugkasten.pbi"
@@ -59,6 +59,7 @@ Enumeration Gadgets
   #G_NeuDatei
   #G_Packen
   #G_Auspacken
+  #G_TitelFortschritt
   ; Einstellungsfenster
   #E_Thema
   #E_SchriftName
@@ -398,6 +399,9 @@ Procedure AnordnenInnen()
     leisteH = GadgetHeight(#G_Leiste) : leisteB = GadgetWidth(#G_Leiste) : leisteThema = Farbe\Fenster
     LeisteZeichnen(@Leiste)
   EndIf
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    If MacTitelSichtbar = #True : TitelPilleZeichnen(#True) : EndIf
+  CompilerEndIf
 EndProcedure
 
 ; Der ganze Umbau (Größen ändern + neu zeichnen) geht als EIN Schritt an macOS. Sonst zeigt macOS Zwischenstände:
@@ -436,6 +440,7 @@ Procedure ThemaAnwenden()
   SetGadgetColor(#G_Frei, #PB_Gadget_BackColor, Farbe\Leiste)
   EinstUebernehmenListe()
   AuftraegeFensterThema()
+  TitelPilleZeichnen(#True)
 EndProcedure
 
 Procedure EinstFensterOeffnen()
@@ -1171,6 +1176,13 @@ Procedure Starten()
   ButtonGadget(#G_NeuDatei, 0, 0, 10, 10, "Neue Datei")
   ButtonGadget(#G_Packen, 0, 0, 10, 10, "Packen")
   ButtonGadget(#G_Auspacken, 0, 0, 10, 10, "Auspacken")
+  CanvasGadget(#G_TitelFortschritt, 0, 0, 260, 22)
+  GadgetToolTip(#G_TitelFortschritt, "Aufträge & Fortschritt anzeigen (klicken)")
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    MacTitelleisteEinhaengen(#Fenster, #G_TitelFortschritt, 260)
+  CompilerElse
+    HideGadget(#G_TitelFortschritt, #True)
+  CompilerEndIf
   Global SchriftSymbole = LoadFont(#PB_Any, "Apple Symbols", 20)
   For n = #G_Stop To #G_Ansicht : SetGadgetFont(n, FontID(SchriftSymbole)) : Next
   GadgetToolTip(#G_Info, "Eigenschaften") : GadgetToolTip(#G_Editor, "Im Texteditor öffnen (ohne Datei: neuer Text)")
@@ -1290,9 +1302,7 @@ Procedure Verarbeite(ev.i)
         GriffTakt()
       ElseIf EventTimer() = 6
         RemoveWindowTimer(#Fenster, 6)
-        If AuftraegeAktiv() > 0 And Not AuftragFensterAusgeblendet And Not DialogOffen And Not Selbsttest
-          AuftraegeFensterOeffnen(#False)
-        EndIf
+        TitelPilleZeichnen(#True)
       ElseIf EventTimer() = 4
         For g = 0 To 1                               ; stilles Neuladen dauert länger als 1 s → doch „lädt …“ zeigen
           If Seite(g)\Laedt And Seite(g)\LaedtStill And ElapsedMilliseconds() - Seite(g)\LaedtSeit > 1000
@@ -1335,6 +1345,7 @@ Procedure Verarbeite(ev.i)
             Case #G_AErledigteWeg
               AuftraegeErledigteEntfernen()
               AuftraegeFuellen(#True)
+              TitelPilleZeichnen(#True)
             Case #G_ASchliessen : AuftraegeFensterSchliessen()
           EndSelect
         Default
@@ -1370,6 +1381,7 @@ Procedure Verarbeite(ev.i)
             Case #G_NeuDatei : AktionNeueDatei()
             Case #G_Packen : AktionPacken()
             Case #G_Auspacken : AktionAuspacken()
+            Case #G_TitelFortschritt : TitelPilleEreignis(typ)
           EndSelect
           If g >= #G_Stop And g <= #G_Auspacken : SetActiveGadget(Seite(Aktiv)\Gadget) : EndIf
       EndSelect

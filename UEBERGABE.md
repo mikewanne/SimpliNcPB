@@ -2,7 +2,7 @@
 
 **Für die nächste Instanz:** Diese Datei ist die vollständige Übergabe. Danach lesen: `FUNKTIONSLISTE.md` (Soll),
 `git log --oneline | head -20` (Ist) und das Wiki `~/Projects/Wissen/programmieren/purebasic/README.md`
-(Werkzeug `pb`, Fallen). Stand: **21.12.2026, Version 0.4.8**, letzter Bearbeiter Gemini (Antigravity).
+(Werkzeug `pb`, Fallen). Stand: **21.12.2026, Version 0.4.9**, letzter Bearbeiter Gemini (Antigravity).
 
 ## Auftrag (Mike, wörtlich)
 - 20.12.2026: „erstelle dafür ein Verzeichnis … und ich würde gerne diesen Dateimanager umgesetzt haben mit allen
@@ -142,7 +142,7 @@ Abschnitt 11 aktualisieren). Bekannt offen sind:
 - **Stern- bzw. Orte-Menü wie Original** (M-28, M-29, S-19): alle Orte, Cloud, Laufwerke, Favoriten,
   „★ Lesezeichen entfernen“.
 - **Auftragsfenster wie Original** (F-34, F-35): ~~Zeilen mit Balken, „Aktuell:“, Tempo, Abbrechen je Zeile,
-  „Erledigte ausblenden“, „Keine Aufträge“~~ in 0.4.8 umgesetzt (nichtmodales Fortschritts- & Warteschlangenfenster, öffnet automatisch ab 300 ms bzw. beim Anhängen, mit „Nacheinander (Warteschlange)“ und „Im Hintergrund“). Dazu noch offen:
+  „Erledigte ausblenden“, „Keine Aufträge“~~ in 0.4.8/0.4.9 umgesetzt: Aufträge laufen standardmäßig immer im Hintergrund mit klickbarer Fortschritts-Pille rechts in der Fenstertitelleiste (`NSTitlebarAccessoryViewController`); Klick öffnet/schließt das nichtmodale Auftrags- & Warteschlangenfenster („Im Hintergrund“ schließt zurück in die Titelleiste). Dazu noch offen:
   - Stopp nur für Kopieren und Verschieben (F-65)
   - Texte von Abbruch und Kurzfassung (F-66, F-66a)
   - Konfliktdialog nicht modal (D-05)
@@ -214,6 +214,7 @@ Abschnitt 11 aktualisieren). Bekannt offen sind:
   `mikewanne/Wissen`, privat).
 
 ## Verlauf
+- 21.12.2026 · Gemini (Antigravity) · 0.4.9 · Mikes Wunsch: Aufträge laufen standardmäßig immer im Hintergrund; rechts in der macOS-Fenstertitelleiste (`NSTitlebarAccessoryViewController` in `src/plattform/mac.pbi`) erscheint eine klickbare, abgerundete Fortschritts-Pille (`Kopieren 77 % · 366 MB/s · noch 13 s · +1`, Mini-Balken, Hover, `▾`/`▴`, kurz `✓ Fertig`, dauerhaft `⚠ Problem` bei Fehlern). Klick auf die Pille öffnet/schließt das Auftragsfenster; „Im Hintergrund“ schließt zurück in die Titelleiste; der Fenstertitel behält den aktuellen Pfad. GUI-Selbsttest grün; App 0.4.9 gebaut und gestartet
 - 21.12.2026 · Gemini (Antigravity) · 0.4.8 · Mikes Rückmeldung „kein Kopierdialog / Fortschritt / im Hintergrund weiterarbeiten / Aufträge anhängen“: Nichtmodales, themengerechtes Fortschritts- & Warteschlangenfenster (`#Fenster_Auftraege` in `src/ui/aktionen.pbi` mit Canvas-Karten, Fortschrittsbalken, Dateizähler, Bytes, Tempo MB/s, Restzeit, „Aktuell:“, Abbrechen/Entfernen je Karte, „Nacheinander (Warteschlange)“, „Erledigte ausblenden“ und „Im Hintergrund“). Öffnet automatisch nach 300 ms bzw. sofort beim Anhängen weiterer Kopier-/Verschiebeaufträge, ohne das Hauptfenster zu blockieren; fertige Teilaufträge frischen betroffene Seiten sofort auf. Motor-Tests (44 + 11) + GUI-Selbsttest grün; App 0.4.8 gebaut und gestartet
 - 21.12.2026 · Gemini (Antigravity) · 0.4.7 · Eigenes macOS-App-Icon erstellt (`assets/simplinc_pb.svg` + `assets/SimpliNC-PB.icns`, Squircle im SimpliNC-Look mit „PB“-Badge, Doppelpfeil und Fortschrittsbalken), in `simplinc_pb.info.plist` (`CFBundleIconFile`) und `build.sh` (automatisches Einbetten, Neusignieren + Kopie nach `./SimpliNC PB.app`) eingebunden; App 0.4.7 gebaut und zum Ausprobieren gestartet
 - 21.12.2026 · Gemini (Antigravity) · 0.4.6 · Mikes Meldung „unten Platzverschwendung“ + „Drag&Drop zwischen Fenstern geht nicht“: (1) Untere Funktionsleiste auf textbreiten Umbruch wie Original F-33 (`AnoKnopfleiste`, `RequiredSize`, kompakte Höhe 26 px statt 2×36 px – bei 895 px Fensterbreite jetzt 1 statt 2 Reihen). (2) Dynamische Stapelhöhen (`HoehenAnpassen` / `auto_fit_panel_heights`, `AnoHoehenPassen` nach F-29) aktiviert, sodass im gestapelten Modus ein kurzes unteres Fenster seinen Leerplatz ans volle obere Fenster abgibt. (3) Ursache für kaputtes Drag&Drop gefunden (PureBasic 6.50 `PB_CanvasView` startet nie eine Cocoa-Drag-Session, `DragFiles()` schreibt ins leere `PB_DragDrop_PasteBoard`; außerdem brach `intern`-Prüfung wegen `DragEnde = 0` während des Drags und `FileSize` vor `PfadNormal`). Jetzt native `NSDraggingSession` mit `NSURL`, Vorschaukarte (bis 5 Namen), 6-pt-Schwelle, `DragEventSent`-Reset und korrigiertem `AblegenVerarbeiten`. 131 PureUnit-Tests + GUI-Selbsttest grün. Mike muss Drag&Drop und Platz unten bestätigen
