@@ -99,3 +99,47 @@ ProcedureUnit Spalten_ausgeblendete_bleiben_0()
   AnoSpaltenPassen(150, @n, @a, @g, @d)
   Assert(a = 0 And g = 0 And n = 75 And d = 75, "ausgeblendete Spalten bleiben 0: " + Str(n) + "/" + Str(d))
 EndProcedureUnit
+
+; --- Untere Funktionsleiste (ButtonBar.reflow, F-33) & dynamische Stapelhöhen (F-29) · 21.12.2026 ---------------------
+ProcedureUnit Knopfleiste_einzeilig_wenn_natuerliche_Breiten_passen()
+  ; Mikes 6 Knöpfe bei Fensterbreite 697: passen locker in 1 Zeile (vorher 2 Zeilen wegen fixer 118 px je Knopf)
+  Protected Dim k.AnoKnopf(5), h.i
+  k(0)\NatBreite = 55 : k(1)\NatBreite = 68 : k(2)\NatBreite = 115
+  k(3)\NatBreite = 99 : k(4)\NatBreite = 76 : k(5)\NatBreite = 98
+  h = AnoKnopfleiste(k(), 6, 697, 26, 4)
+  Assert(h = 26, "eine Zeile hoch 26 px: " + Str(h))
+  Assert(k(0)\Y = 0 And k(5)\Y = 0, "alle Knöpfe in Zeile 0")
+  Assert(k(5)\X + k(5)\Breite = 697, "Zeile füllt Breite exakt aus: " + Str(k(5)\X + k(5)\Breite))
+  Assert(k(2)\Breite > k(0)\Breite, "langer Text bleibt breiter als kurzer")
+EndProcedureUnit
+
+ProcedureUnit Knopfleiste_bricht_bei_schmaler_Breite_sauber_um()
+  Protected Dim k.AnoKnopf(5), h.i
+  k(0)\NatBreite = 55 : k(1)\NatBreite = 68 : k(2)\NatBreite = 115
+  k(3)\NatBreite = 99 : k(4)\NatBreite = 76 : k(5)\NatBreite = 98
+  h = AnoKnopfleiste(k(), 6, 400, 26, 4)
+  Assert(h = 56, "zwei Zeilen: 26 + 4 + 26 = 56, ist " + Str(h))
+  Assert(k(0)\Y = 0 And k(3)\Y = 0, "erste 4 Knöpfe in Zeile 0")
+  Assert(k(4)\Y = 30 And k(5)\Y = 30, "letzte 2 Knöpfe in Zeile 1")
+  Assert(k(3)\X + k(3)\Breite = 400, "Zeile 0 füllt 400 exakt")
+  Assert(k(5)\X + k(5)\Breite = 400, "Zeile 1 füllt 400 exakt")
+EndProcedureUnit
+
+ProcedureUnit Stapelhoehen_reichen_Ueberschuss_weiter()
+  Protected o.i, u.i
+  ; Unten kurz (150), oben voll (600), Gesamt 500, Basis 50/50 → unten 150, oben bekommt 350
+  AnoHoehenPassen(500, 250, 250, 600, 150, 60, @o, @u)
+  Assert(o = 350 And u = 150, "Überschuss von unten wandert nach oben: " + Str(o) + "/" + Str(u))
+  ; Oben kurz (120), unten voll (600) → oben 120, unten 380
+  AnoHoehenPassen(500, 250, 250, 120, 600, 60, @o, @u)
+  Assert(o = 120 And u = 380, "Überschuss von oben wandert nach unten: " + Str(o) + "/" + Str(u))
+  ; Beide kurz (100, 100) → oben 100, Rest ans untere Fenster (400)
+  AnoHoehenPassen(500, 250, 250, 100, 100, 60, @o, @u)
+  Assert(o = 100 And u = 400, "beide satt: Rest nach unten: " + Str(o) + "/" + Str(u))
+  ; Beide voll → Basis-Verhältnis bleibt erhalten
+  AnoHoehenPassen(500, 300, 200, 800, 800, 60, @o, @u)
+  Assert(o = 300 And u = 200, "beide voll: Basis bleibt: " + Str(o) + "/" + Str(u))
+  ; Mindestgröße wird nie unterschritten
+  AnoHoehenPassen(500, 250, 250, 10, 800, 60, @o, @u)
+  Assert(o = 60 And u = 440, "Mindesthöhe 60 eingehalten: " + Str(o) + "/" + Str(u))
+EndProcedureUnit

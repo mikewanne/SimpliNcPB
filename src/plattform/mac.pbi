@@ -3,8 +3,14 @@ EnableExplicit
 
 ImportC ""
   MacObjectGetClass.i(obj.i) As "_object_getClass"
+  MacObjcGetClass.i(name.p-ascii) As "_objc_getClass"
+  MacObjcAllocateClassPair.i(superCls.i, name.p-ascii, extra.i) As "_objc_allocateClassPair"
+  MacObjcRegisterClassPair(cls.i) As "_objc_registerClassPair"
   MacSelRegister.i(name.p-ascii) As "_sel_registerName"
   MacClassReplaceMethod.i(cls.i, sel.i, *imp, typen.p-ascii) As "_class_replaceMethod"
+  MacClassAddMethod.i(cls.i, sel.i, *imp, typen.p-ascii) As "_class_addMethod"
+  MacClassGetInstanceVariable.i(cls.i, name.p-ascii) As "_class_getInstanceVariable"
+  MacIvarGetOffset.i(ivar.i) As "_ivar_getOffset"
 EndImport
 
 ProcedureC.i MacJaErsterKlick(self.i, cmd.i, ereignis.i)
@@ -53,4 +59,139 @@ Procedure MacJetztAnzeigen(fenster.i)
     CocoaMessage(0, WindowID(fenster), "displayIfNeeded")
     CocoaMessage(0, 0, "CATransaction flush")
   EndIf
+EndProcedure
+
+; --- Natives macOS-Datei-Drag&Drop aus einem CanvasGadget (21.12.2026) -----------------------------------------------
+; PureBasic 6.50 startet aus einem CanvasGadget heraus keine Cocoa-Drag-Session: PB_CanvasView mouseDragged: schickt
+; nur DragStart/MouseMove und legt kein PB_DragDrop_PasteBoard an, sodass DragFiles() ins Leere läuft. Hier starten
+; wir eine echte NSDraggingSession über beginDraggingSessionWithItems:event:source: mit NSURL-Dateieinträgen.
+Prototype MacDragEndeProz(op.i)
+Global MacDragQuelleObj.i
+Global MacDragAktiv.i
+Global MacDragQuellGadget.i = -1
+Global MacDragBild.i
+Global MacDragEndeHandler.MacDragEndeProz
+
+; PB_CanvasView setzt sein Feld DragEventSent erst in mouseUp zurück – während einer NSDraggingSession verschluckt
+; Cocoa mouseUp, sodass ohne Zurücksetzen kein zweites DragStart-Ereignis (Spalten/Umschalt-Markieren) mehr käme.
+Procedure MacCanvasDragReset(gadget.i)
+  If Not IsGadget(gadget) : ProcedureReturn : EndIf
+  Protected view = GadgetID(gadget), cls = MacObjectGetClass(view), ivar, off
+  If cls
+    ivar = MacClassGetInstanceVariable(cls, "DragEventSent")
+    If ivar
+      off = MacIvarGetOffset(ivar)
+      PokeB(view + off, 0)
+    EndIf
+  EndIf
+EndProcedure
+
+ProcedureC.i MacDragSourceMask(self.i, cmd.i, session.i, context.i)
+  ; Außerhalb der App (Finder etc.) nur Kopieren (nie Löschvollmacht an Fremd-Apps, SimpliNC-Regel).
+  ; Innerhalb der App ebenfalls Copy als Transport-Maske (PB_CanvasView und Seitenleiste akzeptieren Copy);
+  ; Verschieben vs. Kopieren entscheidet AblegenVerarbeiten über die Option-Taste wie im Original.
+  ProcedureReturn 1    ; NSDragOperationCopy
+EndProcedure
+
+ProcedureC MacDragEnded(self.i, cmd.i, session.i, x.d, y.d, op.i)
+  MacDragAktiv = #False
+  If MacDragQuellGadget >= 0
+    MacCanvasDragReset(MacDragQuellGadget)
+    MacDragQuellGadget = -1
+  EndIf
+  If MacDragBild And IsImage(MacDragBild)
+    FreeImage(MacDragBild)
+    MacDragBild = 0
+  EndIf
+  If MacDragEndeHandler
+    MacDragEndeHandler(op)
+  EndIf
+EndProcedure
+
+Procedure.i MacDragQuelle()
+  If MacDragQuelleObj : ProcedureReturn MacDragQuelleObj : EndIf
+  Protected cls = MacObjcGetClass("SimpliNCDragSource")
+  If cls = 0
+    cls = MacObjcAllocateClassPair(MacObjcGetClass("NSObject"), "SimpliNCDragSource", 0)
+    If cls
+      MacClassAddMethod(cls, MacSelRegister("draggingSession:sourceOperationMaskForDraggingContext:"), @MacDragSourceMask(), "Q@:@q")
+      MacClassAddMethod(cls, MacSelRegister("draggingSession:endedAtPoint:operation:"), @MacDragEnded(), "v@:@{CGPoint=dd}Q")
+      MacObjcRegisterClassPair(cls)
+    EndIf
+  EndIf
+  If cls
+    MacDragQuelleObj = CocoaMessage(0, CocoaMessage(0, cls, "alloc"), "init")
+  EndIf
+  ProcedureReturn MacDragQuelleObj
+EndProcedure
+
+; Prüft, ob das laufende Cocoa-Ereignis eine linke Mausbewegung bei gedrückter Taste ist (NSLeftMouseDragged = 6).
+Procedure.i MacIstMausZiehen()
+  Protected app = CocoaMessage(0, 0, "NSApplication sharedApplication")
+  Protected ev = CocoaMessage(0, app, "currentEvent")
+  If ev = 0 : ProcedureReturn #False : EndIf
+  Protected typ = CocoaMessage(0, ev, "type")
+  ProcedureReturn Bool(typ = 6 Or typ = 1)
+EndProcedure
+
+; Startet eine echte NSDraggingSession für pfade() aus dem CanvasGadget.
+; bild: optionales Vorschau-Image (Eigentum geht über, wird beim Drag-Ende freigegeben); karteB/karteH in Punkten.
+Procedure.i MacDragDateienStarten(gadget.i, List pfade.s(), bild.i, karteB.d, karteH.d)
+  If Not IsGadget(gadget) Or ListSize(pfade()) = 0 : ProcedureReturn #False : EndIf
+  Protected app = CocoaMessage(0, 0, "NSApplication sharedApplication")
+  Protected ev = CocoaMessage(0, app, "currentEvent")
+  If ev = 0 : ProcedureReturn #False : EndIf
+  Protected typ = CocoaMessage(0, ev, "type")
+  If typ <> 6 And typ <> 1 : ProcedureReturn #False : EndIf
+  Protected src = MacDragQuelle()
+  If src = 0 : ProcedureReturn #False : EndIf
+  Protected view = GadgetID(gadget)
+  Protected pool = CocoaMessage(0, 0, "NSAutoreleasePool new")
+  Protected items = CocoaMessage(0, 0, "NSMutableArray arrayWithCapacity:", ListSize(pfade()))
+  Protected winPt.NSPoint, viewPt.NSPoint, r.NSRect, erster = #True
+  Protected nsImg = 0, p.s, url, item, session = 0
+  If MacDragBild And IsImage(MacDragBild) : FreeImage(MacDragBild) : MacDragBild = 0 : EndIf
+  If bild And IsImage(bild)
+    MacDragBild = bild
+    nsImg = ImageID(bild)
+    If karteB < 1 : karteB = ImageWidth(bild) : EndIf
+    If karteH < 1 : karteH = ImageHeight(bild) : EndIf
+  EndIf
+  CocoaMessage(@winPt, ev, "locationInWindow")
+  CocoaMessage(@viewPt, view, "convertPoint:@", @winPt, "fromView:", 0)
+  ForEach pfade()
+    p = pfade()
+    url = CocoaMessage(0, 0, "NSURL fileURLWithPath:$", @p)
+    If url
+      item = CocoaMessage(0, CocoaMessage(0, 0, "NSDraggingItem alloc"), "initWithPasteboardWriter:", url)
+      If item
+        If erster And nsImg
+          r\origin\x = viewPt\x + 12
+          r\origin\y = viewPt\y - karteH + 8
+          r\size\width = karteB
+          r\size\height = karteH
+          CocoaMessage(0, item, "setDraggingFrame:@", @r, "contents:", nsImg)
+          erster = #False
+        Else
+          r\origin\x = viewPt\x : r\origin\y = viewPt\y : r\size\width = 1 : r\size\height = 1
+          CocoaMessage(0, item, "setDraggingFrame:@", @r, "contents:", 0)
+        EndIf
+        CocoaMessage(0, items, "addObject:", item)
+        CocoaMessage(0, item, "release")
+      EndIf
+    EndIf
+  Next
+  If CocoaMessage(0, items, "count") > 0
+    MacDragAktiv = #True
+    MacDragQuellGadget = gadget
+    session = CocoaMessage(0, view, "beginDraggingSessionWithItems:", items, "event:", ev, "source:", src)
+    If session
+      CocoaMessage(0, session, "setDraggingFormation:", 0)     ; NSDraggingFormationNone: unsere Vorschaukarte bleibt ruhig
+    Else
+      MacDragAktiv = #False
+      MacDragQuellGadget = -1
+    EndIf
+  EndIf
+  CocoaMessage(0, pool, "drain")
+  ProcedureReturn Bool(session <> 0)
 EndProcedure

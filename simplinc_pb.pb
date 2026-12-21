@@ -3,7 +3,7 @@
 ; Ziel: genauer Ersatz für SimpliNC (nur macOS). Dateiaktionen laufen im Hintergrund (src/kern/auftraege.pbi).
 EnableExplicit
 
-#VERSION$ = "0.4.5"
+#VERSION$ = "0.4.6"
 #APPNAME$ = "SimpliNC PB"
 
 XIncludeFile "src/werkzeugkasten.pbi"
@@ -119,7 +119,8 @@ Global EreignisProtokoll.i = Bool(GetEnvironmentVariable("SIMPLINC_PB_EREIGNISSE
 
 #LeisteFilterH = 26
 #LeisteFreiH = 22
-#UntenH = 36
+#UntenKnopfH = 26
+#UntenLuecke = 4
 MitteB = 46
 #GriffB = 7
 
@@ -316,10 +317,26 @@ Procedure MitteKnoepfe(x.i, y.i, senkrecht.i, laenge.i)
   Next
 EndProcedure
 
+Procedure.i StapelObenHoehe(nutzH.i)
+  Protected th = Int(nutzH * ClampD(Einst\TeilungHoch, 0.15, 0.85)), bh = nutzH - th
+  Protected zH0, zH1, kf0, kf1, bedarfO, bedarfU, minH
+  If Einst\HoehenAnpassen And Not GriffZiehen And Not Seite(0)\Laedt And Not Seite(1)\Laedt And Seite(0)\ZeileH > 0 And Seite(1)\ZeileH > 0
+    zH0 = MaxI(16, Int(Seite(0)\ZeileH / MaxD(1.0, Seite(0)\S)))
+    zH1 = MaxI(16, Int(Seite(1)\ZeileH / MaxD(1.0, Seite(1)\S)))
+    kf0 = Int((Seite(0)\PfadH + Seite(0)\KopfH + Seite(0)\FussH) / MaxD(1.0, Seite(0)\S))
+    kf1 = Int((Seite(1)\PfadH + Seite(1)\KopfH + Seite(1)\FussH) / MaxD(1.0, Seite(1)\S))
+    bedarfO = kf0 + (MaxI(Seite(0)\Anzahl, 1) + 2) * zH0
+    bedarfU = kf1 + (MaxI(Seite(1)\Anzahl, 1) + 2) * zH1
+    minH = MaxI(48, MaxI(kf0 + zH0 * 2, kf1 + zH1 * 2))
+    AnoHoehenPassen(nutzH, MaxI(1, th), MaxI(1, bh), bedarfO, bedarfU, minH, @th, @bh)
+  EndIf
+  ProcedureReturn th
+EndProcedure
+
 Procedure AnordnenInnen()
   MitteB = IIfI(Einst\ZeigeMittelsteg, IIfI(Bool(Einst\KnopfGroesse = "small"), 46, 50), 0)
-  Protected fb = WindowWidth(#Fenster), fh = WindowHeight(#Fenster), lb, x0, w, h, lw, th, schmal, breit, gewollt
-  Protected Dim u.i(5), i, ub, ux, reihen, untenH, proReihe
+  Protected fb = WindowWidth(#Fenster), fh = WindowHeight(#Fenster), lb, x0, w, h, lw, th, nutzH, schmal, breit, gewollt
+  Protected Dim u.i(5), Dim uk.AnoKnopf(5), i, untenH, knopfH
   lb = IIfI(Einst\ZeigeSeitenleiste, Einst\SeitenleisteBreite, 0)
   HideGadget(#G_Leiste, Bool(lb = 0)) : HideGadget(#G_Filter, Bool(lb = 0)) : HideGadget(#G_Frei, Bool(lb = 0))
   If lb
@@ -341,30 +358,30 @@ Procedure AnordnenInnen()
   GadgetToolTip(#G_Ansicht, IIfS(Bool(Anordnung = #Anordnung_Neben), "Dateiseiten untereinander anzeigen", "Dateiseiten nebeneinander anzeigen"))
   x0 = lb + IIfI(lb, 4, 0)
   w = fb - x0 - 4
-  ; untere Leiste: bei wenig Platz zweireihig (wie SimpliNC), damit kein Text abgeschnitten wird
-  reihen = IIfI(Bool((w - 5 * 6) / 6 < 118), 2, 1)
-  untenH = reihen * #UntenH
-  h = fh - untenH - 8
+  ; untere Funktionsleiste: textbreiter Umbruch wie im Original (F-33 / ButtonBar.reflow) statt fixer 118 px je Knopf
+  u(0) = #G_Info : u(1) = #G_Editor : u(2) = #G_NeuOrdner : u(3) = #G_NeuDatei : u(4) = #G_Packen : u(5) = #G_Auspacken
+  knopfH = MaxI(#UntenKnopfH, GadgetHeight(#G_Info, #PB_Gadget_RequiredSize) + 4)
+  For i = 0 To 5
+    uk(i)\NatBreite = GadgetWidth(u(i), #PB_Gadget_RequiredSize) + 8
+  Next
+  untenH = AnoKnopfleiste(uk(), 6, w, knopfH, #UntenLuecke)
+  h = fh - untenH - 12
   If Anordnung = #Anordnung_Neben
     lw = Int((w - MitteB - #GriffB) * ClampD(Einst\TeilungQuer, 0.15, 0.85))
-    ResizeGadget(#G_ListeL, x0, 4, lw, h - 4)
-    ResizeGadget(#G_Griff, x0 + lw, 4, #GriffB, h - 4)
+    ResizeGadget(#G_ListeL, x0, 4, lw, h)
+    ResizeGadget(#G_Griff, x0 + lw, 4, #GriffB, h)
     MitteKnoepfe(x0 + lw + #GriffB, 4, #True, h)
-    ResizeGadget(#G_ListeR, x0 + lw + #GriffB + MitteB, 4, w - lw - #GriffB - MitteB, h - 4)
+    ResizeGadget(#G_ListeR, x0 + lw + #GriffB + MitteB, 4, w - lw - #GriffB - MitteB, h)
   Else
-    th = Int((h - MitteB - #GriffB) * ClampD(Einst\TeilungHoch, 0.15, 0.85))
+    nutzH = MaxI(2, h - MitteB - #GriffB)
+    th = StapelObenHoehe(nutzH)
     ResizeGadget(#G_ListeL, x0, 4, w, th)
     ResizeGadget(#G_Griff, x0, 4 + th, w, #GriffB)
     MitteKnoepfe(x0, 4 + th + #GriffB, #False, w)
-    ResizeGadget(#G_ListeR, x0, 4 + th + #GriffB + MitteB, w, h - th - #GriffB - MitteB)
+    ResizeGadget(#G_ListeR, x0, 4 + th + #GriffB + MitteB, w, MaxI(1, nutzH - th))
   EndIf
-  ; untere Funktionsleiste: Breite gleichmäßig verteilen
-  u(0) = #G_Info : u(1) = #G_Editor : u(2) = #G_NeuOrdner : u(3) = #G_NeuDatei : u(4) = #G_Packen : u(5) = #G_Auspacken
-  proReihe = 6 / reihen
-  ub = (w - (proReihe - 1) * 6) / proReihe
   For i = 0 To 5
-    ux = x0 + (i % proReihe) * (ub + 6)
-    ResizeGadget(u(i), ux, fh - untenH - 2 + (i / proReihe) * #UntenH, ub, #UntenH - 4)
+    ResizeGadget(u(i), x0 + uk(i)\X, fh - untenH - 4 + uk(i)\Y, uk(i)\Breite, knopfH)
   Next
   ; Griff und Seitenleiste nur neu zeichnen, wenn sich ihre Größe geändert hat (spart Zeit beim Ziehen)
   Static griffB, griffH, leisteH, leisteB, leisteThema
@@ -390,6 +407,17 @@ Procedure Anordnen()
   CocoaMessage(0, 0, "CATransaction begin")
   AnordnenInnen()
   CocoaMessage(0, 0, "CATransaction commit")
+EndProcedure
+
+Procedure StapelhoehenNachziehen()
+  If Not (Einst\HoehenAnpassen And Anordnung = #Anordnung_Unter And Not GriffZiehen And Not Seite(0)\Laedt And Not Seite(1)\Laedt)
+    ProcedureReturn
+  EndIf
+  Protected nutzH = GadgetHeight(#G_ListeL) + GadgetHeight(#G_ListeR)
+  If nutzH <= 2 : ProcedureReturn : EndIf
+  If Abs(StapelObenHoehe(nutzH) - GadgetHeight(#G_ListeL)) > 2
+    Anordnen()
+  EndIf
 EndProcedure
 
 Procedure GroesseGeaendert()
@@ -551,40 +579,127 @@ EndProcedure
 ; Intern zwischen den Seiten: Verschieben, mit Option-Taste Kopieren. Von außen: immer Kopieren.
 Global DragQuelle.i = -1, DragText.s, DragEnde.q
 
+Procedure DragBeendet(op.i)
+  DragEnde = ElapsedMilliseconds()
+  Seite(0)\ZiehKandidat = -1 : Seite(1)\ZiehKandidat = -1
+  If EreignisProtokoll : PrintN("DragSession beendet op=" + Str(op)) : EndIf
+EndProcedure
+
+; Zeichnet eine kompakte Vorschaukarte mit bis zu 5 Dateinamen (wie SimpliNC P-81) für die native Cocoa-Drag-Session.
+Procedure.i DragVorschauBild(List pfade.s(), S.d, *karteB.Integer, *karteH.Integer)
+  Protected NewList zeilen.s(), i, n = ListSize(pfade()), zH, maxB = 0, b, h, rand, luecke, img, k.String
+  If S < 1 : S = 1 : EndIf
+  i = 0
+  ForEach pfade()
+    i + 1
+    If i <= 5
+      AddElement(zeilen()) : zeilen() = IIfS(Bool(PfadName(pfade()) = ""), pfade(), PfadName(pfade()))
+    EndIf
+  Next
+  If n > 5
+    AddElement(zeilen()) : zeilen() = "… + " + Str(n - 5) + " weitere"
+  EndIf
+  ; Größe anhand der kleinen Schrift messen
+  Protected probe = CreateImage(#PB_Any, 16, 16, 32)
+  If probe = 0 : ProcedureReturn 0 : EndIf
+  If StartDrawing(ImageOutput(probe))
+    DrawingFont(FontID(SchriftKlein))
+    zH = TextHeight("Ägy")
+    ForEach zeilen()
+      b = TextWidth(zeilen())
+      If b > maxB : maxB = b : EndIf
+    Next
+    StopDrawing()
+  EndIf
+  FreeImage(probe)
+  If zH < 12 : zH = 14 : EndIf
+  rand = Int(9 * S) : luecke = Int(2 * S)
+  maxB = MinI(Int(230 * S), MaxI(Int(72 * S), maxB))
+  b = maxB + 2 * rand
+  h = 2 * rand + ListSize(zeilen()) * zH + MaxI(0, ListSize(zeilen()) - 1) * luecke
+  img = CreateImage(#PB_Any, b, h, 32, #PB_Image_Transparent)
+  If img = 0 : ProcedureReturn 0 : EndIf
+  If StartDrawing(ImageOutput(img))
+    DrawingMode(#PB_2DDrawing_AlphaBlend)
+    RoundBox(0, 0, b, h, Int(7 * S), Int(7 * S), RGBA(15, 23, 42, 235))
+    DrawingMode(#PB_2DDrawing_Outlined | #PB_2DDrawing_AlphaBlend)
+    RoundBox(0, 0, b, h, Int(7 * S), Int(7 * S), RGBA(77, 99, 136, 255))
+    DrawingMode(#PB_2DDrawing_Transparent)
+    DrawingFont(FontID(SchriftKlein))
+    Protected y = rand
+    ForEach zeilen()
+      ListeTextKurz(zeilen(), maxB, @k)
+      DrawText(rand, y, k\s, RGB(238, 244, 255))
+      y + zH + luecke
+    Next
+    StopDrawing()
+  EndIf
+  *karteB\i = MaxI(1, Int(b / S))
+  *karteH\i = MaxI(1, Int(h / S))
+  ProcedureReturn img
+EndProcedure
+
 Procedure ZiehenStarten(s.i)
-  Protected *l.Liste = @Seite(s), zeile = *l\ZiehKandidat, p.s, text.s
+  Protected *l.Liste = @Seite(s), zeile = *l\ZiehKandidat, p.s, text.s, NewList pfade.s()
   *l\ZiehKandidat = -1
   If zeile < 0 Or zeile >= *l\Anzahl : ProcedureReturn : EndIf
-  p = ListeVoll(*l, *l\Zeile(zeile)\Name)
+  p = PfadNormal(ListeVoll(*l, *l\Zeile(zeile)\Name))
   If FindMapElement(*l\Korb(), p)
     ForEach *l\Korb()
-      If text <> "" : text + Chr(10) : EndIf
-      text + MapKey(*l\Korb())
+      AddElement(pfade()) : pfade() = PfadNormal(MapKey(*l\Korb()))
     Next
   Else
-    text = p
+    AddElement(pfade()) : pfade() = p
   EndIf
+  ForEach pfade()
+    If text <> "" : text + Chr(10) : EndIf
+    text + pfade()
+  Next
+  If text = "" : ProcedureReturn : EndIf
   DragQuelle = s : DragText = text
-  Protected ergebnis = DragFiles(text, #PB_Drag_Copy)
-  DragEnde = ElapsedMilliseconds()
-  If EreignisProtokoll : PrintN("DragFiles Ergebnis " + Str(ergebnis) + " für " + text) : EndIf
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    Protected kb.i, kh.i, bild = DragVorschauBild(pfade(), *l\S, @kb, @kh)
+    Protected ok = MacDragDateienStarten(*l\Gadget, pfade(), bild, kb, kh)
+    If Not ok
+      If bild And IsImage(bild) : FreeImage(bild) : EndIf
+      DragQuelle = -1
+    EndIf
+    If EreignisProtokoll : PrintN("MacDragDateienStarten ok=" + Str(ok) + " für " + text) : EndIf
+  CompilerElse
+    Protected ergebnis = DragFiles(text, #PB_Drag_Copy)
+    DragEnde = ElapsedMilliseconds()
+    If EreignisProtokoll : PrintN("DragFiles Ergebnis " + Str(ergebnis) + " für " + text) : EndIf
+  CompilerEndIf
 EndProcedure
 
 Procedure.i EinstListeBreitenGeaendert()
   ProcedureReturn #True
 EndProcedure
 
-; macOS: DragStart muss sofort im Ereignis behandelt werden (BindGadgetEvent), sonst ist es zu spät und die
-; Bewegungen danach gehen verloren (Handbuch CanvasGadget/ExplorerList, geprüft mit echten Mausereignissen 20.12.2026)
+; macOS: DragStart muss sofort im Ereignis behandelt werden (BindGadgetEvent).
+; Spalten/Rollbalken/Umschalt-Markieren verfolgen wir weiter wie bisher; Datei-Drags starten erst ab 6 pt Bewegung
+; in ListeMausBewegtGebunden(), damit ein leicht wackeliger Klick oder Doppelklick keinen Drag auslöst.
 Procedure ListeDragStartGebunden()
   Protected s = Bool(EventGadget() = #G_ListeR), *l.Liste = @Seite(s)
   If EreignisProtokoll : PrintN("DragStart gebunden Seite " + Str(s) + " Kandidat " + Str(*l\ZiehKandidat)) : EndIf
-  If *l\ZiehKandidat >= 0 And *l\ZiehMark < 0 And *l\ZiehSpalte = 0 And Not *l\ZiehRollen
-    ZiehenStarten(s)
-  ElseIf *l\ZiehMark >= 0 Or *l\ZiehSpalte Or *l\ZiehRollen
+  If *l\ZiehMark >= 0 Or *l\ZiehSpalte Or *l\ZiehRollen
     ; Nach DragStart liefert macOS keine Bewegungen mehr – selbst verfolgen, solange die Taste gedrückt ist
     ListeVerfolgen(*l, #Fenster)
     If EinstListeBreitenGeaendert() : ListenZeichnen() : EndIf
+  EndIf
+EndProcedure
+
+; Gebundener MouseMove direkt in -[PB_CanvasView mouseDragged:]: hat den echten aktuellen NSEvent für
+; beginDraggingSessionWithItems:event:source: und prüft die 6-pt-Schwelle.
+Procedure ListeMausBewegtGebunden()
+  Protected s = Bool(EventGadget() = #G_ListeR), *l.Liste = @Seite(s), mx, my
+  If *l\ZiehKandidat < 0 Or *l\ZiehMark >= 0 Or *l\ZiehSpalte Or *l\ZiehRollen : ProcedureReturn : EndIf
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    If MacDragAktiv Or Not MacIstMausZiehen() : ProcedureReturn : EndIf
+  CompilerEndIf
+  ListeMaus(*l, #Fenster, @mx, @my)
+  If Abs(mx - *l\ZiehX) + Abs(my - *l\ZiehY) > Int(6 * MaxD(1.0, *l\S))
+    ZiehenStarten(s)
   EndIf
 EndProcedure
 
@@ -602,15 +717,23 @@ Procedure.i OptionGedrueckt()
 EndProcedure
 
 Procedure AblegenVerarbeiten()
-  Protected g = EventGadget(), text.s = EventDropFiles(), ziel, intern, i, n, p.s, art
+  Protected g = EventGadget(), text.s = EventDropFiles(), normText.s, ziel, intern, i, n, p.s, art, st.SysStat
   Protected NewList q.s()
   n = CountString(text, Chr(10)) + 1
   For i = 1 To n
-    p = StringField(text, i, Chr(10))
-    If p <> "" And FileSize(p) <> -1 : AddElement(q()) : q() = PfadNormal(p) : EndIf
+    p = PfadNormal(Trim(StringField(text, i, Chr(10))))
+    If p <> "" And (FileSize(p) <> -1 Or SysInfo(p, @st))
+      AddElement(q()) : q() = p
+      If normText <> "" : normText + Chr(10) : EndIf
+      normText + p
+    EndIf
   Next
-  intern = Bool(DragQuelle >= 0 And text = DragText And ElapsedMilliseconds() - DragEnde < 3000)
-  If EreignisProtokoll : PrintN("Ablegen auf Gadget " + Str(g) + " intern " + Str(intern) + " Aktion " + Str(EventDropAction()) + " Dateien " + text) : EndIf
+  Protected dragLaeuft.i = #False
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    dragLaeuft = MacDragAktiv
+  CompilerEndIf
+  intern = Bool(DragQuelle >= 0 And normText = DragText And (dragLaeuft Or ElapsedMilliseconds() - DragEnde < 3000))
+  If EreignisProtokoll : PrintN("Ablegen auf Gadget " + Str(g) + " intern " + Str(intern) + " Aktion " + Str(EventDropAction()) + " Dateien " + normText) : EndIf
   Select g
     Case #G_Leiste
       ForEach q()
@@ -623,8 +746,12 @@ Procedure AblegenVerarbeiten()
       ziel = Bool(g = #G_ListeR)
       If ListSize(q()) = 0 : ProcedureReturn : EndIf
       ; Zeile unter dem Mauszeiger (Ordner oder „..“) – Regeln wie Original P-85/P-86
-      Protected *zl.Liste = @Seite(ziel), my, zeile, zielOrdner.s = "", alleDort = #True
-      my = Int((WindowMouseY(#Fenster) - GadgetY(*zl\Gadget, #PB_Gadget_WindowCoordinate)) * *zl\S)
+      Protected *zl.Liste = @Seite(ziel), ey = EventDropY(), my, zeile, zielOrdner.s = "", alleDort = #True
+      If ey >= 0
+        my = Int(ey * *zl\S)
+      Else
+        my = Int((WindowMouseY(#Fenster) - GadgetY(*zl\Gadget, #PB_Gadget_WindowCoordinate)) * *zl\S)
+      EndIf
       zeile = ListeZeileBei(*zl, my)
       If zeile >= 0 And zeile < *zl\Anzahl
         If *zl\Zeile(zeile)\Typ = #Typ_Hoch And Not ListeIstWurzel(*zl) And Not *zl\Laedt
@@ -740,6 +867,7 @@ Procedure OrdnerGelesen(*a.LeseAuftrag)
     SigBasis(s) = *a\Signatur                      ; Signatur aus demselben Lauf = Basis (Original K-83)
     Ausstehend(s) = ""
     ListeZeichnen(@Seite(s))
+    StapelhoehenNachziehen()
   EndIf
   LeserFreigeben(*a)
 EndProcedure
@@ -1068,8 +1196,13 @@ Procedure Starten()
 
   BindGadgetEvent(#G_ListeL, @ListeDragStartGebunden(), #PB_EventType_DragStart)
   BindGadgetEvent(#G_ListeR, @ListeDragStartGebunden(), #PB_EventType_DragStart)
+  BindGadgetEvent(#G_ListeL, @ListeMausBewegtGebunden(), #PB_EventType_MouseMove)
+  BindGadgetEvent(#G_ListeR, @ListeMausBewegtGebunden(), #PB_EventType_MouseMove)
   BindGadgetEvent(#G_Griff, @GriffDragStartGebunden(), #PB_EventType_DragStart)
-  ; Ablegen ebenfalls gebunden: findet es während eines (gebundenen) DragFiles statt, erreicht es die Hauptschleife nicht
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    MacDragEndeHandler = @DragBeendet()
+  CompilerEndIf
+  ; Ablegen ebenfalls gebunden: findet es während eines Drag-Vorgangs statt, erreicht es die Hauptschleife ggf. erst später
   BindEvent(#PB_Event_GadgetDrop, @AblegenGebunden(), #Fenster)
   EnableGadgetDrop(#G_ListeL, #PB_Drop_Files, #PB_Drag_Copy | #PB_Drag_Move)
   EnableGadgetDrop(#G_ListeR, #PB_Drop_Files, #PB_Drag_Copy | #PB_Drag_Move)
@@ -1209,6 +1342,7 @@ Procedure Verarbeite(ev.i)
                 Seite(Aktiv)\Filter = GetGadgetText(#G_Filter)
                 ListeSichtBauen(@Seite(Aktiv))
                 ListeZeichnen(@Seite(Aktiv))
+                StapelhoehenNachziehen()
               EndIf
             Case #G_Anfang : Seite(Aktiv)\Cursor = 0 : ListeCursorZeigen(@Seite(Aktiv)) : ListeZeichnen(@Seite(Aktiv))
             Case #G_Ende : Seite(Aktiv)\Cursor = MaxI(0, Seite(Aktiv)\Anzahl - 1) : ListeCursorZeigen(@Seite(Aktiv)) : ListeZeichnen(@Seite(Aktiv))
