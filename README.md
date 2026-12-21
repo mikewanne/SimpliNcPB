@@ -14,8 +14,11 @@
   <img alt="Linux" src="https://img.shields.io/badge/Linux-GTK3%2FQt%20portierbar-10b981">
   <img alt="Language" src="https://img.shields.io/badge/PureBasic-6.50%20C--Backend-2563eb">
   <img alt="Bundle Size" src="https://img.shields.io/badge/Kompiliert-3.32%20MB-22c55e">
+  <img alt="Collaboration" src="https://img.shields.io/badge/Entstehung-Mensch%20%2B%20KI-8b5cf6">
   <img alt="License" src="https://img.shields.io/badge/Lizenz-MIT-f59e0b">
 </p>
+
+> **Hinweis zur Entstehung:** Dieses Projekt ist in enger **Zusammenarbeit mit KI-Assistenten** entstanden (Idee, Anforderungen, Bedienung, Praxistests und Abnahme durch **mikewanne** · Quelltext, PureBasic-/macOS-Umsetzung, Tests und Reviews mithilfe von KI). Transparenz ist mir wichtig – ich möchte mich nicht mit Code schmücken, den ich nicht alleine geschrieben habe.
 
 ---
 
@@ -146,6 +149,15 @@ src/
 tests/                          131 PureUnit-Tests + GUI-Selbsttest
 ```
 
+## Entstehung & Zusammenarbeit mit KI
+
+**SimpliNC PB** wurde nicht „im Alleingang von Hand“ programmiert, sondern gezielt als **Mensch-KI-Projekt** umgesetzt:
+
+- **Mensch (`mikewanne`):** Idee, Anforderungen aus dem eigenen Alltag, Design- und Bedienentscheidungen, echtes Durchtesten auf macOS, Fehlerberichte mit Screenshots und die finale Abnahme jeder Version.
+- **KI-Assistenten:** Umsetzung des PureBasic-6.50-Quelltexts, macOS/Cocoa- und POSIX-Anbindung, automatisierte PureUnit- und GUI-Selbsttests sowie Architektur- und Sicherheits-Reviews (u. a. mit Claude, Gemini und DeepSeek als Zweitmeinung).
+
+Gerade das zeigt, was heute mit moderner KI-Unterstützung und einer kompakten, nativen Sprache wie **PureBasic** möglich ist: ein schneller, ressourcenschonender 3,3-MB-Dateimanager statt eines 100-MB-Skriptpakets.
+
 ## Lizenz
 
-Freie Open-Source-Software unter der **[MIT-Lizenz](LICENSE)** – © 2026 **mikewanne**.
+Freie Open-Source-Software unter der **[MIT-Lizenz](LICENSE)** – © 2026 **mikewanne** (entwickelt in Zusammenarbeit mit KI-Assistenten).
