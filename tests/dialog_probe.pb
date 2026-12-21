@@ -25,7 +25,14 @@ XIncludeFile "../src/ui/einstellungen_dialog.pbi"
 
 #Haupt = 1
 Global Phase.i, Tick.i, Fehler.i, Halten.i, Reiter.i
+Global LiveAufrufe.i, LiveLetztesThema.s
 Global E.Einstellungen
+
+Procedure LiveTest(*neu.Einstellungen)
+  LiveAufrufe + 1
+  LiveLetztesThema = *neu\Thema
+  EinstDialogUebernehmen(*neu, @E)
+EndProcedure
 
 Procedure Pruefe(ok.i, text.s)
   If ok
@@ -49,11 +56,28 @@ Procedure Neben(ev.i)
   If ev <> #PB_Event_Timer : ProcedureReturn : EndIf
   Tick + 1
   Select Phase
-    Case 1                                        ; Abbrechen: erst etwas ändern, dann wie vom Auftrag: nach 1 s CloseWindow
-      If Tick = 2
-        SetGadgetState(#EI_Thema, 5) : SetGadgetState(#EI_Mittelsteg, 0) : SetGadgetText(#EI_Editor, "/x/y")
-      EndIf
-      If Tick >= 4 : PostEvent(#PB_Event_CloseWindow, #D_Fenster, 0) : EndIf
+    Case 1                                        ; Live-Vorschau + Schließen mit ungespeicherten Änderungen: erst Weiter bearbeiten, dann Verwerfen
+      Select Tick
+        Case 2
+          SetGadgetState(#EI_Thema, 5) : PostEvent(#PB_Event_Gadget, #D_Fenster, #EI_Thema)
+        Case 3
+          Pruefe(Bool(LiveAufrufe = 1 And LiveLetztesThema = "dracula"), "Live-Vorschau sofort bei Thema-Wechsel ausgelöst (dracula)")
+          SetGadgetState(#EI_Mittelsteg, 0) : PostEvent(#PB_Event_Gadget, #D_Fenster, #EI_Mittelsteg)
+          SetGadgetText(#EI_Editor, "/x/y")
+        Case 4
+          Pruefe(Bool(LiveAufrufe = 2 And E\ZeigeMittelsteg = #False), "Live-Vorschau sofort bei Mittelsteg-Wechsel ausgelöst")
+          PostEvent(#PB_Event_CloseWindow, #D_Fenster, 0)
+        Case 5
+          Pruefe(Bool(IsWindow(#EI_FrageFenster) <> 0), "Schließen mit Änderungen öffnet Rückfrage-Fenster")
+          PostEvent(#PB_Event_Gadget, #EI_FrageFenster, #EI_FrageWeiter)
+        Case 6
+          Pruefe(Bool(IsWindow(#EI_FrageFenster) = 0 And IsWindow(#D_Fenster) <> 0), "Weiter bearbeiten schließt Rückfrage, lässt Einstellungen offen")
+          PostEvent(#PB_Event_CloseWindow, #D_Fenster, 0)
+        Case 7
+          If IsWindow(#EI_FrageFenster)
+            PostEvent(#PB_Event_Gadget, #EI_FrageFenster, #EI_FrageVerwerfen)
+          EndIf
+      EndSelect
     Case 2                                        ; Speichern
       Select Tick
         Case 1
@@ -163,14 +187,18 @@ If Halten > 0
   End 0
 EndIf
 
-; 1) Abbrechen
+; 1) Live-Vorschau + Abbrechen/Verwerfen mit Rückfrage
 Einstellen("hell") : E\Bequem = #True
+LiveAufrufe = 0 : LiveLetztesThema = ""
+EinstLiveHandler = @LiveTest()
 Phase = 1 : Tick = 0
 CopyStructure(@E, @vorher, Einstellungen)
 ok = EinstDialog(@E)
-Pruefe(Bool(ok = #False), "Abbrechen (CloseWindow nach 1 s) liefert #False")
-Pruefe(Bool(E\Thema = vorher\Thema And E\ZeigeMittelsteg = vorher\ZeigeMittelsteg And E\Editor = vorher\Editor), "Abbrechen lässt *e unverändert")
-Pruefe(Bool(IsWindow(#D_Fenster) = 0 And IsWindow(#Haupt) <> 0), "Dialog geschlossen, Hauptfenster da")
+EinstLiveHandler = 0
+Pruefe(Bool(ok = #False), "Verwerfen über Rückfrage liefert #False")
+Pruefe(Bool(E\Thema = vorher\Thema And E\ZeigeMittelsteg = vorher\ZeigeMittelsteg And E\Editor = vorher\Editor), "Verwerfen stellt *e wieder her")
+Pruefe(Bool(LiveLetztesThema = vorher\Thema), "Verwerfen setzt auch Live-Vorschau auf Ausgangszustand zurück")
+Pruefe(Bool(IsWindow(#D_Fenster) = 0 And IsWindow(#EI_FrageFenster) = 0 And IsWindow(#Haupt) <> 0), "Dialoge geschlossen, Hauptfenster da")
 
 ; 2) Speichern
 Einstellen("system") : E\Bequem = #True

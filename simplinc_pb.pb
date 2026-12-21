@@ -3,7 +3,7 @@
 ; Ziel: genauer Ersatz für SimpliNC (nur macOS). Dateiaktionen laufen im Hintergrund (src/kern/auftraege.pbi).
 EnableExplicit
 
-#VERSION$ = "0.4.12"
+#VERSION$ = "0.4.13"
 #APPNAME$ = "SimpliNC PB"
 
 XIncludeFile "src/werkzeugkasten.pbi"
@@ -432,6 +432,7 @@ EndProcedure
 Procedure ThemaAnwenden()
   ThemaSetzen(Einst\Thema)
   ThemaSchriften(Einst\SchriftName, Einst\SchriftGroesse)
+  GrenzSchrift = 0
   SetWindowColor(#Fenster, Farbe\Fenster)
   MacFensterFaerben(#Fenster, Farbe\Fenster)
   MacGadgetFaerben(#G_ListeL, Farbe\Liste) : MacGadgetFaerben(#G_ListeR, Farbe\Liste)
@@ -444,19 +445,47 @@ Procedure ThemaAnwenden()
   TitelPilleZeichnen(#True)
 EndProcedure
 
+Procedure EinstLiveAnwenden(*neu.Einstellungen)
+  Protected altAuto = Einst\AutoAnordnung
+  EinstDialogUebernehmen(*neu, @Einst)
+  If altAuto <> Einst\AutoAnordnung : ManuellAnordnung = -1 : EndIf
+  ThemaAnwenden()
+  Anordnen()
+  LeisteZeichnen(@Leiste)
+  Titel()
+  SetGadgetText(#G_Frei, IIfS(Bool(Not Einst\ZeigeFusszeilen And Einst\FreiAnzeige = "sidebar"), FreiText, ""))
+  MacJetztAnzeigen(#Fenster)
+EndProcedure
+
 Procedure EinstFensterOeffnen()
-  ; Einstellungsdialog wie Original (5 Reiter, Abbrechen/Speichern) – src/ui/einstellungen_dialog.pbi
+  ; Einstellungsdialog (5 Reiter, Live-Vorschau, Rückfrage bei ungespeicherten Änderungen) – src/ui/einstellungen_dialog.pbi
+  Protected orig.Einstellungen, origManuell = ManuellAnordnung, origAnordnung = Anordnung
   Protected altAuto = Einst\AutoAnordnung, altVersteckt = Einst\ZeigeVersteckte
+  CopyStructure(@Einst, @orig, Einstellungen)
+  EinstLiveHandler = @EinstLiveAnwenden()
   DialogOffen = #True
   If EinstDialog(@Einst)
+    EinstLiveHandler = 0
     If altAuto <> Einst\AutoAnordnung : ManuellAnordnung = -1 : EndIf
     ThemaAnwenden()
     Anordnen()
     OrteNeu()
     Titel()
+    SetGadgetText(#G_Frei, IIfS(Bool(Not Einst\ZeigeFusszeilen And Einst\FreiAnzeige = "sidebar"), FreiText, ""))
     If altVersteckt <> Einst\ZeigeVersteckte : Aktualisieren(0) : Aktualisieren(1) : EndIf
     FreiStarten(Seite(Aktiv)\Pfad)
     Speichern()
+  Else
+    EinstLiveHandler = 0
+    EinstDialogUebernehmen(@orig, @Einst)
+    ManuellAnordnung = origManuell
+    Anordnung = origAnordnung
+    ThemaAnwenden()
+    Anordnen()
+    LeisteZeichnen(@Leiste)
+    Titel()
+    SetGadgetText(#G_Frei, IIfS(Bool(Not Einst\ZeigeFusszeilen And Einst\FreiAnzeige = "sidebar"), FreiText, ""))
+    MacJetztAnzeigen(#Fenster)
   EndIf
   DialogOffen = #False
 EndProcedure

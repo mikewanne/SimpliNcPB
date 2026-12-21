@@ -54,7 +54,17 @@ Enumeration EinstDialogGadgets 700
   ; Knöpfe
   #EI_Abbrechen
   #EI_Speichern
+  ; Rückfrage bei ungespeicherten Änderungen
+  #EI_FrageText
+  #EI_FrageWeiter
+  #EI_FrageVerwerfen
+  #EI_FrageSpeichern
 EndEnumeration
+
+#EI_FrageFenster = 51
+
+Prototype EinstVorschauProto(*e.Einstellungen)
+Global EinstLiveHandler.EinstVorschauProto
 
 ; Layout des Reiters, der gerade gebaut wird (x/Breite der Gruppenrahmen, aktuelle Zeile, laufende Gruppe)
 Global ED_x.i, ED_b.i, ED_Y.i, ED_Top.i, ED_Rahmen.i, ED_Mess.i
@@ -315,7 +325,7 @@ Procedure EinstVorschauZeichnen()
   ThemaVorschauFarben(EinstThemaWert(GetGadgetState(#EI_Thema)), @f)
   name = EinstSchriftWahl()
   pt = GetGadgetItemData(#EI_SchriftGroesse, GetGadgetState(#EI_SchriftGroesse))
-  If pt <= 0 : pt = SchriftPunkte : EndIf
+  If pt <= 0 : pt = 13 : EndIf
   fN = LoadFont(#PB_Any, name, pt)
   fF = LoadFont(#PB_Any, name, pt, #PB_Font_Bold)
   If StartDrawing(CanvasOutput(#EI_Vorschau))
@@ -616,15 +626,92 @@ Procedure EinstDialogUebernehmen(*von.Einstellungen, *nach.Einstellungen)
   *nach\AutoAnordnung = *von\AutoAnordnung
 EndProcedure
 
+; Vergleicht genau die 31 Dialogfelder: #True, sobald sich mindestens ein Wert unterscheidet.
+Procedure.i EinstDialogGeaendert(*a.Einstellungen, *b.Einstellungen)
+  If *a\Thema <> *b\Thema : ProcedureReturn #True : EndIf
+  If *a\SchriftName <> *b\SchriftName : ProcedureReturn #True : EndIf
+  If *a\SchriftGroesse <> *b\SchriftGroesse : ProcedureReturn #True : EndIf
+  If Bool(*a\OrdnerFett <> 0) <> Bool(*b\OrdnerFett <> 0) : ProcedureReturn #True : EndIf
+  If Bool(*a\DateienFett <> 0) <> Bool(*b\DateienFett <> 0) : ProcedureReturn #True : EndIf
+  If Bool(*a\Bequem <> 0) <> Bool(*b\Bequem <> 0) : ProcedureReturn #True : EndIf
+  If Bool(*a\Kompakt <> 0) <> Bool(*b\Kompakt <> 0) : ProcedureReturn #True : EndIf
+  If Bool(*a\OrdnerHervorheben <> 0) <> Bool(*b\OrdnerHervorheben <> 0) : ProcedureReturn #True : EndIf
+  If Bool(*a\ZeigePfadzeilen <> 0) <> Bool(*b\ZeigePfadzeilen <> 0) : ProcedureReturn #True : EndIf
+  If Bool(*a\Schonend <> 0) <> Bool(*b\Schonend <> 0) : ProcedureReturn #True : EndIf
+  If Bool(*a\AufOrdnerAblegen <> 0) <> Bool(*b\AufOrdnerAblegen <> 0) : ProcedureReturn #True : EndIf
+  If Bool(*a\Fehlerprotokoll <> 0) <> Bool(*b\Fehlerprotokoll <> 0) : ProcedureReturn #True : EndIf
+  If *a\Editor <> *b\Editor : ProcedureReturn #True : EndIf
+  If *a\Terminal <> *b\Terminal : ProcedureReturn #True : EndIf
+  If *a\ArgsCodex <> *b\ArgsCodex : ProcedureReturn #True : EndIf
+  If *a\ArgsClaude <> *b\ArgsClaude : ProcedureReturn #True : EndIf
+  If *a\ArgsMuse <> *b\ArgsMuse : ProcedureReturn #True : EndIf
+  If *a\KnopfGroesse <> *b\KnopfGroesse : ProcedureReturn #True : EndIf
+  If Bool(*a\ZeigeMittelsteg <> 0) <> Bool(*b\ZeigeMittelsteg <> 0) : ProcedureReturn #True : EndIf
+  If *a\FensterAnzahl <> *b\FensterAnzahl : ProcedureReturn #True : EndIf
+  If Bool(*a\ZeigeSpaltenkoepfe <> 0) <> Bool(*b\ZeigeSpaltenkoepfe <> 0) : ProcedureReturn #True : EndIf
+  If Bool(*a\ZeigeSeitenleiste <> 0) <> Bool(*b\ZeigeSeitenleiste <> 0) : ProcedureReturn #True : EndIf
+  If *a\SeitenleisteSchrift <> *b\SeitenleisteSchrift : ProcedureReturn #True : EndIf
+  If *a\FilterModus <> *b\FilterModus : ProcedureReturn #True : EndIf
+  If Bool(*a\HoehenAnpassen <> 0) <> Bool(*b\HoehenAnpassen <> 0) : ProcedureReturn #True : EndIf
+  If Bool(*a\ZeigeFusszeilen <> 0) <> Bool(*b\ZeigeFusszeilen <> 0) : ProcedureReturn #True : EndIf
+  If *a\FreiAnzeige <> *b\FreiAnzeige : ProcedureReturn #True : EndIf
+  If Bool(*a\PfadImTitel <> 0) <> Bool(*b\PfadImTitel <> 0) : ProcedureReturn #True : EndIf
+  If Bool(*a\ZeigeArt <> 0) <> Bool(*b\ZeigeArt <> 0) : ProcedureReturn #True : EndIf
+  If Bool(*a\ZeigeGroesse <> 0) <> Bool(*b\ZeigeGroesse <> 0) : ProcedureReturn #True : EndIf
+  If Bool(*a\ZeigeDatum <> 0) <> Bool(*b\ZeigeDatum <> 0) : ProcedureReturn #True : EndIf
+  If Bool(*a\AutoAnordnung <> 0) <> Bool(*b\AutoAnordnung <> 0) : ProcedureReturn #True : EndIf
+  ProcedureReturn #False
+EndProcedure
+
+; Eigene modale Rückfrage über #D_Fenster (ohne #D_Fenster zu überschreiben):
+; Rückgabe: 1 = Speichern, 2 = Verwerfen, 0 = Weiter bearbeiten.
+Procedure.i EinstUngespeichertFragen()
+  Protected w = 470, h = 148, ev, antwort = 0
+  OpenWindow(#EI_FrageFenster, 0, 0, w, h, "SimpliNC PB — Ungespeicherte Änderungen", #PB_Window_SystemMenu | #PB_Window_WindowCentered, WindowID(#D_Fenster))
+  DisableWindow(#D_Fenster, #True)
+  TextGadget(#EI_FrageText, 18, 18, w - 36, 72, "Du hast Änderungen an den Einstellungen vorgenommen, die noch nicht gespeichert wurden." + #LF$ + #LF$ + "Möchtest du die Änderungen speichern oder verwerfen?")
+  ButtonGadget(#EI_FrageWeiter, 18, h - 44, 152, 28, "Weiter bearbeiten")
+  ButtonGadget(#EI_FrageVerwerfen, w - 18 - 104 - 10 - 104, h - 44, 104, 28, "Verwerfen")
+  ButtonGadget(#EI_FrageSpeichern, w - 18 - 104, h - 44, 104, 28, "Speichern", #PB_Button_Default)
+  AddKeyboardShortcut(#EI_FrageFenster, #PB_Shortcut_Return, 11)
+  AddKeyboardShortcut(#EI_FrageFenster, #PB_Shortcut_Escape, 12)
+  SetActiveGadget(#EI_FrageSpeichern)
+  Repeat
+    ev = WaitWindowEvent()
+    If EventWindow() = #EI_FrageFenster
+      Select ev
+        Case #PB_Event_CloseWindow : antwort = 0 : Break
+        Case #PB_Event_Gadget
+          Select EventGadget()
+            Case #EI_FrageSpeichern : antwort = 1 : Break
+            Case #EI_FrageVerwerfen : antwort = 2 : Break
+            Case #EI_FrageWeiter    : antwort = 0 : Break
+          EndSelect
+        Case #PB_Event_Menu
+          If EventMenu() = 11 : antwort = 1 : Break : EndIf
+          If EventMenu() = 12 : antwort = 0 : Break : EndIf
+      EndSelect
+    ElseIf DialogNebenbei And ev <> #PB_Event_CloseWindow
+      DialogNebenbei(ev)
+    EndIf
+  ForEver
+  DisableWindow(#D_Fenster, #False)
+  CloseWindow(#EI_FrageFenster)
+  SetActiveWindow(#D_Fenster)
+  ProcedureReturn antwort
+EndProcedure
+
 ; --- der Dialog ---------------------------------------------------------------------------------------------------------
 
-; Zeigt den Einstellungsdialog (modal). Rückgabe #True = gespeichert (die Dialogfelder sind in *e übernommen),
-; #False = abgebrochen (*e unverändert). Ob sich „Bei schmalem Fenster …“ geändert hat, vergleicht der Aufrufer
-; (AutoAnordnung vorher/nachher, E-04).
+; Zeigt den Einstellungsdialog (modal, mit Live-Vorschau über EinstLiveHandler und Rückfrage bei ungespeicherten
+; Änderungen). Rückgabe #True = gespeichert (die Dialogfelder sind in *e übernommen), #False = verworfen/abgebrochen
+; (*e unverändert). Ob sich „Bei schmalem Fenster …“ geändert hat, vergleicht der Aufrufer (E-04).
 Procedure.i EinstDialog(*e.Einstellungen)
-  Protected k.Einstellungen, datei.s, g, ergebnis = #False, seite, iw, ih, chrome, panelH, hoehenMax, winH, altH, y
+  Protected k.Einstellungen, altKopie.Einstellungen, startStand.Einstellungen, letzteVorschau.Einstellungen
+  Protected datei.s, g, wahl, ergebnis = #False, seite, iw, ih, chrome, panelH, hoehenMax, winH, altH, y
   Protected NewList familien.s()
   Protected Dim seitenH.i(4)
+  CopyStructure(*e, @altKopie, Einstellungen)
   CopyStructure(*e, @k, Einstellungen)
   EinstSchriftenLaden(familien())
 
@@ -688,11 +775,23 @@ Procedure.i EinstDialog(*e.Einstellungen)
   SetActiveGadget(#EI_Speichern)
   EinstVorschauZeichnen()
 
+  ; Ausgangsstand aus den vorbelegten Gadgets lesen (damit Altwerte wie „hell“ nicht als ungespeichert gelten)
+  CopyStructure(*e, @startStand, Einstellungen)
+  EinstDialogLesen(@startStand)
+  CopyStructure(@startStand, @letzteVorschau, Einstellungen)
+
   Repeat
     g = DialogWarten()
     Select g
       Case -1, #EI_Abbrechen
-        ergebnis = #False : Break
+        EinstDialogLesen(@k)
+        If EinstDialogGeaendert(@startStand, @k)
+          wahl = EinstUngespeichertFragen()
+          If wahl = 1 : ergebnis = #True : Break : EndIf
+          If wahl = 2 : ergebnis = #False : Break : EndIf
+        Else
+          ergebnis = #False : Break
+        EndIf
       Case #EI_Speichern, #D_Ok
         ergebnis = #True : Break
       Case #EI_Thema, #EI_SchriftName, #EI_SchriftGroesse, #EI_OrdnerFett, #EI_DateienFett
@@ -713,11 +812,24 @@ Procedure.i EinstDialog(*e.Einstellungen)
       Case #EI_EditorAuto
         SetGadgetText(#EI_Editor, "")
     EndSelect
+    If g >= #EI_Thema And g <> #EI_Vorschau And g <> #EI_Scroll And g <> #EI_Abbrechen And g <> #EI_Speichern And g <> #D_Ok
+      EinstDialogLesen(@k)
+      If EinstDialogGeaendert(@letzteVorschau, @k)
+        CopyStructure(@k, @letzteVorschau, Einstellungen)
+        If EinstLiveHandler : EinstLiveHandler(@k) : EndIf
+        SetWindowTitle(#D_Fenster, IIfS(Bool(EinstDialogGeaendert(@startStand, @k)), "SimpliNC PB — Einstellungen (ungespeichert)", "SimpliNC PB — Einstellungen"))
+      EndIf
+    EndIf
   ForEver
 
   If ergebnis
     EinstDialogLesen(@k)
     EinstDialogUebernehmen(@k, *e)
+  Else
+    EinstDialogUebernehmen(@altKopie, *e)
+    If EinstLiveHandler And EinstDialogGeaendert(@startStand, @letzteVorschau)
+      EinstLiveHandler(@altKopie)
+    EndIf
   EndIf
   DialogSchliessen()
   ProcedureReturn ergebnis
