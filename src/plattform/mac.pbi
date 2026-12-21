@@ -263,3 +263,22 @@ Procedure MacTitelleisteSichtbar(zeigen.i)
     If MacTitelGadget >= 0 And IsGadget(MacTitelGadget) : HideGadget(MacTitelGadget, #True) : EndIf
   EndIf
 EndProcedure
+
+; Speichert das gesamte Fenster (inkl. Titelleiste) als Retina-PNG – ganz ohne Bildschirmaufnahme-Berechtigung.
+Procedure.i MacFensterFoto(fenster.i, pfad.s)
+  If Not IsWindow(fenster) Or pfad = "" : ProcedureReturn #False : EndIf
+  Protected pool = CocoaMessage(0, 0, "NSAutoreleasePool new")
+  Protected cv = CocoaMessage(0, WindowID(fenster), "contentView")
+  Protected v = CocoaMessage(0, cv, "superview")
+  If v = 0 : v = cv : EndIf
+  Protected r.NSRect, rep, dat, ok = #False
+  CocoaMessage(@r, v, "bounds")
+  rep = CocoaMessage(0, v, "bitmapImageRepForCachingDisplayInRect:@", @r)
+  If rep
+    CocoaMessage(0, v, "cacheDisplayInRect:@", @r, "toBitmapImageRep:", rep)
+    dat = CocoaMessage(0, rep, "representationUsingType:", 4, "properties:", 0) ; PNG
+    If dat : ok = Bool(CocoaMessage(0, dat, "writeToFile:$", @pfad, "atomically:", #YES) <> 0) : EndIf
+  EndIf
+  CocoaMessage(0, pool, "drain")
+  ProcedureReturn ok
+EndProcedure

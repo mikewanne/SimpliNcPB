@@ -1241,6 +1241,9 @@ Procedure Starten()
   If Not Selbsttest
     Gehe(0, Einst\PfadLinks)
     Gehe(1, Einst\PfadRechts)
+    If GetEnvironmentVariable("SIMPLINC_PB_FOTO") <> "" And GetEnvironmentVariable("SIMPLINC_PB_CONFIG_DIR") <> ""
+      AddWindowTimer(#Fenster, 7, 600)
+    EndIf
   Else
     AddWindowTimer(#Fenster, 1, 150)
   EndIf
@@ -1304,6 +1307,16 @@ Procedure Verarbeite(ev.i)
       ElseIf EventTimer() = 6
         RemoveWindowTimer(#Fenster, 6)
         TitelPilleZeichnen(#True)
+      ElseIf EventTimer() = 7
+        If Not Seite(0)\Laedt And Not Seite(1)\Laedt
+          RemoveWindowTimer(#Fenster, 7)
+          ListeMarkSetzen(@Seite(0), 2, #True) : ListeMarkSetzen(@Seite(0), 3, #True)
+          ListenZeichnen() : MacJetztAnzeigen(#Fenster)
+          CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+            MacFensterFoto(#Fenster, GetEnvironmentVariable("SIMPLINC_PB_FOTO"))
+          CompilerEndIf
+          Beenden = #True
+        EndIf
       ElseIf EventTimer() = 4
         For g = 0 To 1                               ; stilles Neuladen dauert länger als 1 s → doch „lädt …“ zeigen
           If Seite(g)\Laedt And Seite(g)\LaedtStill And ElapsedMilliseconds() - Seite(g)\LaedtSeit > 1000
