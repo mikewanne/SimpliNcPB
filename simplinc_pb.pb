@@ -1311,10 +1311,40 @@ Procedure Verarbeite(ev.i)
         If Not Seite(0)\Laedt And Not Seite(1)\Laedt
           RemoveWindowTimer(#Fenster, 7)
           ListeMarkSetzen(@Seite(0), 2, #True) : ListeMarkSetzen(@Seite(0), 3, #True)
-          ListenZeichnen() : MacJetztAnzeigen(#Fenster)
-          CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
-            MacFensterFoto(#Fenster, GetEnvironmentVariable("SIMPLINC_PB_FOTO"))
-          CompilerEndIf
+          If GetEnvironmentVariable("SIMPLINC_PB_FOTO_DIALOG") = "1"
+            ; Demo-Aufträge für saubere Dokumentation (nur mit Wegwerf-Konfiguration)
+            Protected NewList dq1.s(), NewList dq2.s(), *da1.Auftrag, *da2.Auftrag
+            AddElement(dq1()) : dq1() = "/tmp/SimpliNC-Demo/Projekte/Bericht_2026.pdf"
+            AddElement(dq1()) : dq1() = "/tmp/SimpliNC-Demo/Projekte/Praesentation.key"
+            AddElement(dq1()) : dq1() = "/tmp/SimpliNC-Demo/Projekte/Release_v0.4.zip"
+            AddElement(dq1()) : dq1() = "/tmp/SimpliNC-Demo/Projekte/Handbuch.md"
+            *da1 = AuftragNeu(#Art_Kopieren, "/tmp/SimpliNC-Demo/Backup", dq1())
+            *da1\Status = #St_Laeuft : *da1\DateienGesamt = 8 : *da1\DateienFertig = 5
+            *da1\BytesGesamt = 12800000000 : *da1\BytesFertig = 8192000000
+            *da1\StartMs = ElapsedMilliseconds() - 28000
+            AuftragAktuell(*da1, "/tmp/SimpliNC-Demo/Projekte/Release_v0.4.zip")
+            AddElement(dq2()) : dq2() = "/tmp/SimpliNC-Demo/Projekte/Archiv"
+            AddElement(dq2()) : dq2() = "/tmp/SimpliNC-Demo/Projekte/Bilder"
+            *da2 = AuftragNeu(#Art_Kopieren, "/tmp/SimpliNC-Demo/Backup/Archiv_2026", dq2())
+            *da2\Status = #St_Wartet
+            AktionTitel() : TitelPilleZeichnen(#True)
+            ListenZeichnen() : MacJetztAnzeigen(#Fenster)
+            CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+              If GetEnvironmentVariable("SIMPLINC_PB_FOTO_PILLE") <> ""
+                MacFensterFoto(#Fenster, GetEnvironmentVariable("SIMPLINC_PB_FOTO_PILLE"))
+              EndIf
+              AuftraegeFensterOeffnen(#True)
+              AuftraegeFuellen(#True) : MacJetztAnzeigen(#Fenster_Auftraege)
+              MacFensterFoto(#Fenster_Auftraege, GetEnvironmentVariable("SIMPLINC_PB_FOTO"))
+              CloseWindow(#Fenster_Auftraege)
+            CompilerEndIf
+            *da1\Status = #St_Fertig : *da2\Status = #St_Fertig
+          Else
+            ListenZeichnen() : MacJetztAnzeigen(#Fenster)
+            CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+              MacFensterFoto(#Fenster, GetEnvironmentVariable("SIMPLINC_PB_FOTO"))
+            CompilerEndIf
+          EndIf
           Beenden = #True
         EndIf
       ElseIf EventTimer() = 4
