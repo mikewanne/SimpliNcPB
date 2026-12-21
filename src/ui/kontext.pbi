@@ -159,7 +159,7 @@ Procedure KontextMenueZeigen(s.i, zeile.i)
   KontextSeite = s
   KontextGeklickt = ""
   If zeile >= 0 And zeile < *l\Anzahl And *l\Zeile(zeile)\Typ <> #Typ_Hoch
-    KontextGeklickt = ListeVoll(*l, *l\Zeile(zeile)\Name)
+    KontextGeklickt = ListeEintragPfad(*l, @*l\Zeile(zeile))
   EndIf
   ClearList(KontextQuellen()) : ClearList(KontextZiele())
   anzahl = MapSize(*l\Korb())

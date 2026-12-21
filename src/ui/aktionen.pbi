@@ -60,7 +60,7 @@ Procedure.i AktionAuswahl(List aus.s())
       DialogOffen = #False
     EndIf
   ElseIf *l\Cursor >= 0 And *l\Cursor < *l\Anzahl And *l\Zeile(*l\Cursor)\Typ <> #Typ_Hoch
-    AddElement(aus()) : aus() = ListeVoll(*l, *l\Zeile(*l\Cursor)\Name)
+    AddElement(aus()) : aus() = ListeEintragPfad(*l, @*l\Zeile(*l\Cursor))
   EndIf
   ProcedureReturn ListSize(aus())
 EndProcedure
@@ -792,7 +792,7 @@ EndProcedure
 Procedure AktionInfo()
   Protected *l.Liste = @Seite(Aktiv), p.s, st.SysStat, text.s, th, z.InfoZaehlung, a.Auftrag, rechte.s, i, m
   If *l\Cursor < 0 Or *l\Cursor >= *l\Anzahl : ProcedureReturn : EndIf
-  If *l\Zeile(*l\Cursor)\Typ = #Typ_Hoch : p = *l\Pfad : Else : p = ListeVoll(*l, *l\Zeile(*l\Cursor)\Name) : EndIf
+  If *l\Zeile(*l\Cursor)\Typ = #Typ_Hoch : p = *l\Pfad : Else : p = ListeEintragPfad(*l, @*l\Zeile(*l\Cursor)) : EndIf
   If Not SysInfo(p, @st) : ProcedureReturn : EndIf
   text = "Name: " + PfadName(p) + #LF$ + "Ort: " + PfadEltern(p) + #LF$
   Select SysTyp(@st)
@@ -829,7 +829,7 @@ EndProcedure
 Procedure AktionEditor()
   Protected *l.Liste = @Seite(Aktiv), p.s, name.s = "Neuer Text.txt", fd
   If *l\Cursor >= 0 And *l\Cursor < *l\Anzahl And *l\Zeile(*l\Cursor)\Typ = #Typ_Datei
-    p = ListeVoll(*l, *l\Zeile(*l\Cursor)\Name)
+    p = ListeEintragPfad(*l, @*l\Zeile(*l\Cursor))
   Else
     If FileSize(PfadVerbinden(*l\Pfad, name)) <> -1 : name = AuftragFreierName(*l\Pfad, name) : EndIf
     p = PfadVerbinden(*l\Pfad, name)
@@ -863,7 +863,7 @@ EndProcedure
 Procedure AktionAuspacken()
   Protected *l.Liste = @Seite(Aktiv), p.s, NewList q.s()
   If *l\Cursor < 0 Or *l\Cursor >= *l\Anzahl Or *l\Zeile(*l\Cursor)\Typ <> #Typ_Datei : ProcedureReturn : EndIf
-  p = ListeVoll(*l, *l\Zeile(*l\Cursor)\Name)
+  p = ListeEintragPfad(*l, @*l\Zeile(*l\Cursor))
   If AuftragArchivPlugin(p) = 0
     DialogOffen = #True
     DialogWahl("Auspacken", "„" + PfadName(p) + "“ ist kein bekanntes Archiv." + #LF$ + "Unterstützt: ZIP, 7z, TAR (.gz/.bz2/.xz), RAR (mit 7zz).", "OK")

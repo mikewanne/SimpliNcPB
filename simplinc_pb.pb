@@ -3,7 +3,7 @@
 ; Ziel: genauer Ersatz für SimpliNC (nur macOS). Dateiaktionen laufen im Hintergrund (src/kern/auftraege.pbi).
 EnableExplicit
 
-#VERSION$ = "0.4.11"
+#VERSION$ = "0.4.12"
 #APPNAME$ = "SimpliNC PB"
 
 XIncludeFile "src/werkzeugkasten.pbi"
@@ -256,9 +256,9 @@ Procedure Oeffnen(s.i)
   If *l\Cursor < 0 Or *l\Cursor >= *l\Anzahl : ProcedureReturn : EndIf
   Select *l\Zeile(*l\Cursor)\Typ
     Case #Typ_Hoch : Hoch(s)
-    Case #Typ_Ordner : Gehe(s, ListeVoll(*l, *l\Zeile(*l\Cursor)\Name))
+    Case #Typ_Ordner : Gehe(s, ListeEintragPfad(*l, @*l\Zeile(*l\Cursor)))
     Default
-      If Not Selbsttest : MitStandardprogrammOeffnen(ListeVoll(*l, *l\Zeile(*l\Cursor)\Name)) : EndIf
+      If Not Selbsttest : MitStandardprogrammOeffnen(ListeEintragPfad(*l, @*l\Zeile(*l\Cursor))) : EndIf
   EndSelect
 EndProcedure
 
@@ -522,7 +522,7 @@ Procedure MenueEreignis(m.i)
     Case #MP_Oeffnen : Oeffnen(Aktiv)
     Case #MP_ImFinder
       If *l\Cursor >= 0 And *l\Cursor < *l\Anzahl And *l\Zeile(*l\Cursor)\Typ <> #Typ_Hoch
-        p = ListeVoll(*l, *l\Zeile(*l\Cursor)\Name)
+        p = ListeEintragPfad(*l, @*l\Zeile(*l\Cursor))
       Else
         p = *l\Pfad
       EndIf
@@ -533,7 +533,7 @@ Procedure MenueEreignis(m.i)
       CompilerEndIf
     Case #MP_PfadKopieren
       If *l\Cursor >= 0 And *l\Cursor < *l\Anzahl And *l\Zeile(*l\Cursor)\Typ <> #Typ_Hoch
-        SetClipboardText(ListeVoll(*l, *l\Zeile(*l\Cursor)\Name))
+        SetClipboardText(ListeEintragPfad(*l, @*l\Zeile(*l\Cursor)))
       Else
         SetClipboardText(*l\Pfad)
       EndIf
@@ -650,7 +650,7 @@ Procedure ZiehenStarten(s.i)
   Protected *l.Liste = @Seite(s), zeile = *l\ZiehKandidat, p.s, text.s, NewList pfade.s()
   *l\ZiehKandidat = -1
   If zeile < 0 Or zeile >= *l\Anzahl : ProcedureReturn : EndIf
-  p = PfadNormal(ListeVoll(*l, *l\Zeile(zeile)\Name))
+  p = PfadNormal(ListeEintragPfad(*l, @*l\Zeile(zeile)))
   If FindMapElement(*l\Korb(), p)
     ForEach *l\Korb()
       AddElement(pfade()) : pfade() = PfadNormal(MapKey(*l\Korb()))
@@ -764,7 +764,7 @@ Procedure AblegenVerarbeiten()
         If *zl\Zeile(zeile)\Typ = #Typ_Hoch And Not ListeIstWurzel(*zl) And Not *zl\Laedt
           zielOrdner = PfadEltern(*zl\Pfad)
         ElseIf *zl\Zeile(zeile)\Typ = #Typ_Ordner
-          zielOrdner = ListeVoll(*zl, *zl\Zeile(zeile)\Name)
+          zielOrdner = ListeEintragPfad(*zl, @*zl\Zeile(zeile))
         EndIf
       EndIf
       If zielOrdner <> ""

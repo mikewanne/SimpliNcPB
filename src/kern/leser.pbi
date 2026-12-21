@@ -45,41 +45,57 @@ Procedure LeserZaehlen(delta.i)
   UnlockMutex(LeserMutex)
 EndProcedure
 
-; Liest pfad synchron in *a\Eintraege() (ohne „.“/„..“). Setzt *a\Fehler bei Problemen. Für Tests direkt nutzbar.
-Procedure LeserLesen(*a.LeseAuftrag)
-  Protected verz, name.s, voll.s, pfad.s = *a\Pfad
+; macOS trennt seit Catalina Programme in /Applications und /System/Applications (sowie Utilities).
+; Der Finder zeigt beide zusammen; hier ermitteln wir den passenden System-Zusatzordner (auch unter /Volumes/<Start>/…).
+Procedure.s LeserMacSystemZusatz(pfad.s)
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    Protected p.s = PfadNormal(pfad), wurzel.s
+    If p = "/Applications"
+      If FileSize("/System/Applications") = -2 : ProcedureReturn "/System/Applications" : EndIf
+    ElseIf p = "/Applications/Utilities"
+      If FileSize("/System/Applications/Utilities") = -2 : ProcedureReturn "/System/Applications/Utilities" : EndIf
+    ElseIf StartsWith(p, "/Volumes/")
+      If EndsWith(p, "/Applications") And Not EndsWith(p, "/System/Applications")
+        wurzel = Left(p, Len(p) - Len("/Applications"))
+        If FileSize(wurzel + "/System/Applications") = -2 : ProcedureReturn wurzel + "/System/Applications" : EndIf
+      ElseIf EndsWith(p, "/Applications/Utilities") And Not EndsWith(p, "/System/Applications/Utilities")
+        wurzel = Left(p, Len(p) - Len("/Applications/Utilities"))
+        If FileSize(wurzel + "/System/Applications/Utilities") = -2 : ProcedureReturn wurzel + "/System/Applications/Utilities" : EndIf
+      EndIf
+    EndIf
+  CompilerEndIf
+  ProcedureReturn ""
+EndProcedure
+
+Procedure LeserOrdnerAnhaengen(pfad.s, *a.LeseAuftrag, Map gesehen.i(), vollPfadSetzen.i)
+  Protected verz, name.s, voll.s, schluessel.s
   If Right(pfad, 1) <> "/" : pfad + "/" : EndIf
-  ClearList(*a\Eintraege())
-  *a\Fehler = ""
-  Select FileSize(pfad)
-    Case -1
-      *a\Fehler = "Ordner nicht gefunden oder Laufwerk nicht verbunden"
-      ProcedureReturn
-    Case -2
-      ; ok
-    Default
-      *a\Fehler = "Das ist kein Ordner"
-      ProcedureReturn
-  EndSelect
   verz = ExamineDirectory(#PB_Any, pfad, "*")
-  If verz = 0
-    *a\Fehler = "Kein Zugriff – Systemeinstellungen → Datenschutz & Sicherheit → Dateien und Ordner"
-    ProcedureReturn
-  EndIf
+  If verz = 0 : ProcedureReturn : EndIf
   While NextDirectoryEntry(verz) And Not LeserHalt
     name = DirectoryEntryName(verz)
     If name = "." Or name = ".." : Continue : EndIf
     If Left(name, 1) = "." And Not *a\Versteckte : Continue : EndIf
+    schluessel = LCase(name)
+    If FindMapElement(gesehen(), schluessel) : Continue : EndIf
+    gesehen(schluessel) = 1
     AddElement(*a\Eintraege())
     *a\Eintraege()\Name = name
+    If vollPfadSetzen : *a\Eintraege()\VollPfad = PfadVerbinden(pfad, name) : EndIf
     *a\Eintraege()\Versteckt = Bool(Left(name, 1) = ".")
     ; Datum wie Original P-16: Erstellungsdatum, sonst Änderungsdatum
     *a\Eintraege()\Datum = DirectoryEntryDate(verz, #PB_Date_Created)
     If *a\Eintraege()\Datum <= 0 : *a\Eintraege()\Datum = DirectoryEntryDate(verz, #PB_Date_Modified) : EndIf
     If DirectoryEntryAttributes(verz) & #PB_FileSystem_Link
       voll = pfad + name
-      If FileSize(voll) = -2              ; Link auf einen Ordner: wie ein Ordner öffnen
+      If FileSize(voll) = -2              ; Link auf einen Ordner: wie ein Ordner öffnen (außer .app-Bündel wie Safari)
         *a\Eintraege()\Typ = #Typ_Ordner
+        CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+          If LCase(Right(name, 4)) = ".app"
+            *a\Eintraege()\Typ = #Typ_Datei
+            *a\Eintraege()\App = #True
+          EndIf
+        CompilerEndIf
       Else
         *a\Eintraege()\Typ = #Typ_Link
         *a\Eintraege()\Groesse = DirectoryEntrySize(verz)
@@ -98,6 +114,35 @@ Procedure LeserLesen(*a.LeseAuftrag)
     EndIf
   Wend
   FinishDirectory(verz)
+EndProcedure
+
+; Liest pfad synchron in *a\Eintraege() (ohne „.“/„..“). Setzt *a\Fehler bei Problemen. Für Tests direkt nutzbar.
+Procedure LeserLesen(*a.LeseAuftrag)
+  Protected verz, pfad.s = *a\Pfad, zusatz.s, NewMap gesehen.i()
+  If Right(pfad, 1) <> "/" : pfad + "/" : EndIf
+  ClearList(*a\Eintraege())
+  *a\Fehler = ""
+  Select FileSize(pfad)
+    Case -1
+      *a\Fehler = "Ordner nicht gefunden oder Laufwerk nicht verbunden"
+      ProcedureReturn
+    Case -2
+      ; ok
+    Default
+      *a\Fehler = "Das ist kein Ordner"
+      ProcedureReturn
+  EndSelect
+  verz = ExamineDirectory(#PB_Any, pfad, "*")
+  If verz = 0
+    *a\Fehler = "Kein Zugriff – Systemeinstellungen → Datenschutz & Sicherheit → Dateien und Ordner"
+    ProcedureReturn
+  EndIf
+  FinishDirectory(verz)
+  LeserOrdnerAnhaengen(pfad, *a, gesehen(), #False)
+  zusatz = LeserMacSystemZusatz(*a\Pfad)
+  If zusatz <> "" And Not LeserHalt
+    LeserOrdnerAnhaengen(zusatz, *a, gesehen(), #True)
+  EndIf
 EndProcedure
 
 Procedure LeserThread(*a.LeseAuftrag)

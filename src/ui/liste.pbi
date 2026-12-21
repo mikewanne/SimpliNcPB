@@ -83,6 +83,12 @@ Procedure.s ListeVoll(*l.Liste, name.s)
   ProcedureReturn PfadVerbinden(*l\Pfad, name)
 EndProcedure
 
+Procedure.s ListeEintragPfad(*l.Liste, *e.Eintrag)
+  If *e And *e\VollPfad <> "" : ProcedureReturn *e\VollPfad : EndIf
+  If *e : ProcedureReturn PfadVerbinden(*l\Pfad, *e\Name) : EndIf
+  ProcedureReturn ""
+EndProcedure
+
 Procedure.i ListeIstWurzel(*l.Liste)
   ProcedureReturn Bool(PfadNormal(*l\Pfad) = "/")
 EndProcedure
@@ -144,7 +150,7 @@ Procedure ListeUebernehmen(*l.Liste, *a.LeseAuftrag, cursorName.s = "")
   ; Korb: Einträge dieses Ordners, die es nicht mehr gibt, fallen heraus
   If *l\Fehler = "" And MapSize(*l\Korb()) > 0
     Protected NewMap da.i()
-    ForEach *l\Alle() : da(ListeVoll(*l, *l\Alle()\Name)) = 1 : Next
+    ForEach *l\Alle() : da(ListeEintragPfad(*l, @*l\Alle())) = 1 : Next
     praefix = PfadNormal(*l\Pfad)
     If praefix <> "/" : praefix + "/" : EndIf
     ForEach *l\Korb()
@@ -161,7 +167,7 @@ EndProcedure
 Procedure.i ListeKorbSichtbar(*l.Liste)
   Protected i, n = 0
   For i = 0 To *l\Anzahl - 1
-    If *l\Zeile(i)\Typ <> #Typ_Hoch And FindMapElement(*l\Korb(), ListeVoll(*l, *l\Zeile(i)\Name)) : n + 1 : EndIf
+    If *l\Zeile(i)\Typ <> #Typ_Hoch And FindMapElement(*l\Korb(), ListeEintragPfad(*l, @*l\Zeile(i))) : n + 1 : EndIf
   Next
   ProcedureReturn n
 EndProcedure
@@ -323,7 +329,7 @@ Procedure ListeZeichnen(*l.Liste)
   EndIf
   For i = *l\Oben To MinI(*l\Anzahl - 1, *l\Oben + sicht)
     z = y + (i - *l\Oben) * *l\ZeileH
-    korb = Bool(*l\Zeile(i)\Typ <> #Typ_Hoch And FindMapElement(*l\Korb(), ListeVoll(*l, *l\Zeile(i)\Name)))
+    korb = Bool(*l\Zeile(i)\Typ <> #Typ_Hoch And FindMapElement(*l\Korb(), ListeEintragPfad(*l, @*l\Zeile(i))))
     If *l\Zeile(i)\Typ = #Typ_Ordner Or *l\Zeile(i)\Typ = #Typ_Hoch
       fg = IIfI(LOrdnerHervorheben, Farbe\Ordner, Farbe\Datei)
     Else
@@ -464,7 +470,7 @@ Procedure ListeMarkSetzen(*l.Liste, zeile.i, an.i)
   Protected p.s
   If zeile < 0 Or zeile >= *l\Anzahl : ProcedureReturn : EndIf
   If *l\Zeile(zeile)\Typ = #Typ_Hoch : ProcedureReturn : EndIf
-  p = ListeVoll(*l, *l\Zeile(zeile)\Name)
+  p = ListeEintragPfad(*l, @*l\Zeile(zeile))
   If an
     *l\Korb(p) = 1
   ElseIf FindMapElement(*l\Korb(), p)
@@ -555,7 +561,7 @@ Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
       zeile = ListeZeileBei(*l, my)
       If zeile >= 0 And zeile < *l\Anzahl
         If umschalt
-          d = Bool(Not FindMapElement(*l\Korb(), ListeVoll(*l, *l\Zeile(zeile)\Name)))
+          d = Bool(Not FindMapElement(*l\Korb(), ListeEintragPfad(*l, @*l\Zeile(zeile))))
           ListeMarkSetzen(*l, zeile, d)
           *l\ZiehMark = d
         Else

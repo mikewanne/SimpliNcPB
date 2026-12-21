@@ -29,6 +29,7 @@ Structure Eintrag
   Datum.q
   Versteckt.i
   App.i          ; macOS-App-Bündel (Ordner „*.app“): wie eine Datei behandelt, nicht betretbar (Original P-13)
+  VollPfad.s     ; optionaler abweichender Realpfad (z. B. /System/Applications/… in /Applications wie im Finder)
 EndStructure
 
 ; --- Natürlicher Vergleich ---------------------------------------------------------------------------------------------
