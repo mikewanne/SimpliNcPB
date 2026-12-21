@@ -3,7 +3,7 @@
 ; Ziel: genauer Ersatz für SimpliNC (nur macOS). Dateiaktionen laufen im Hintergrund (src/kern/auftraege.pbi).
 EnableExplicit
 
-#VERSION$ = "0.4.14"
+#VERSION$ = "0.4.15"
 #APPNAME$ = "SimpliNC PB"
 
 XIncludeFile "src/werkzeugkasten.pbi"
@@ -309,11 +309,24 @@ EndProcedure
 
 Procedure MitteKnoepfe(x.i, y.i, senkrecht.i, laenge.i)
   ; Reihenfolge wie SimpliNC: Stop · Kopieren · Verschieben | Anfang · Ende | Stern · Aufträge | Papierkorb | Zahnrad · Ansicht
-  Protected Dim g.i(9), i, p, b = 42, h = 40, luecke = 6, abs = 14
+  ; Bei schmalem/niedrigem Fenster schrumpfen erst Abstände, dann Knopfgröße, damit Zahnrad & Ansicht nie abgeschnitten werden.
+  Protected Dim g.i(9), i, p, b = 42, h = 40, luecke = 6, abs = 14, rand = 8, dimHaupt, bedarf, rest
   If Einst\KnopfGroesse = "small" : b = 32 : h = 32 : EndIf
+  dimHaupt = IIfI(senkrecht, h, b)
+  bedarf = 2 * rand + 10 * dimHaupt + 9 * luecke + 4 * abs
+  If laenge > 0 And bedarf > laenge
+    rand = 4 : luecke = 3 : abs = 6
+    bedarf = 2 * rand + 10 * dimHaupt + 9 * luecke + 4 * abs
+    If bedarf > laenge
+      rand = 2 : luecke = 2 : abs = 4
+      rest = laenge - (2 * rand + 9 * luecke + 4 * abs)
+      dimHaupt = ClampI(rest / 10, 24, dimHaupt)
+      If senkrecht : h = dimHaupt : Else : b = dimHaupt : EndIf
+    EndIf
+  EndIf
   g(0) = #G_Stop : g(1) = #G_Kopieren : g(2) = #G_Verschieben : g(3) = #G_Anfang : g(4) = #G_Ende
   g(5) = #G_Stern : g(6) = #G_Auftraege : g(7) = #G_Papierkorb : g(8) = #G_Zahnrad : g(9) = #G_Ansicht
-  p = 8
+  p = rand
   For i = 0 To 9
     If i = 3 Or i = 5 Or i = 7 Or i = 8 : p + abs : EndIf
     HideGadget(g(i), Bool(MitteB = 0))
