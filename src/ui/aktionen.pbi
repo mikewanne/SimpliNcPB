@@ -4,16 +4,34 @@ EnableExplicit
 
 #Fenster_Auftraege = 2
 Enumeration AuftragsGadgets 600
-  #G_AListe
-  #G_AProbleme
-  #G_AStop
+  #G_ACanvas
+  #G_ANacheinander
+  #G_AErledigteWeg
   #G_ASchliessen
 EndEnumeration
+
+Structure AuftragKnopf
+  X.i
+  Y.i
+  B.i
+  H.i
+  *Auftrag.Auftrag
+EndStructure
 
 Global NewList FragenOffen.i()     ; *Auftrag mit offener Frage (Dialog nacheinander)
 Global DialogOffen.i
 Global NachAbschlussSchliessen.i
 Global Meldung.s, MeldungBis.q      ; kurze Meldung im Titel (Original: Statuszeile)
+Global AuftragFensterAusgeblendet.i
+Global AuftragScrollY.i, AuftragGesamtH.i, AuftragCanvasS.d = 1.0
+Global NewList AuftragKartenKnopf.AuftragKnopf()
+Global *AuftragHover.Auftrag
+Global AuftragLetztesZeichnen.q
+Declare AuftraegeStarten(zeigDialog.i = #True)
+Declare AuftraegeFuellen(sofort.i = #False)
+Declare AuftraegeFensterOeffnen(aktivieren.i = #True)
+Declare AuftraegeFensterSchliessen()
+Declare AktionStopp(*nur.Auftrag = 0)
 
 ; Auswahl der aktiven Seite: Korb, sonst Cursorzeile. Fragt nach, wenn Korb-Einträge gerade nicht sichtbar sind.
 ; Rückgabe: Anzahl (0 = nichts/abgebrochen)
@@ -51,7 +69,7 @@ Procedure AktionAuftrag(art.i)
   *a = AuftragNeu(art, ziel, q())
   ClearMap(Seite(Aktiv)\Korb())
   ListeZeichnen(@Seite(Aktiv))
-  AuftraegePlanen()
+  AuftraegeStarten(Bool(art <> #Art_Papierkorb))
 EndProcedure
 
 Procedure.s AktionArtText(art.i)
@@ -83,20 +101,35 @@ EndProcedure
 
 Procedure.s AktionRestzeit(*a.Auftrag)
   Protected ms.q = ElapsedMilliseconds() - *a\StartMs, rest.q
-  If *a\BytesFertig <= 0 Or ms < 1500 Or *a\BytesGesamt <= 0 : ProcedureReturn "" : EndIf
+  If *a\BytesFertig <= 0 Or ms < 1200 Or *a\BytesGesamt <= 0 Or *a\BytesFertig >= *a\BytesGesamt : ProcedureReturn "" : EndIf
   rest = (ms * (*a\BytesGesamt - *a\BytesFertig)) / *a\BytesFertig / 1000
   If rest < 60 : ProcedureReturn "noch " + Str(rest) + " s" : EndIf
   ProcedureReturn "noch " + Str(rest / 60) + ":" + RSet(Str(rest % 60), 2, "0") + " min"
 EndProcedure
 
-; Titelleiste: laufende Aufträge mit Prozent und Restzeit, sonst Pfad
+Procedure.s AktionTempo(*a.Auftrag)
+  Protected ms.q, bps.q
+  If *a\Status = #St_Laeuft
+    ms = ElapsedMilliseconds() - *a\StartMs
+  Else
+    ms = *a\EndeMs - *a\StartMs
+  EndIf
+  If ms < 500 Or *a\BytesFertig <= 0 : ProcedureReturn "" : EndIf
+  bps = (*a\BytesFertig * 1000) / ms
+  If bps <= 0 : ProcedureReturn "" : EndIf
+  ProcedureReturn FmtGroesse(bps) + "/s"
+EndProcedure
+
+; Titelleiste: laufende Aufträge mit Prozent, Tempo, Restzeit und Warteschlange, sonst Pfad
 Procedure AktionTitel()
-  Protected n = 0, *a.Auftrag, *erster.Auftrag, t.s
+  Protected n = 0, wartend = 0, *a.Auftrag, *erster.Auftrag, t.s, tempo.s, rest.s
   LockMutex(AuftragMutex)
   ForEach AuftragListe()
     *a = AuftragListe()
     If *a\Status = #St_Laeuft Or *a\Status = #St_Wartet
-      n + 1 : If *erster = 0 And *a\Status = #St_Laeuft : *erster = *a : EndIf
+      n + 1
+      If *a\Status = #St_Wartet : wartend + 1 : EndIf
+      If *erster = 0 And *a\Status = #St_Laeuft : *erster = *a : EndIf
     EndIf
   Next
   UnlockMutex(AuftragMutex)
@@ -107,85 +140,393 @@ Procedure AktionTitel()
     EndIf
   Else
     If *erster
-      t = AktionArtText(*erster\Art) + " " + Str(AktionProzent(*erster)) + " %"
-      If AktionRestzeit(*erster) <> "" : t + " · " + AktionRestzeit(*erster) : EndIf
+      t = AktionArtText(*erster\Art)
+      If *erster\BytesGesamt > 0 Or *erster\DateienGesamt > 0
+        t + " " + Str(AktionProzent(*erster)) + " %"
+      Else
+        t + " …"
+      EndIf
+      tempo = AktionTempo(*erster) : If tempo <> "" : t + " · " + tempo : EndIf
+      rest = AktionRestzeit(*erster) : If rest <> "" : t + " · " + rest : EndIf
     Else
       t = "wartet"
     EndIf
-    If n > 1 : t + " · " + Str(n) + " Aufträge" : EndIf
+    If wartend > 0
+      t + " · " + Str(wartend) + " in Warteschlange"
+    ElseIf n > 1
+      t + " · " + Str(n) + " Aufträge"
+    EndIf
     SetWindowTitle(#Fenster, #APPNAME$ + " " + #VERSION$ + "  —  " + t)
   EndIf
   DisableGadget(#G_Stop, Bool(n = 0))
 EndProcedure
 
-; --- Auftragsfenster (nicht modal) -----------------------------------------------------------------------------------
-Procedure AuftraegeFuellen()
-  Protected *a.Auftrag, i = 0, zeile.s, sel, text.s
-  If Not IsWindow(#Fenster_Auftraege) : ProcedureReturn : EndIf
-  sel = GetGadgetState(#G_AListe)
-  ClearGadgetItems(#G_AListe)
+; --- Auftragsfenster (nicht modal, themengerecht, mit Fortschrittsbalken, Tempo & Warteschlange) ---------------------
+Procedure.s AuftragQuelleKurz(*a.Auftrag)
+  Protected n = ListSize(*a\Quellen()), erster.s, ordner.s
+  If n = 0 : ProcedureReturn "" : EndIf
+  FirstElement(*a\Quellen())
+  erster = *a\Quellen()
+  If *a\Art = #Art_Rueckgaengig
+    ProcedureReturn Str(n) + IIfS(Bool(n = 1), " Eintrag", " Einträge")
+  EndIf
+  If n = 1
+    ProcedureReturn PfadName(erster)
+  EndIf
+  ordner = PfadAnzeige(PfadEltern(erster), GetHomeDirectory())
+  ProcedureReturn Str(n) + " Einträge (" + ordner + ")"
+EndProcedure
+
+Procedure AuftraegeFuellen(sofort.i = #False)
+  Protected *a.Auftrag, S.d, b, h, rollB, inhaltsB, pad, y, kH, r, zH, kZH
+  Protected titel.s, statusText.s, statusFarbe, randFarbe, balkenFarbe, zeile1.s, zeile2.s, aktuell.s
+  Protected k.String, proz, aktiv, knopfB, knopfH, knopfX, knopfY, knopfText.s, knopfBg
+  Protected NewList geordnet.i(), NewList probleme.s(), pIdx, pAnz, gesamtH, maxScroll, rbH, rbY
+  If Not IsWindow(#Fenster_Auftraege) Or Not IsGadget(#G_ACanvas) : ProcedureReturn : EndIf
+  If Not sofort And ElapsedMilliseconds() - AuftragLetztesZeichnen < 110 : ProcedureReturn : EndIf
+  AuftragLetztesZeichnen = ElapsedMilliseconds()
+
+  ; Reihenfolge: laufende zuerst, dann wartende (in Warteschlangen-Reihenfolge), dann beendete (neueste zuerst)
   LockMutex(AuftragMutex)
+  ForEach AuftragListe()
+    *a = AuftragListe()
+    If *a\Status = #St_Laeuft : AddElement(geordnet()) : geordnet() = *a : EndIf
+  Next
+  ForEach AuftragListe()
+    *a = AuftragListe()
+    If *a\Status = #St_Wartet : AddElement(geordnet()) : geordnet() = *a : EndIf
+  Next
   LastElement(AuftragListe())
   Repeat
     If ListIndex(AuftragListe()) < 0 : Break : EndIf
     *a = AuftragListe()
-    zeile = AktionArtText(*a\Art) + #LF$ + AktionStatusText(*a) + #LF$ + Str(AktionProzent(*a)) + " %  (" + Str(*a\DateienFertig) + "/" + Str(*a\DateienGesamt) + " · " + FmtGroesse(*a\BytesFertig) + ")" + #LF$
-    If *a\Status = #St_Laeuft
-      zeile + PfadName(*a\Aktuell) + "  " + AktionRestzeit(*a)
-    Else
-      zeile + "→ " + PfadAnzeige(*a\ZielOrdner, GetHomeDirectory())
+    If *a\Status <> #St_Laeuft And *a\Status <> #St_Wartet
+      AddElement(geordnet()) : geordnet() = *a
     EndIf
-    AddGadgetItem(#G_AListe, -1, zeile)
-    SetGadgetItemData(#G_AListe, i, *a)
-    i + 1
   Until Not PreviousElement(AuftragListe())
   UnlockMutex(AuftragMutex)
-  If i = 0
-    AddGadgetItem(#G_AListe, -1, "" + #LF$ + "Keine Aufträge")
-  ElseIf sel >= 0 And sel < i
-    SetGadgetState(#G_AListe, sel)
-  ElseIf i > 0
-    SetGadgetState(#G_AListe, 0)
-  EndIf
-  ; Probleme des gewählten Auftrags
-  sel = GetGadgetState(#G_AListe)
-  If sel >= 0 And i > 0
-    *a = GetGadgetItemData(#G_AListe, sel)
-    If *a
-      LockMutex(AuftragMutex)
-      text = "Quellen:" + #LF$
-      ForEach *a\Quellen() : text + "  " + PfadAnzeige(*a\Quellen(), GetHomeDirectory()) + #LF$ : Next
-      If *a\Art <> #Art_Papierkorb : text + "Ziel: " + PfadAnzeige(*a\ZielOrdner, GetHomeDirectory()) + #LF$ : EndIf
-      If ListSize(*a\Probleme())
-        text + #LF$ + "Probleme:" + #LF$
-        ForEach *a\Probleme() : text + "• " + *a\Probleme() + #LF$ : Next
-      EndIf
-      UnlockMutex(AuftragMutex)
-      SetGadgetText(#G_AProbleme, text)
-    EndIf
-  EndIf
-EndProcedure
 
-Procedure AuftraegeFensterOeffnen()
-  If IsWindow(#Fenster_Auftraege) : SetActiveWindow(#Fenster_Auftraege) : AuftraegeFuellen() : ProcedureReturn : EndIf
-  OpenWindow(#Fenster_Auftraege, 0, 0, 720, 440, "Aufträge", #PB_Window_SystemMenu | #PB_Window_SizeGadget | #PB_Window_WindowCentered, WindowID(#Fenster))
-  ListIconGadget(#G_AListe, 10, 10, 700, 220, "Aktion", 110, #PB_ListIcon_FullRowSelect)
-  AddGadgetColumn(#G_AListe, 1, "Status", 140)
-  AddGadgetColumn(#G_AListe, 2, "Fortschritt", 200)
-  AddGadgetColumn(#G_AListe, 3, "Datei / Ziel", 240)
-  EditorGadget(#G_AProbleme, 10, 238, 700, 150, #PB_Editor_ReadOnly | #PB_Editor_WordWrap)
-  ButtonGadget(#G_AStop, 10, 398, 180, 30, "Gewählten abbrechen …")
-  ButtonGadget(#G_ASchliessen, 610, 398, 100, 30, "Schließen")
-  AddWindowTimer(#Fenster_Auftraege, 2, 500)
-  AuftraegeFuellen()
+  If Not StartDrawing(CanvasOutput(#G_ACanvas)) : ProcedureReturn : EndIf
+  b = OutputWidth() : h = OutputHeight()
+  S = b / MaxD(1, GadgetWidth(#G_ACanvas))
+  If S < 1 : S = 1 : EndIf
+  AuftragCanvasS = S
+  rollB = Int(10 * S)
+  pad = Int(12 * S)
+  inhaltsB = b - rollB - 2 * pad
+  Box(0, 0, b, h, Farbe\Fenster)
+  DrawingMode(#PB_2DDrawing_Transparent)
+  ClearList(AuftragKartenKnopf())
+
+  If ListSize(geordnet()) = 0
+    DrawingFont(FontID(SchriftFett))
+    titel = "Keine Aufträge"
+    DrawText((b - TextWidth(titel)) / 2, h / 2 - Int(22 * S), titel, Farbe\TextGedimmt)
+    DrawingFont(FontID(SchriftKlein))
+    zeile1 = "Dateien ins andere Fenster ziehen oder Kopieren/Verschieben wählen – weitere Aufträge lassen sich jederzeit anhängen."
+    ListeTextKurz(zeile1, b - Int(32 * S), @k)
+    DrawText((b - TextWidth(k\s)) / 2, h / 2 + Int(4 * S), k\s, Farbe\TextGedimmt)
+    AuftragGesamtH = 0 : AuftragScrollY = 0
+    StopDrawing()
+    ProcedureReturn
+  EndIf
+
+  DrawingFont(FontID(SchriftFett)) : zH = TextHeight("Ägy")
+  DrawingFont(FontID(SchriftKlein)) : kZH = TextHeight("Ägy")
+  knopfH = MaxI(Int(22 * S), kZH + Int(8 * S))
+  r = Int(8 * S)
+
+  ; Gesamthöhe vorab bestimmen, um Scrollbereich zu begrenzen
+  gesamtH = pad
+  ForEach geordnet()
+    *a = geordnet()
+    LockMutex(AuftragMutex)
+    aktuell = *a\Aktuell
+    pAnz = ListSize(*a\Probleme())
+    UnlockMutex(AuftragMutex)
+    kH = Int(12 * S) + zH + Int(10 * S) + Int(9 * S) + Int(10 * S) + 2 * (kZH + Int(4 * S)) + Int(10 * S)
+    If (*a\Status = #St_Laeuft Or *a\Status = #St_Wartet) And aktuell <> "" : kH + kZH + Int(4 * S) : EndIf
+    If pAnz > 0 : kH + Int(6 * S) + MinI(4, pAnz) * (kZH + Int(3 * S)) + IIfI(Bool(pAnz > 4), kZH + Int(3 * S), 0) : EndIf
+    gesamtH + kH + Int(10 * S)
+  Next
+  AuftragGesamtH = gesamtH
+  maxScroll = MaxI(0, gesamtH - h)
+  AuftragScrollY = ClampI(AuftragScrollY, 0, maxScroll)
+
+  y = pad - AuftragScrollY
+  ForEach geordnet()
+    *a = geordnet()
+    ClearList(probleme())
+    LockMutex(AuftragMutex)
+    aktuell = *a\Aktuell
+    ForEach *a\Probleme() : AddElement(probleme()) : probleme() = *a\Probleme() : Next
+    UnlockMutex(AuftragMutex)
+    pAnz = ListSize(probleme())
+    aktiv = Bool(*a\Status = #St_Laeuft Or *a\Status = #St_Wartet)
+    kH = Int(12 * S) + zH + Int(10 * S) + Int(9 * S) + Int(10 * S) + 2 * (kZH + Int(4 * S)) + Int(10 * S)
+    If aktiv And aktuell <> "" : kH + kZH + Int(4 * S) : EndIf
+    If pAnz > 0 : kH + Int(6 * S) + MinI(4, pAnz) * (kZH + Int(3 * S)) + IIfI(Bool(pAnz > 4), kZH + Int(3 * S), 0) : EndIf
+
+    If y + kH >= 0 And y <= h
+      proz = AktionProzent(*a)
+      Select *a\Status
+        Case #St_Laeuft
+          If *a\BytesGesamt > 0 Or *a\DateienGesamt > 0
+            statusText = "Läuft · " + Str(proz) + " %"
+          Else
+            statusText = "Vorbereiten …"
+          EndIf
+          statusFarbe = Farbe\Akzent : randFarbe = Farbe\Akzent : balkenFarbe = Farbe\Cursor
+        Case #St_Wartet
+          statusText = "Wartet in Warteschlange"
+          statusFarbe = Farbe\Markiert : randFarbe = Farbe\Linie : balkenFarbe = Farbe\Markiert
+        Case #St_Fertig
+          statusText = "Fertig" + IIfS(Bool(*a\Uebersprungen > 0), " (" + Str(*a\Uebersprungen) + " übersprungen)", "")
+          statusFarbe = Farbe\Erfolg : randFarbe = Farbe\Linie : balkenFarbe = Farbe\Erfolg
+        Case #St_Abgebrochen
+          statusText = "Abgebrochen"
+          statusFarbe = Farbe\TextGedimmt : randFarbe = Farbe\Linie : balkenFarbe = Farbe\TextGedimmt
+        Case #St_Fehler
+          statusText = "Mit Problemen (" + Str(pAnz) + ")"
+          statusFarbe = Farbe\Fehler : randFarbe = Farbe\Fehler : balkenFarbe = Farbe\Fehler
+      EndSelect
+
+      ; Karte zeichnen
+      RoundBox(pad, y, inhaltsB, kH, r, r, Farbe\Flaeche)
+      DrawingMode(#PB_2DDrawing_Outlined)
+      RoundBox(pad, y, inhaltsB, kH, r, r, randFarbe)
+      DrawingMode(#PB_2DDrawing_Transparent)
+
+      Protected cy = y + Int(12 * S), ix = pad + Int(14 * S), iw = inhaltsB - Int(28 * S)
+      ; Abbrechen-/Entfernen-Knopf direkt in der Karte (für laufende/wartende Aufträge)
+      knopfB = 0
+      If aktiv
+        DrawingFont(FontID(SchriftKlein))
+        knopfText = IIfS(Bool(*a\Status = #St_Wartet), "Entfernen", "Abbrechen")
+        knopfB = TextWidth(knopfText) + Int(20 * S)
+        knopfX = pad + inhaltsB - Int(14 * S) - knopfB
+        knopfY = cy - Int(2 * S)
+        knopfBg = IIfI(Bool(*AuftragHover = *a), Farbe\Hover, Farbe\Funktion)
+        RoundBox(knopfX, knopfY, knopfB, knopfH, Int(5 * S), Int(5 * S), knopfBg)
+        DrawingMode(#PB_2DDrawing_Outlined)
+        RoundBox(knopfX, knopfY, knopfB, knopfH, Int(5 * S), Int(5 * S), IIfI(Bool(*AuftragHover = *a), Farbe\Gefahr, Farbe\Linie))
+        DrawingMode(#PB_2DDrawing_Transparent)
+        DrawText(knopfX + (knopfB - TextWidth(knopfText)) / 2, knopfY + (knopfH - kZH) / 2, knopfText, IIfI(Bool(*AuftragHover = *a), Farbe\Gefahr, Farbe\Text))
+        AddElement(AuftragKartenKnopf())
+        AuftragKartenKnopf()\X = knopfX : AuftragKartenKnopf()\Y = knopfY
+        AuftragKartenKnopf()\B = knopfB : AuftragKartenKnopf()\H = knopfH
+        AuftragKartenKnopf()\Auftrag = *a
+      EndIf
+
+      ; Kopfzeile: Aktion + Status
+      DrawingFont(FontID(SchriftFett))
+      titel = AktionArtText(*a\Art)
+      DrawText(ix, cy, titel, Farbe\Text)
+      Protected stX = ix + TextWidth(titel) + Int(10 * S)
+      ListeTextKurz("·  " + statusText, iw - (stX - ix) - knopfB - Int(8 * S), @k)
+      DrawText(stX, cy, k\s, statusFarbe)
+      cy + zH + Int(10 * S)
+
+      ; Fortschrittsbalken
+      Protected bH = Int(9 * S), fillB = 0
+      RoundBox(ix, cy, iw, bH, bH / 2, bH / 2, Farbe\Linie)
+      If *a\Status = #St_Fertig
+        fillB = iw
+      ElseIf *a\Status = #St_Laeuft
+        If *a\BytesGesamt > 0 Or *a\DateienGesamt > 0
+          fillB = (iw * ClampI(proz, 0, 100)) / 100
+          If fillB > 0 And fillB < bH : fillB = bH : EndIf
+        Else
+          fillB = MinI(iw, Int(42 * S))
+        EndIf
+      ElseIf *a\Status = #St_Abgebrochen Or *a\Status = #St_Fehler
+        fillB = (iw * ClampI(proz, 0, 100)) / 100
+      EndIf
+      If fillB > 0
+        RoundBox(ix, cy, fillB, bH, bH / 2, bH / 2, balkenFarbe)
+      EndIf
+      cy + bH + Int(10 * S)
+
+      ; Zeile 1: Quelle → Ziel
+      DrawingFont(FontID(SchriftKlein))
+      If *a\Art = #Art_Papierkorb
+        zeile1 = "Quelle: " + AuftragQuelleKurz(*a) + "  →  Papierkorb"
+      Else
+        zeile1 = "Quelle: " + AuftragQuelleKurz(*a) + "  →  Ziel: " + PfadAnzeige(*a\ZielOrdner, GetHomeDirectory())
+      EndIf
+      ListeTextKurz(zeile1, iw, @k)
+      DrawText(ix, cy, k\s, Farbe\TextGedimmt)
+      cy + kZH + Int(4 * S)
+
+      ; Zeile 2: Zähler, Bytes, Tempo, Restzeit
+      If *a\Status = #St_Wartet
+        zeile2 = "Eingereiht – startet automatisch, sobald der laufende Auftrag fertig ist"
+      Else
+        zeile2 = Str(*a\DateienFertig) + " / " + IIfS(Bool(*a\DateienGesamt > 0), Str(*a\DateienGesamt), "?") + " Dateien"
+        If *a\BytesGesamt > 0
+          zeile2 + "  ·  " + FmtGroesse(*a\BytesFertig) + " von " + FmtGroesse(*a\BytesGesamt)
+        ElseIf *a\BytesFertig > 0
+          zeile2 + "  ·  " + FmtGroesse(*a\BytesFertig)
+        EndIf
+        If AktionTempo(*a) <> "" : zeile2 + "  ·  " + AktionTempo(*a) : EndIf
+        If *a\Status = #St_Laeuft And AktionRestzeit(*a) <> "" : zeile2 + "  ·  " + AktionRestzeit(*a) : EndIf
+        If *a\KopiertStattVerschoben : zeile2 + "  ·  anderes Laufwerk (kopiert)" : EndIf
+      EndIf
+      ListeTextKurz(zeile2, iw, @k)
+      DrawText(ix, cy, k\s, Farbe\Info)
+      cy + kZH + Int(4 * S)
+
+      ; Zeile 3: Aktuelle Datei (während aktiv)
+      If aktiv And aktuell <> ""
+        ListeTextKurz("Aktuell: " + PfadName(aktuell), iw, @k)
+        DrawText(ix, cy, k\s, Farbe\Text)
+        cy + kZH + Int(4 * S)
+      EndIf
+
+      ; Probleme (falls vorhanden)
+      If pAnz > 0
+        cy + Int(4 * S)
+        pIdx = 0
+        ForEach probleme()
+          pIdx + 1
+          If pIdx <= 4
+            ListeTextKurz("• " + probleme(), iw, @k)
+            DrawText(ix, cy, k\s, Farbe\Fehler)
+            cy + kZH + Int(3 * S)
+          EndIf
+        Next
+        If pAnz > 4
+          DrawText(ix, cy, "… und " + Str(pAnz - 4) + " weitere Probleme", Farbe\Fehler)
+        EndIf
+      EndIf
+    EndIf
+    y + kH + Int(10 * S)
+  Next
+
+  ; Rollbalken bei vielen Aufträgen
+  If gesamtH > h
+    rbH = MaxI(Int(28 * S), (h * h) / gesamtH)
+    rbY = ((h - rbH) * AuftragScrollY) / MaxI(1, maxScroll)
+    RoundBox(b - rollB + Int(2 * S), rbY, rollB - Int(4 * S), rbH, Int(3 * S), Int(3 * S), Farbe\Rollbalken)
+  EndIf
+  StopDrawing()
 EndProcedure
 
 Procedure AuftraegeFensterGroesse()
+  If Not IsWindow(#Fenster_Auftraege) : ProcedureReturn : EndIf
   Protected w = WindowWidth(#Fenster_Auftraege), h = WindowHeight(#Fenster_Auftraege)
-  ResizeGadget(#G_AListe, 10, 10, w - 20, h / 2)
-  ResizeGadget(#G_AProbleme, 10, h / 2 + 18, w - 20, h - h / 2 - 66)
-  ResizeGadget(#G_AStop, 10, h - 40, 180, 30)
-  ResizeGadget(#G_ASchliessen, w - 110, h - 40, 100, 30)
+  ResizeGadget(#G_ACanvas, 0, 0, w, MaxI(80, h - 42))
+  ResizeGadget(#G_ANacheinander, 12, h - 32, 210, 22)
+  ResizeGadget(#G_AErledigteWeg, 228, h - 35, 165, 26)
+  ResizeGadget(#G_ASchliessen, w - 142, h - 35, 130, 26)
+  AuftraegeFuellen(#True)
+EndProcedure
+
+Procedure AuftraegeFensterThema()
+  If Not IsWindow(#Fenster_Auftraege) : ProcedureReturn : EndIf
+  SetWindowColor(#Fenster_Auftraege, Farbe\Fenster)
+  MacFensterFaerben(#Fenster_Auftraege, Farbe\Fenster)
+  MacGadgetFaerben(#G_ACanvas, Farbe\Fenster)
+  AuftraegeFuellen(#True)
+EndProcedure
+
+Procedure AuftraegeFensterOeffnen(aktivieren.i = #True)
+  AuftragFensterAusgeblendet = #False
+  If IsWindow(#Fenster_Auftraege)
+    If aktivieren : SetActiveWindow(#Fenster_Auftraege) : EndIf
+    AuftraegeFuellen(#True)
+    ProcedureReturn
+  EndIf
+  Protected x = WindowX(#Fenster) + MaxI(20, (WindowWidth(#Fenster) - 660) / 2)
+  Protected y = WindowY(#Fenster) + MaxI(40, (WindowHeight(#Fenster) - 380) / 2)
+  OpenWindow(#Fenster_Auftraege, x, y, 660, 380, #APPNAME$ + " — Aufträge & Fortschritt", #PB_Window_SystemMenu | #PB_Window_SizeGadget, WindowID(#Fenster))
+  WindowBounds(#Fenster_Auftraege, 520, 220, #PB_Ignore, #PB_Ignore)
+  CanvasGadget(#G_ACanvas, 0, 0, 660, 338)
+  CheckBoxGadget(#G_ANacheinander, 12, 348, 210, 22, "Nacheinander (Warteschlange)")
+  SetGadgetState(#G_ANacheinander, AuftragWarteschlange)
+  GadgetToolTip(#G_ANacheinander, "Angehängte Kopier-/Verschiebeaufträge sauber nacheinander abarbeiten")
+  ButtonGadget(#G_AErledigteWeg, 228, 345, 165, 26, "Erledigte ausblenden")
+  ButtonGadget(#G_ASchliessen, 518, 345, 130, 26, "Im Hintergrund")
+  GadgetToolTip(#G_ASchliessen, "Fenster schließen – laufende Aufträge arbeiten im Hintergrund weiter")
+  AddWindowTimer(#Fenster_Auftraege, 2, 250)
+  AuftragScrollY = 0 : *AuftragHover = 0
+  AuftraegeFensterThema()
+  AuftraegeFensterGroesse()
+  If Not aktivieren And IsWindow(#Fenster) : SetActiveWindow(#Fenster) : EndIf
+EndProcedure
+
+Procedure AuftraegeFensterSchliessen()
+  AuftragFensterAusgeblendet = #True
+  *AuftragHover = 0
+  If IsWindow(#Fenster_Auftraege) : CloseWindow(#Fenster_Auftraege) : EndIf
+EndProcedure
+
+Procedure AuftraegeCanvasEreignis(typ.i)
+  Protected mx, my, d, *ziel.Auftrag = 0, *altHover.Auftrag = *AuftragHover
+  Select typ
+    Case #PB_EventType_MouseWheel
+      d = GetGadgetAttribute(#G_ACanvas, #PB_Canvas_WheelDelta)
+      AuftragScrollY = ClampI(AuftragScrollY - d * Int(36 * AuftragCanvasS), 0, MaxI(0, AuftragGesamtH - Int(GadgetHeight(#G_ACanvas) * AuftragCanvasS)))
+      AuftraegeFuellen(#True)
+    Case #PB_EventType_MouseMove
+      mx = GetGadgetAttribute(#G_ACanvas, #PB_Canvas_MouseX)
+      my = GetGadgetAttribute(#G_ACanvas, #PB_Canvas_MouseY)
+      *AuftragHover = 0
+      ForEach AuftragKartenKnopf()
+        If mx >= AuftragKartenKnopf()\X And mx <= AuftragKartenKnopf()\X + AuftragKartenKnopf()\B And my >= AuftragKartenKnopf()\Y And my <= AuftragKartenKnopf()\Y + AuftragKartenKnopf()\H
+          *AuftragHover = AuftragKartenKnopf()\Auftrag : Break
+        EndIf
+      Next
+      If *AuftragHover <> *altHover
+        SetGadgetAttribute(#G_ACanvas, #PB_Canvas_Cursor, IIfI(Bool(*AuftragHover <> 0), #PB_Cursor_Hand, #PB_Cursor_Default))
+        AuftraegeFuellen(#True)
+      EndIf
+    Case #PB_EventType_MouseLeave
+      If *AuftragHover <> 0
+        *AuftragHover = 0
+        SetGadgetAttribute(#G_ACanvas, #PB_Canvas_Cursor, #PB_Cursor_Default)
+        AuftraegeFuellen(#True)
+      EndIf
+    Case #PB_EventType_LeftButtonDown
+      mx = GetGadgetAttribute(#G_ACanvas, #PB_Canvas_MouseX)
+      my = GetGadgetAttribute(#G_ACanvas, #PB_Canvas_MouseY)
+      ForEach AuftragKartenKnopf()
+        If mx >= AuftragKartenKnopf()\X And mx <= AuftragKartenKnopf()\X + AuftragKartenKnopf()\B And my >= AuftragKartenKnopf()\Y And my <= AuftragKartenKnopf()\Y + AuftragKartenKnopf()\H
+          *ziel = AuftragKartenKnopf()\Auftrag : Break
+        EndIf
+      Next
+      If *ziel
+        If *ziel\Status = #St_Wartet
+          ; Wartender Auftrag hat noch nichts kopiert → direkt aus der Warteschlange nehmen
+          LockMutex(AuftragMutex)
+          If *ziel\Status = #St_Wartet
+            *ziel\Abbrechen = #True : *ziel\Status = #St_Abgebrochen
+          EndIf
+          UnlockMutex(AuftragMutex)
+          AktionTitel() : AuftraegeFuellen(#True)
+        ElseIf *ziel\Status = #St_Laeuft
+          AktionStopp(*ziel)
+          AuftraegeFuellen(#True)
+        EndIf
+      EndIf
+  EndSelect
+EndProcedure
+
+; Startet eingereihte Aufträge und öffnet bei Bedarf (nach 300 ms bzw. sofort beim Anhängen) das nichtmodale
+; Fortschritts- und Warteschlangenfenster, ohne das Weiterarbeiten im Hauptfenster zu blockieren.
+Procedure AuftraegeStarten(zeigDialog.i = #True)
+  AuftraegePlanen()
+  AktionTitel()
+  If IsWindow(#Fenster_Auftraege)
+    AuftraegeFuellen(#True)
+  ElseIf zeigDialog And Not Selbsttest
+    AuftragFensterAusgeblendet = #False
+    If AuftraegeAktiv() >= 2
+      AuftraegeFensterOeffnen(#False)
+    Else
+      AddWindowTimer(#Fenster, 6, 300)
+    EndIf
+  EndIf
 EndProcedure
 
 ; Stopp mit Rückfrage – gilt nur für die jetzt erfassten Kopier-/Verschiebeaufträge
@@ -380,7 +721,7 @@ Procedure AktionPacken()
   *a\ZielName = name
   *a\Stufe = stufe
   ClearMap(Seite(Aktiv)\Korb())
-  AuftraegePlanen()
+  AuftraegeStarten(#True)
 EndProcedure
 
 Procedure AktionAuspacken()
@@ -395,10 +736,10 @@ Procedure AktionAuspacken()
   EndIf
   AddElement(q()) : q() = p
   AuftragNeu(#Art_Auspacken, Seite(1 - Aktiv)\Pfad, q())       ; wie Original: in den Ordner der anderen Seite
-  AuftraegePlanen()
+  AuftraegeStarten(#True)
 EndProcedure
 
-; Ein Auftrag ist fertig: nächste starten, bei Ruhe Listen neu einlesen, Probleme zeigen
+; Ein Auftrag ist fertig: nächste starten, betroffene Listen sofort aktualisieren, Probleme zeigen
 Procedure MeldungZeigen(text.s, ms.i = 4000)
   Meldung = text : MeldungBis = ElapsedMilliseconds() + ms
   AddWindowTimer(#Fenster, 3, ms)
@@ -406,16 +747,25 @@ EndProcedure
 
 Declare KontextLetzteMerken(*a.Auftrag)
 Procedure AktionAuftragFertig(*a.Auftrag)
+  Protected i, z.s = PfadNormal(*a\ZielOrdner)
   KontextLetzteMerken(*a)
   If *a\KopiertStattVerschoben : MeldungZeigen("Anderes Laufwerk: kopiert statt verschoben.") : EndIf
   AuftraegePlanen()
   AktionTitel()
-  AuftraegeFuellen()
-  If *a\Status = #St_Fehler : AuftraegeFensterOeffnen() : EndIf
+  AuftraegeFuellen(#True)
+  If *a\Status = #St_Fehler And Not Selbsttest : AuftraegeFensterOeffnen(#True) : EndIf
   If AuftraegeAktiv() = 0
     Aktualisieren(0) : Aktualisieren(1)
     FreiStarten(Seite(Aktiv)\Pfad)
     If NachAbschlussSchliessen : Beenden = #True : EndIf
+  Else
+    ; Zielseite (und bei Verschieben/Papierkorb auch Quellseite) sofort auffrischen, während Warteschlange weiterläuft
+    For i = 0 To 1
+      If PfadNormal(Seite(i)\Pfad) = z Or *a\Art = #Art_Verschieben Or *a\Art = #Art_Papierkorb
+        Aktualisieren(i)
+      EndIf
+    Next
+    FreiStarten(Seite(Aktiv)\Pfad)
   EndIf
 EndProcedure
 

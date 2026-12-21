@@ -258,7 +258,7 @@ Procedure KontextUebertragen(List quellen.s(), ziel.s, verschieben.i)
   EndIf
   AuftragNeu(IIfI(verschieben, #Art_Verschieben, #Art_Kopieren), ziel, q())
   ClearMap(Seite(KontextSeite)\Korb()) : ListeZeichnen(@Seite(KontextSeite))
-  AuftraegePlanen()
+  AuftraegeStarten(#True)
 EndProcedure
 
 Procedure KontextNeuerOrdnerMitAuswahl()
@@ -276,7 +276,7 @@ Procedure KontextNeuerOrdnerMitAuswahl()
   ForEach KontextQuellen() : AddElement(q()) : q() = KontextQuellen() : Next
   AuftragNeu(#Art_Verschieben, ordner, q())
   ClearMap(Seite(KontextSeite)\Korb())
-  AuftraegePlanen()
+  AuftraegeStarten(#True)
   Gehe(KontextSeite, Seite(KontextSeite)\Pfad, name)
 EndProcedure
 
@@ -300,7 +300,7 @@ Procedure KontextRueckgaengig()
   ForEach LetzteVerschiebung() : AddElement(q()) : q() = LetzteVerschiebung() : Next
   ClearList(LetzteVerschiebung())
   *a = AuftragNeu(#Art_Rueckgaengig, "", q())
-  AuftraegePlanen()
+  AuftraegeStarten(#True)
 EndProcedure
 
 ; Nach einem Verschiebe-Auftrag: dessen Einträge werden die neue „letzte Verschiebung“ (Original A-11)
@@ -332,10 +332,10 @@ Procedure.i KontextEreignis(m.i)
     Case #K_Rueckgaengig : KontextRueckgaengig()
     Case #K_NurLoeschen
       AddElement(q()) : q() = KontextGeklickt
-      AuftragNeu(#Art_Papierkorb, *l\Pfad, q()) : AuftraegePlanen()
+      AuftragNeu(#Art_Papierkorb, *l\Pfad, q()) : AuftraegeStarten(#False)
     Case #K_Loeschen
       ForEach KontextQuellen() : AddElement(q()) : q() = KontextQuellen() : Next
-      AuftragNeu(#Art_Papierkorb, *l\Pfad, q()) : ClearMap(*l\Korb()) : ListeZeichnen(*l) : AuftraegePlanen()
+      AuftragNeu(#Art_Papierkorb, *l\Pfad, q()) : ClearMap(*l\Korb()) : ListeZeichnen(*l) : AuftraegeStarten(#False)
     Case #K_PfadKopieren : SetClipboardText(IIfS(Bool(KontextGeklickt <> ""), KontextGeklickt, *l\Pfad))
     Case #K_AgentCodex : AgentTerminalOeffnen("codex", *l\Pfad, Einst\ArgsCodex, Einst\Terminal)
     Case #K_AgentClaude : AgentTerminalOeffnen("claude", *l\Pfad, Einst\ArgsClaude, Einst\Terminal)

@@ -3,7 +3,7 @@
 ; Ziel: genauer Ersatz für SimpliNC (nur macOS). Dateiaktionen laufen im Hintergrund (src/kern/auftraege.pbi).
 EnableExplicit
 
-#VERSION$ = "0.4.7"
+#VERSION$ = "0.4.8"
 #APPNAME$ = "SimpliNC PB"
 
 XIncludeFile "src/werkzeugkasten.pbi"
@@ -435,6 +435,7 @@ Procedure ThemaAnwenden()
   SetGadgetColor(#G_Frei, #PB_Gadget_FrontColor, Farbe\TextGedimmt)
   SetGadgetColor(#G_Frei, #PB_Gadget_BackColor, Farbe\Leiste)
   EinstUebernehmenListe()
+  AuftraegeFensterThema()
 EndProcedure
 
 Procedure EinstFensterOeffnen()
@@ -778,7 +779,7 @@ Procedure AblegenVerarbeiten()
       If intern And Not OptionGedrueckt() : art = #Art_Verschieben : EndIf
       AuftragNeu(art, zielOrdner, q())
       If intern : ClearMap(Seite(DragQuelle)\Korb()) : ListeZeichnen(@Seite(DragQuelle)) : EndIf
-      AuftraegePlanen()
+      AuftraegeStarten(#True)
   EndSelect
   DragQuelle = -1
 EndProcedure
@@ -1273,7 +1274,7 @@ Procedure Verarbeite(ev.i)
   Select ev
     Case #PB_Event_CloseWindow
       Select EventWindow()
-        Case #Fenster_Auftraege : CloseWindow(#Fenster_Auftraege)
+        Case #Fenster_Auftraege : AuftraegeFensterSchliessen()
         Case #Fenster : If Not DialogOffen : Beenden = #True : EndIf
       EndSelect
     Case #PB_Event_SizeWindow
@@ -1287,6 +1288,11 @@ Procedure Verarbeite(ev.i)
         RemoveWindowTimer(#Fenster, 3) : Meldung = "" : AktionTitel()
       ElseIf EventTimer() = 5
         GriffTakt()
+      ElseIf EventTimer() = 6
+        RemoveWindowTimer(#Fenster, 6)
+        If AuftraegeAktiv() > 0 And Not AuftragFensterAusgeblendet And Not DialogOffen And Not Selbsttest
+          AuftraegeFensterOeffnen(#False)
+        EndIf
       ElseIf EventTimer() = 4
         For g = 0 To 1                               ; stilles Neuladen dauert länger als 1 s → doch „lädt …“ zeigen
           If Seite(g)\Laedt And Seite(g)\LaedtStill And ElapsedMilliseconds() - Seite(g)\LaedtSeit > 1000
@@ -1311,6 +1317,7 @@ Procedure Verarbeite(ev.i)
       SignaturErgebnis(EventData())
     Case #Ereignis_AuftragStand
       AktionTitel()
+      AuftraegeFuellen()
     Case #Ereignis_AuftragFrage
       AddElement(FragenOffen()) : FragenOffen() = EventData()
     Case #Ereignis_AuftragFertig
@@ -1321,13 +1328,14 @@ Procedure Verarbeite(ev.i)
       Select EventWindow()
         Case #Fenster_Auftraege
           Select g
-            Case #G_AListe : AuftraegeFuellen()
-            Case #G_ASchliessen : CloseWindow(#Fenster_Auftraege)
-            Case #G_AStop
-              If GetGadgetState(#G_AListe) >= 0
-                *a = GetGadgetItemData(#G_AListe, GetGadgetState(#G_AListe))
-                If *a : AktionStopp(*a) : AuftraegeFuellen() : EndIf
-              EndIf
+            Case #G_ACanvas : AuftraegeCanvasEreignis(typ)
+            Case #G_ANacheinander
+              AuftragWarteschlange = Bool(GetGadgetState(#G_ANacheinander) <> 0)
+              AuftraegePlanen() : AktionTitel() : AuftraegeFuellen(#True)
+            Case #G_AErledigteWeg
+              AuftraegeErledigteEntfernen()
+              AuftraegeFuellen(#True)
+            Case #G_ASchliessen : AuftraegeFensterSchliessen()
           EndSelect
         Default
           Select g

@@ -97,6 +97,7 @@ Global NewList AuftragListe.i()          ; *Auftrag, unter AuftragMutex
 Global AuftragNaechsteId.i
 Global AuftragFenster.i = -1
 Global AuftragSchonend.i
+Global AuftragWarteschlange.i = #True        ; #True = angehängte Aufträge sauber nacheinander abarbeiten (schont USB/SSD)
 Global AuftragFrageHandler.AuftragFrageProto   ; Tests: direkte Antwort statt Dialog
 Global AuftragJournalDatei.s
 Global JournalMutex = CreateMutex()
@@ -1008,9 +1009,40 @@ Procedure.i AuftraegeAktiv()
   ProcedureReturn n
 EndProcedure
 
-; Startet wartende Aufträge (höchstens 2, schonend 1; gleiche Zielordner nacheinander). Aus dem Hauptthread rufen.
+Procedure.i AuftraegeWartend()
+  Protected n = 0, *a.Auftrag
+  LockMutex(AuftragMutex)
+  ForEach AuftragListe()
+    *a = AuftragListe()
+    If *a\Status = #St_Wartet : n + 1 : EndIf
+  Next
+  UnlockMutex(AuftragMutex)
+  ProcedureReturn n
+EndProcedure
+
+; Entfernt alle beendeten Aufträge (fertig/abgebrochen/Fehler, Thread beendet) aus der Übersicht.
+Procedure.i AuftraegeErledigteEntfernen()
+  Protected n = 0, *a.Auftrag
+  LockMutex(AuftragMutex)
+  ForEach AuftragListe()
+    *a = AuftragListe()
+    If *a\Status <> #St_Laeuft And *a\Status <> #St_Wartet
+      If *a\Thread = 0 Or Not IsThread(*a\Thread)
+        If *a\Sem : FreeSemaphore(*a\Sem) : *a\Sem = 0 : EndIf
+        FreeStructure(*a)
+        DeleteElement(AuftragListe())
+        n + 1
+      EndIf
+    EndIf
+  Next
+  UnlockMutex(AuftragMutex)
+  ProcedureReturn n
+EndProcedure
+
+; Startet wartende Aufträge (nacheinander bei AuftragWarteschlange/Schonend, sonst bis 2 mit verschiedenen Zielen).
+; Aus dem Hauptthread rufen.
 Procedure AuftraegePlanen()
-  Protected laufend = 0, *a.Auftrag, *b.Auftrag, frei, grenze = IIfI(AuftragSchonend, 1, 2)
+  Protected laufend = 0, *a.Auftrag, grenze = IIfI(Bool(AuftragSchonend Or AuftragWarteschlange), 1, 2)
   Protected NewMap belegt.i()
   LockMutex(AuftragMutex)
   ForEach AuftragListe()
