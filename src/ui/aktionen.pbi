@@ -24,12 +24,14 @@ Global NachAbschlussSchliessen.i
 Global Meldung.s, MeldungBis.q      ; kurze Meldung im Titel (Original: Statuszeile)
 Global AuftragFensterAusgeblendet.i
 Global AuftragScrollY.i, AuftragGesamtH.i, AuftragCanvasS.d = 1.0
+Global AuftragLetzteZielH.i
 Global NewList AuftragKartenKnopf.AuftragKnopf()
 Global *AuftragHover.Auftrag
 Global AuftragLetztesZeichnen.q
 Global TitelPilleHover.i, TitelFertigBis.q, TitelPilleLetztes.q
 Declare AuftraegeStarten(zeigDialog.i = #True)
 Declare AuftraegeFuellen(sofort.i = #False)
+Declare AuftraegeFensterGroesse()
 Declare AuftraegeFensterOeffnen(aktivieren.i = #True)
 Declare AuftraegeFensterSchliessen()
 Declare TitelPilleZeichnen(sofort.i = #False)
@@ -311,9 +313,7 @@ Procedure AuftraegeFuellen(sofort.i = #False)
   S = b / MaxD(1, GadgetWidth(#G_ACanvas))
   If S < 1 : S = 1 : EndIf
   AuftragCanvasS = S
-  rollB = Int(10 * S)
-  pad = Int(12 * S)
-  inhaltsB = b - rollB - 2 * pad
+  pad = Int(10 * S)
   Box(0, 0, b, h, Farbe\Fenster)
   DrawingMode(#PB_2DDrawing_Transparent)
   ClearList(AuftragKartenKnopf())
@@ -321,22 +321,28 @@ Procedure AuftraegeFuellen(sofort.i = #False)
   If ListSize(geordnet()) = 0
     DrawingFont(FontID(SchriftFett))
     titel = "Keine Aufträge"
-    DrawText((b - TextWidth(titel)) / 2, h / 2 - Int(22 * S), titel, Farbe\TextGedimmt)
+    DrawText((b - TextWidth(titel)) / 2, h / 2 - Int(18 * S), titel, Farbe\TextGedimmt)
     DrawingFont(FontID(SchriftKlein))
     zeile1 = "Dateien ins andere Fenster ziehen oder Kopieren/Verschieben wählen – weitere Aufträge lassen sich jederzeit anhängen."
     ListeTextKurz(zeile1, b - Int(32 * S), @k)
     DrawText((b - TextWidth(k\s)) / 2, h / 2 + Int(4 * S), k\s, Farbe\TextGedimmt)
-    AuftragGesamtH = 0 : AuftragScrollY = 0
+    AuftragGesamtH = Int(76 * S) : AuftragScrollY = 0
     StopDrawing()
+    ; Fenster kompakt an leeren Inhalt anpassen
+    Protected leerH = 124
+    If leerH <> AuftragLetzteZielH And IsWindow(#Fenster_Auftraege)
+      AuftragLetzteZielH = leerH
+      ResizeWindow(#Fenster_Auftraege, #PB_Ignore, #PB_Ignore, #PB_Ignore, leerH)
+    EndIf
     ProcedureReturn
   EndIf
 
   DrawingFont(FontID(SchriftFett)) : zH = TextHeight("Ägy")
   DrawingFont(FontID(SchriftKlein)) : kZH = TextHeight("Ägy")
-  knopfH = MaxI(Int(22 * S), kZH + Int(8 * S))
+  knopfH = MaxI(Int(20 * S), kZH + Int(6 * S))
   r = Int(8 * S)
 
-  ; Gesamthöhe vorab bestimmen, um Scrollbereich zu begrenzen
+  ; Gesamthöhe vorab bestimmen, um Fensterhöhe und Scrollbalken sauber anzupassen
   gesamtH = pad
   ForEach geordnet()
     *a = geordnet()
@@ -344,12 +350,24 @@ Procedure AuftraegeFuellen(sofort.i = #False)
     aktuell = *a\Aktuell
     pAnz = ListSize(*a\Probleme())
     UnlockMutex(AuftragMutex)
-    kH = Int(12 * S) + zH + Int(10 * S) + Int(9 * S) + Int(10 * S) + 2 * (kZH + Int(4 * S)) + Int(10 * S)
-    If (*a\Status = #St_Laeuft Or *a\Status = #St_Wartet) And aktuell <> "" : kH + kZH + Int(4 * S) : EndIf
-    If pAnz > 0 : kH + Int(6 * S) + MinI(4, pAnz) * (kZH + Int(3 * S)) + IIfI(Bool(pAnz > 4), kZH + Int(3 * S), 0) : EndIf
-    gesamtH + kH + Int(10 * S)
+    kH = Int(10 * S) + zH + Int(7 * S) + Int(8 * S) + Int(7 * S) + 2 * (kZH + Int(3 * S)) + Int(8 * S)
+    If (*a\Status = #St_Laeuft Or *a\Status = #St_Wartet) And aktuell <> "" : kH + kZH + Int(3 * S) : EndIf
+    If pAnz > 0 : kH + Int(5 * S) + MinI(4, pAnz) * (kZH + Int(3 * S)) + IIfI(Bool(pAnz > 4), kZH + Int(3 * S), 0) : EndIf
+    gesamtH + kH + Int(8 * S)
   Next
+  gesamtH + Int(2 * S)
   AuftragGesamtH = gesamtH
+  ; Fensterhöhe kompakt an die tatsächlichen Karten anpassen (kein leerer Platz darunter, max. 520 pt)
+  Protected zielWinH = ClampI(Int(gesamtH / S) + 42, 128, 520)
+  If zielWinH <> AuftragLetzteZielH And IsWindow(#Fenster_Auftraege)
+    AuftragLetzteZielH = zielWinH
+    StopDrawing()
+    ResizeWindow(#Fenster_Auftraege, #PB_Ignore, #PB_Ignore, #PB_Ignore, zielWinH)
+    AuftraegeFensterGroesse()
+    ProcedureReturn
+  EndIf
+  rollB = IIfI(Bool(gesamtH > h), Int(10 * S), 0)
+  inhaltsB = b - rollB - 2 * pad
   maxScroll = MaxI(0, gesamtH - h)
   AuftragScrollY = ClampI(AuftragScrollY, 0, maxScroll)
 
@@ -363,9 +381,9 @@ Procedure AuftraegeFuellen(sofort.i = #False)
     UnlockMutex(AuftragMutex)
     pAnz = ListSize(probleme())
     aktiv = Bool(*a\Status = #St_Laeuft Or *a\Status = #St_Wartet)
-    kH = Int(12 * S) + zH + Int(10 * S) + Int(9 * S) + Int(10 * S) + 2 * (kZH + Int(4 * S)) + Int(10 * S)
-    If aktiv And aktuell <> "" : kH + kZH + Int(4 * S) : EndIf
-    If pAnz > 0 : kH + Int(6 * S) + MinI(4, pAnz) * (kZH + Int(3 * S)) + IIfI(Bool(pAnz > 4), kZH + Int(3 * S), 0) : EndIf
+    kH = Int(10 * S) + zH + Int(7 * S) + Int(8 * S) + Int(7 * S) + 2 * (kZH + Int(3 * S)) + Int(8 * S)
+    If aktiv And aktuell <> "" : kH + kZH + Int(3 * S) : EndIf
+    If pAnz > 0 : kH + Int(5 * S) + MinI(4, pAnz) * (kZH + Int(3 * S)) + IIfI(Bool(pAnz > 4), kZH + Int(3 * S), 0) : EndIf
 
     If y + kH >= 0 And y <= h
       proz = AktionProzent(*a)
@@ -397,14 +415,14 @@ Procedure AuftraegeFuellen(sofort.i = #False)
       RoundBox(pad, y, inhaltsB, kH, r, r, randFarbe)
       DrawingMode(#PB_2DDrawing_Transparent)
 
-      Protected cy = y + Int(12 * S), ix = pad + Int(14 * S), iw = inhaltsB - Int(28 * S)
+      Protected cy = y + Int(10 * S), ix = pad + Int(12 * S), iw = inhaltsB - Int(24 * S)
       ; Abbrechen-/Entfernen-Knopf direkt in der Karte (für laufende/wartende Aufträge)
       knopfB = 0
       If aktiv
         DrawingFont(FontID(SchriftKlein))
         knopfText = IIfS(Bool(*a\Status = #St_Wartet), "Entfernen", "Abbrechen")
-        knopfB = TextWidth(knopfText) + Int(20 * S)
-        knopfX = pad + inhaltsB - Int(14 * S) - knopfB
+        knopfB = TextWidth(knopfText) + Int(18 * S)
+        knopfX = pad + inhaltsB - Int(12 * S) - knopfB
         knopfY = cy - Int(2 * S)
         knopfBg = IIfI(Bool(*AuftragHover = *a), Farbe\Hover, Farbe\Funktion)
         RoundBox(knopfX, knopfY, knopfB, knopfH, Int(5 * S), Int(5 * S), knopfBg)
@@ -425,10 +443,10 @@ Procedure AuftraegeFuellen(sofort.i = #False)
       Protected stX = ix + TextWidth(titel) + Int(10 * S)
       ListeTextKurz("·  " + statusText, iw - (stX - ix) - knopfB - Int(8 * S), @k)
       DrawText(stX, cy, k\s, statusFarbe)
-      cy + zH + Int(10 * S)
+      cy + zH + Int(7 * S)
 
       ; Fortschrittsbalken
-      Protected bH = Int(9 * S), fillB = 0
+      Protected bH = Int(8 * S), fillB = 0
       RoundBox(ix, cy, iw, bH, bH / 2, bH / 2, Farbe\Linie)
       If *a\Status = #St_Fertig
         fillB = iw
@@ -445,7 +463,7 @@ Procedure AuftraegeFuellen(sofort.i = #False)
       If fillB > 0
         RoundBox(ix, cy, fillB, bH, bH / 2, bH / 2, balkenFarbe)
       EndIf
-      cy + bH + Int(10 * S)
+      cy + bH + Int(7 * S)
 
       ; Zeile 1: Quelle → Ziel
       DrawingFont(FontID(SchriftKlein))
@@ -456,7 +474,7 @@ Procedure AuftraegeFuellen(sofort.i = #False)
       EndIf
       ListeTextKurz(zeile1, iw, @k)
       DrawText(ix, cy, k\s, Farbe\TextGedimmt)
-      cy + kZH + Int(4 * S)
+      cy + kZH + Int(3 * S)
 
       ; Zeile 2: Zähler, Bytes, Tempo, Restzeit
       If *a\Status = #St_Wartet
@@ -474,18 +492,18 @@ Procedure AuftraegeFuellen(sofort.i = #False)
       EndIf
       ListeTextKurz(zeile2, iw, @k)
       DrawText(ix, cy, k\s, Farbe\Info)
-      cy + kZH + Int(4 * S)
+      cy + kZH + Int(3 * S)
 
       ; Zeile 3: Aktuelle Datei (während aktiv)
       If aktiv And aktuell <> ""
         ListeTextKurz("Aktuell: " + PfadName(aktuell), iw, @k)
         DrawText(ix, cy, k\s, Farbe\Text)
-        cy + kZH + Int(4 * S)
+        cy + kZH + Int(3 * S)
       EndIf
 
       ; Probleme (falls vorhanden)
       If pAnz > 0
-        cy + Int(4 * S)
+        cy + Int(3 * S)
         pIdx = 0
         ForEach probleme()
           pIdx + 1
@@ -500,11 +518,11 @@ Procedure AuftraegeFuellen(sofort.i = #False)
         EndIf
       EndIf
     EndIf
-    y + kH + Int(10 * S)
+    y + kH + Int(8 * S)
   Next
 
   ; Rollbalken bei vielen Aufträgen
-  If gesamtH > h
+  If gesamtH > h And rollB > 0
     rbH = MaxI(Int(28 * S), (h * h) / gesamtH)
     rbY = ((h - rbH) * AuftragScrollY) / MaxI(1, maxScroll)
     RoundBox(b - rollB + Int(2 * S), rbY, rollB - Int(4 * S), rbH, Int(3 * S), Int(3 * S), Farbe\Rollbalken)
@@ -515,10 +533,10 @@ EndProcedure
 Procedure AuftraegeFensterGroesse()
   If Not IsWindow(#Fenster_Auftraege) : ProcedureReturn : EndIf
   Protected w = WindowWidth(#Fenster_Auftraege), h = WindowHeight(#Fenster_Auftraege)
-  ResizeGadget(#G_ACanvas, 0, 0, w, MaxI(80, h - 42))
-  ResizeGadget(#G_ANacheinander, 12, h - 32, 210, 22)
-  ResizeGadget(#G_AErledigteWeg, 228, h - 35, 165, 26)
-  ResizeGadget(#G_ASchliessen, w - 142, h - 35, 130, 26)
+  ResizeGadget(#G_ACanvas, 0, 0, w, MaxI(60, h - 40))
+  ResizeGadget(#G_ANacheinander, 10, h - 30, 210, 22)
+  ResizeGadget(#G_AErledigteWeg, 226, h - 33, 165, 26)
+  ResizeGadget(#G_ASchliessen, w - 140, h - 33, 130, 26)
   AuftraegeFuellen(#True)
 EndProcedure
 
@@ -537,16 +555,17 @@ Procedure AuftraegeFensterOeffnen(aktivieren.i = #True)
     AuftraegeFuellen(#True)
     ProcedureReturn
   EndIf
-  Protected x = WindowX(#Fenster) + MaxI(20, (WindowWidth(#Fenster) - 660) / 2)
-  Protected y = WindowY(#Fenster) + MaxI(40, (WindowHeight(#Fenster) - 380) / 2)
-  OpenWindow(#Fenster_Auftraege, x, y, 660, 380, #APPNAME$ + " — Aufträge & Fortschritt", #PB_Window_SystemMenu | #PB_Window_SizeGadget, WindowID(#Fenster))
-  WindowBounds(#Fenster_Auftraege, 520, 220, #PB_Ignore, #PB_Ignore)
-  CanvasGadget(#G_ACanvas, 0, 0, 660, 338)
-  CheckBoxGadget(#G_ANacheinander, 12, 348, 210, 22, "Nacheinander (Warteschlange)")
+  Protected x = WindowX(#Fenster) + MaxI(20, (WindowWidth(#Fenster) - 620) / 2)
+  Protected y = WindowY(#Fenster) + 46
+  AuftragLetzteZielH = 0
+  OpenWindow(#Fenster_Auftraege, x, y, 620, 168, #APPNAME$ + " — Aufträge & Fortschritt", #PB_Window_SystemMenu | #PB_Window_SizeGadget, WindowID(#Fenster))
+  WindowBounds(#Fenster_Auftraege, 520, 124, #PB_Ignore, #PB_Ignore)
+  CanvasGadget(#G_ACanvas, 0, 0, 620, 128)
+  CheckBoxGadget(#G_ANacheinander, 10, 138, 210, 22, "Nacheinander (Warteschlange)")
   SetGadgetState(#G_ANacheinander, AuftragWarteschlange)
   GadgetToolTip(#G_ANacheinander, "Angehängte Kopier-/Verschiebeaufträge sauber nacheinander abarbeiten")
-  ButtonGadget(#G_AErledigteWeg, 228, 345, 165, 26, "Erledigte ausblenden")
-  ButtonGadget(#G_ASchliessen, 518, 345, 130, 26, "Im Hintergrund")
+  ButtonGadget(#G_AErledigteWeg, 226, 135, 165, 26, "Erledigte ausblenden")
+  ButtonGadget(#G_ASchliessen, 480, 135, 130, 26, "Im Hintergrund")
   GadgetToolTip(#G_ASchliessen, "Fenster schließen – laufende Aufträge arbeiten im Hintergrund weiter")
   AddWindowTimer(#Fenster_Auftraege, 2, 250)
   AuftragScrollY = 0 : *AuftragHover = 0
