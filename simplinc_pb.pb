@@ -3,7 +3,7 @@
 ; Ziel: genauer Ersatz für SimpliNC (nur macOS). Dateiaktionen laufen im Hintergrund (src/kern/auftraege.pbi).
 EnableExplicit
 
-#VERSION$ = "0.4.6"
+#VERSION$ = "0.4.7"
 #APPNAME$ = "SimpliNC PB"
 
 XIncludeFile "src/werkzeugkasten.pbi"

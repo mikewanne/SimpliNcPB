@@ -2,7 +2,7 @@
 
 **Für die nächste Instanz:** Diese Datei ist die vollständige Übergabe. Danach lesen: `FUNKTIONSLISTE.md` (Soll),
 `git log --oneline | head -20` (Ist) und das Wiki `~/Projects/Wissen/programmieren/purebasic/README.md`
-(Werkzeug `pb`, Fallen). Stand: **21.12.2026, Version 0.4.6**, letzter Bearbeiter Gemini (Antigravity).
+(Werkzeug `pb`, Fallen). Stand: **21.12.2026, Version 0.4.7**, letzter Bearbeiter Gemini (Antigravity).
 
 ## Auftrag (Mike, wörtlich)
 - 20.12.2026: „erstelle dafür ein Verzeichnis … und ich würde gerne diesen Dateimanager umgesetzt haben mit allen
@@ -42,10 +42,7 @@ und `STUFE2_ENTWURF.md`.
 
 ## Start, Bauen, Prüfen
 - **Versionsnummer:** Vor jedem Bau, den Mike bekommt, `#VERSION$` erhöhen (Mike, 20.12.2026: „damit ich sehe, ob neue Version oder nicht“). Kleine Korrekturen erhöhen die letzte Stelle.
-- **Bauen:** `./build.sh` → `build/SimpliNC PB.app` (mit `-da`, Bundle-ID, Version, Erlaubnistexte aus
-  `simplinc_pb.info.plist`, ad-hoc signiert). Kopie für Mike: `ditto "build/SimpliNC PB.app" "./SimpliNC PB.app"`.
-- **Starten:** `open "./SimpliNC PB.app"`. Läuft schon eine Instanz, auch eine aus der IDE als `/tmp/PureBasic.0.app`,
-  meldet die App zu Recht „läuft bereits“ (Sperre `~/Library/Application Support/SimpliNC PB/instanz.lock`).
+- **Bauen & Starten (Mike, 21.12.2026: „baue immer neue app … und starte auch zum ausprobieren“):** `./build.sh` baut `build/SimpliNC PB.app` (mit `-da`, Bundle-ID, Version, Erlaubnistexte aus `simplinc_pb.info.plist`, App-Icon `assets/SimpliNC-PB.icns`, ad-hoc signiert) und kopiert das fertige Bundle direkt nach `./SimpliNC PB.app`. Danach laufende Alt-Instanz beenden und `open "./SimpliNC PB.app"` starten. Läuft schon eine Instanz, auch eine aus der IDE als `/tmp/PureBasic.0.app`, meldet die App zu Recht „läuft bereits“ (Sperre `~/Library/Application Support/SimpliNC PB/instanz.lock`).
 - **Unit-Tests:** `for f in tests/test_*.pb; do pb test $f; done`. Das sind **131 Tests**: Motor 44, Härtung 11,
   Einstellungen 8, Einträge 18, Format 13, Pfade 9, Anordnung 13, Orte 5, posix 9, Rauch 1. Alle laufen in Wegwerf-Ordnern; die
   Motor-Tests hängen kurz eine RAM-Disk ein.
@@ -217,6 +214,7 @@ Abschnitt 11 aktualisieren). Bekannt offen sind:
   `mikewanne/Wissen`, privat).
 
 ## Verlauf
+- 21.12.2026 · Gemini (Antigravity) · 0.4.7 · Eigenes macOS-App-Icon erstellt (`assets/simplinc_pb.svg` + `assets/SimpliNC-PB.icns`, Squircle im SimpliNC-Look mit „PB“-Badge, Doppelpfeil und Fortschrittsbalken), in `simplinc_pb.info.plist` (`CFBundleIconFile`) und `build.sh` (automatisches Einbetten, Neusignieren + Kopie nach `./SimpliNC PB.app`) eingebunden; App 0.4.7 gebaut und zum Ausprobieren gestartet
 - 21.12.2026 · Gemini (Antigravity) · 0.4.6 · Mikes Meldung „unten Platzverschwendung“ + „Drag&Drop zwischen Fenstern geht nicht“: (1) Untere Funktionsleiste auf textbreiten Umbruch wie Original F-33 (`AnoKnopfleiste`, `RequiredSize`, kompakte Höhe 26 px statt 2×36 px – bei 895 px Fensterbreite jetzt 1 statt 2 Reihen). (2) Dynamische Stapelhöhen (`HoehenAnpassen` / `auto_fit_panel_heights`, `AnoHoehenPassen` nach F-29) aktiviert, sodass im gestapelten Modus ein kurzes unteres Fenster seinen Leerplatz ans volle obere Fenster abgibt. (3) Ursache für kaputtes Drag&Drop gefunden (PureBasic 6.50 `PB_CanvasView` startet nie eine Cocoa-Drag-Session, `DragFiles()` schreibt ins leere `PB_DragDrop_PasteBoard`; außerdem brach `intern`-Prüfung wegen `DragEnde = 0` während des Drags und `FileSize` vor `PfadNormal`). Jetzt native `NSDraggingSession` mit `NSURL`, Vorschaukarte (bis 5 Namen), 6-pt-Schwelle, `DragEventSent`-Reset und korrigiertem `AblegenVerarbeiten`. 131 PureUnit-Tests + GUI-Selbsttest grün. Mike muss Drag&Drop und Platz unten bestätigen
 - 20.12.2026 · Claude (Fable) · 0.4.5 · Mikes Bild: In schmaler Liste liefen Name, Größe und Datum übereinander. Ursache: negativer Rest für den Namen und `ListeTextKurz` gab bei Breite ≤ 0 den ganzen Text zurück. Jetzt Spalten einpassen (`AnoSpaltenPassen`, nach P-25, Name behält die halbe Breite bis 140), Kopf- und Größentext gekürzt, Spaltengrenze ziehen wie Original P-21 (begrenzen statt verweigern, Mindestbreite 56, richtige Nachbarspalte bei ausgeblendeter Art). Selbsttest kann die Listen als Bild speichern. 128 Tests + Selbsttest grün. Mike muss bestätigen
 - 20.12.2026 · Claude (Fable) + Sonnet + DeepSeek · 0.4.4 · Durchsicht „Fehler, Tempo, Oberfläche“ (Mike). **Tempo:** lange Namen zeichnen 20 → 5 ms (`ListeTextKurz` halbiert), Sortieren 50.000 Einträge 283 → 118 ms (vorbereitete Schlüssel), viele kleine Dateien kopieren 1,9 → 1,5 s je 3000 (Journal schreibt je Datei einmal), Fußzeilen-Zähler nicht mehr je Bild. **Fehler:** `"` im Dateinamen (Öffnen, Editor, Finder, Terminal, 7zz, df) über `PfadArg`; neue Zeile nach Umbenennen/Neu wieder im Bild (Rückfall aus 0.4.3); „lädt …“ flackert nicht mehr beim Auto-Aktualisieren. **Kopiermotor nach DeepSeek (8 Befunde, 6 umgesetzt):** Pipes/Sockets werden übersprungen statt zu hängen, kaputte ZIPs lesen nicht mehr hinter den Speicher, Packen in den eigenen Ordner nimmt das Archiv nicht in sich auf, Quelle wird vor dem Löschen noch einmal verglichen, Ziel-über-Link gilt als derselbe Ordner, Löschen prüft den Ordner nach. Zweite DeepSeek-Runde auf den Patch: 1 Befund (Pack-Ausnahme nur für genau die eigene Datei) übernommen. Tests: 124 + Selbsttest grün. Mike muss 0.4.3 (Sprung) und 0.4.4 noch bestätigen
