@@ -142,7 +142,7 @@ Fehlerfälle wie volles Ziel, fehlende Rechte und Ziel im Quellordner.
 
 ## Fahrplan ab 0.5.7 (Interview mit Mike 22.12.2026, genehmigt; nach jeder Version probiert Mike aus)
 Alles systemunabhängig (macOS und Linux). Die erste Linux-Fassung wurde als 0.5.5 vorgezogen.
-- **0.5.7 Seitenleiste:** Klick auf Laufwerke/Orte/Favoriten klappt ein und aus. Rechtsklick auf einen Ort: ausblenden; auf die
+- **0.5.7 Seitenleiste** (fertig 22.12.2026, von Mike bestätigt; „Suche an“ kommt erst mit 0.6 auf die Seite „Leistung“): Klick auf Laufwerke/Orte/Favoriten klappt ein und aus. Rechtsklick auf einen Ort: ausblenden; auf die
   Überschrift: Liste aller Orte mit Häkchen. Orte per Ziehen umsortieren. Breite automatisch nach längstem Namen (120–420, Ziehen
   am Rand schaltet ab). Knopfgröße „Automatisch“. Neue Einstellungsseite „Leistung“ (echte Symbole an, Ordnergrößen aus,
   Git-Stand an, Suche an, schonend kopieren; Schalter ziehen um, bestehende Werte bleiben). Info zählt große Ordner im Hintergrund fertig.

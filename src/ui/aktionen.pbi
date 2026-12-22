@@ -869,17 +869,78 @@ Procedure AktionUmbenennen()
   Gehe(Aktiv, *l\Pfad, IIfS(Bool(e = 0), neu, alt))
 EndProcedure
 
+; Zählt einen Ordner für das Info-Fenster fertig. Der Thread meldet nichts, das Fenster liest nur die Zwischenstände.
+; Hängt er an einem Netzlaufwerk, bleibt er samt Speicher in InfoZaehler() stehen, bis er von selbst endet (höchstens 3).
 Structure InfoZaehlung
   Pfad.s
-  *A.Auftrag
+  A.Auftrag
+  Fertig.i
+  Thread.i
 EndStructure
+Global NewList *InfoZaehler.InfoZaehlung()
 
 Procedure InfoZaehlThread(*z.InfoZaehlung)
-  AuftragZaehlen(*z\A, *z\Pfad)
+  AuftragZaehlen(@*z\A, *z\Pfad)
+  *z\Fertig = #True
+EndProcedure
+
+Procedure InfoAufraeumen()
+  ForEach *InfoZaehler()
+    If Not IsThread(*InfoZaehler()\Thread) : FreeStructure(*InfoZaehler()) : DeleteElement(*InfoZaehler()) : EndIf
+  Next
+EndProcedure
+
+Procedure.i InfoZaehlStart(pfad.s)
+  Protected *z.InfoZaehlung
+  InfoAufraeumen()
+  If ListSize(*InfoZaehler()) >= 3 : ProcedureReturn 0 : EndIf
+  *z = AllocateStructure(InfoZaehlung) : *z\Pfad = pfad
+  *z\Thread = CreateThread(@InfoZaehlThread(), *z)
+  If *z\Thread = 0 : FreeStructure(*z) : ProcedureReturn 0 : EndIf
+  AddElement(*InfoZaehler()) : *InfoZaehler() = *z
+  ProcedureReturn *z
+EndProcedure
+
+Procedure InfoZaehlEnde(*z.InfoZaehlung)
+  If *z = 0 : ProcedureReturn : EndIf
+  *z\A\Abbrechen = #True
+  WaitThread(*z\Thread, 300)
+  InfoAufraeumen()
+EndProcedure
+
+Procedure.s InfoZaehlText(*z.InfoZaehlung)
+  If *z = 0 : ProcedureReturn "Inhalt: nicht gezählt (frühere Zählungen hängen noch)" : EndIf
+  If *z\Fertig : ProcedureReturn "Inhalt: " + Str(*z\A\DateienGesamt) + " Dateien, " + FmtGroesse(*z\A\BytesGesamt) + " (" + DialogBytes(*z\A\BytesGesamt) + ")" : EndIf
+  ProcedureReturn "Inhalt: bisher " + Str(*z\A\DateienGesamt) + " Dateien, " + FmtGroesse(*z\A\BytesGesamt) + " – zählt noch …"
+EndProcedure
+
+; Info-Fenster; „{INHALT}“ im Text wird laufend durch den Zählstand ersetzt
+Procedure InfoDialog(text.s, *z.InfoZaehlung)
+  Protected ev, w = 520, h = 300, jetzt.s, alt.s, ende
+  DialogOeffnen("Info", w, h)
+  EditorGadget(#D_Text, 16, 14, w - 32, h - 66, #PB_Editor_ReadOnly | #PB_Editor_WordWrap)
+  ButtonGadget(#D_Knopf1, w - 134, h - 42, 118, 28, "OK", #PB_Button_Default)
+  AddKeyboardShortcut(#D_Fenster, #PB_Shortcut_Escape, 2) : AddKeyboardShortcut(#D_Fenster, #PB_Shortcut_Return, 1)
+  SetActiveGadget(#D_Knopf1)
+  Repeat
+    jetzt = ReplaceString(text, "{INHALT}", InfoZaehlText(*z), #PB_String_CaseSensitive, 1, 1)
+    If jetzt <> alt : SetGadgetText(#D_Text, jetzt) : alt = jetzt : EndIf
+    ev = WaitWindowEvent(200)
+    If ev = 0 : Continue : EndIf
+    If EventWindow() = #D_Fenster
+      Select ev
+        Case #PB_Event_CloseWindow, #PB_Event_Menu : ende = #True
+        Case #PB_Event_Gadget : If EventGadget() = #D_Knopf1 : ende = #True : EndIf
+      EndSelect
+    ElseIf DialogNebenbei And ev <> #PB_Event_CloseWindow
+      DialogNebenbei(ev)
+    EndIf
+  Until ende
+  DialogSchliessen()
 EndProcedure
 
 Procedure AktionInfo()
-  Protected *l.Liste = @Seite(Aktiv), p.s, st.SysStat, text.s, th, z.InfoZaehlung, a.Auftrag, rechte.s, i, m
+  Protected *l.Liste = @Seite(Aktiv), p.s, st.SysStat, text.s, *z.InfoZaehlung, rechte.s, i, m
   If *l\Cursor < 0 Or *l\Cursor >= *l\Anzahl : ProcedureReturn : EndIf
   If *l\Zeile(*l\Cursor)\Typ = #Typ_Hoch : p = *l\Pfad : Else : p = ListeEintragPfad(*l, @*l\Zeile(*l\Cursor)) : EndIf
   If Not SysInfo(p, @st)
@@ -894,14 +955,9 @@ Procedure AktionInfo()
   Select SysTyp(@st)
     Case #SYS_S_IFDIR
       text + "Art: Ordner" + #LF$
-      z\Pfad = p : z\A = @a
-      th = CreateThread(@InfoZaehlThread(), @z)
-      If th And WaitThread(th, 2000) = 0
-        a\Abbrechen = #True : WaitThread(th)
-        text + "Inhalt: mehr als " + Str(a\DateienGesamt) + " Dateien, über " + FmtGroesse(a\BytesGesamt) + " (Zählung nach 2 s beendet)" + #LF$
-      Else
-        text + "Inhalt: " + Str(a\DateienGesamt) + " Dateien, " + FmtGroesse(a\BytesGesamt) + " (" + DialogBytes(a\BytesGesamt) + ")" + #LF$
-      EndIf
+      text + "{INHALT}" + #LF$
+      *z = InfoZaehlStart(p)
+      If *z : WaitThread(*z\Thread, 60) : EndIf               ; kleine Ordner stehen sofort fertig da
     Case #SYS_S_IFLNK
       text + "Art: Verknüpfung (Symlink)" + #LF$ + "Zeigt auf: " + SysLinkZiel(p) + #LF$
     Default
@@ -918,7 +974,11 @@ Procedure AktionInfo()
   Next
   text + "Rechte: " + rechte
   DialogOffen = #True
-  DialogWahl("Info", text, "OK", "", "", "", 300)
+  If SysTyp(@st) = #SYS_S_IFDIR
+    InfoDialog(text, *z) : InfoZaehlEnde(*z)
+  Else
+    DialogWahl("Info", text, "OK", "", "", "", 300)
+  EndIf
   DialogOffen = #False
 EndProcedure
 

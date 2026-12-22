@@ -2,7 +2,7 @@
 
 **Für die nächste Instanz:** Diese Datei ist die vollständige Übergabe. Danach lesen: `FUNKTIONSLISTE.md` (Soll),
 `git log --oneline | head -20` (Ist) und das Wiki `~/Projects/Wissen/programmieren/purebasic/README.md`
-(Werkzeug `pb`, Fallen). Stand: **22.12.2026, Version 0.5.4**, letzter Bearbeiter Claude.
+(Werkzeug `pb`, Fallen). Stand: **22.12.2026, Version 0.5.7**, letzter Bearbeiter Claude.
 
 ## Auftrag (Mike, wörtlich)
 - 20.12.2026: „erstelle dafür ein Verzeichnis … und ich würde gerne diesen Dateimanager umgesetzt haben mit allen
@@ -43,10 +43,11 @@ und `STUFE2_ENTWURF.md`.
 ## Start, Bauen, Prüfen
 - **Versionsnummer:** Vor jedem Bau, den Mike bekommt, `#VERSION$` erhöhen (Mike, 20.12.2026: „damit ich sehe, ob neue Version oder nicht“). Kleine Korrekturen erhöhen die letzte Stelle.
 - **Bauen & Starten (Mike, 21.12.2026: „baue immer neue app … und starte auch zum ausprobieren“):** `./build.sh` baut `build/SimpliNC PB.app` (mit `-da`, Bundle-ID, Version, Erlaubnistexte aus `simplinc_pb.info.plist`, App-Icon `assets/SimpliNC-PB.icns`, ad-hoc signiert) und kopiert das fertige Bundle direkt nach `./SimpliNC PB.app`. Danach laufende Alt-Instanz beenden und `open "./SimpliNC PB.app"` starten. Läuft schon eine Instanz, auch eine aus der IDE als `/tmp/PureBasic.0.app`, meldet die App zu Recht „läuft bereits“ (Sperre `~/Library/Application Support/SimpliNC PB/instanz.lock`).
-- **Unit-Tests:** `for f in tests/test_*.pb; do pb test $f; done`. Das sind **230 Tests**: Motor 44, Archive 19, Einträge 18, Anordnung 15, Fehlerprotokoll 9, Fensterlage 9, Filterverlauf 8, Format 13, Tempo 13,
+- **Unit-Tests:** `for f in tests/test_*.pb; do pb test $f; done`. Das sind **245 Tests**: Motor 44, Leistenordnung 15, Archive 19, Einträge 18, Anordnung 15, Fehlerprotokoll 9, Fensterlage 9, Filterverlauf 8, Format 13, Tempo 13,
   Vorschau 13, Härtung 11, Einstellungen 9, Pfade 9, posix 9, Git 8, git-Aufruf 8, Ordnergrößen 8, Orte 6, Rauch 1. Alle laufen in
   Wegwerf-Ordnern; die Motor-Tests hängen kurz eine RAM-Disk ein.
-- **GUI-Selbsttest:** `./tests/selbsttest.sh`, 180 Prüfungen. Er baut die App und bedient sie selbst in einem Wegwerf-Ordner
+- **Linux vom Mac aus:** `./tests/linux_pruefen.sh alles` (Unit-Tests, Selbsttest, simulierte Maus; Näheres in `CLAUDE.md`).
+- **GUI-Selbsttest:** `./tests/selbsttest.sh`, 196 Prüfungen (Linux 174). Er baut die App und bedient sie selbst in einem Wegwerf-Ordner
   mit Wegwerf-Einstellungen: Navigation, Sortieren, Filter, Korb, Anordnung, Einstellungen, Cache, Kopieren, Konflikt,
   Verschieben, Papierkorb, Packen, Auspacken, automatisches Aktualisieren, keine Reste, Vorschau, Knöpfe, Symbole, Archive,
   Ziehen, Git-Stand, Ordnergrößen.
@@ -98,12 +99,13 @@ tests/                      PureUnit-Tests + selbsttest.sh
 FUNKTIONSLISTE.md           Soll: 475 Funktionen des Originals mit Fundstellen + Abgleich (Stand 0.3.0!)
 ```
 
-## Stand (0.5.4)
+## Stand (0.5.7)
 **Neu seit 0.4.23** (Selbsttest und Tests, nicht alles von Hand erprobt):
 - 0.4.24: selbst gezeichnete Knöpfe und Vektorsymbole (auch Seitenleiste).
 - 0.4.25: Datei- und Programmsymbole vom System, abschaltbar; ZIP, 7z, TAR, tar.gz, tar.bz2 mit Enter wie ein Ordner, nur lesend; herauskopieren, ansehen, öffnen; abschaltbar.
 - 0.4.26: beim Ziehen Zielrahmen und „Verschieben/Kopieren nach …“, Ordner springt nach 1 s auf; aus Archiven nur innerhalb der App ziehen.
 - 0.4.27: Git-Stand in der Fußzeile mit Menü (fetch, pull --ff-only, stash), abschaltbar; Ordnergrößen im Hintergrund, ab Werk aus.
+- 0.5.7: Seitenleiste: Gruppen klappen, Orte ausblenden (Rechtsklick), Orte und Favoriten mit der Maus umsortieren, automatische Breite; Knopfgröße „Automatisch“; Einstellungsseite „Leistung“; Info zählt große Ordner im Hintergrund fertig. Linux: Ziehen im eigenen Programm verschiebt jetzt wie auf dem Mac (bis 0.5.6 wurde kopiert), Rollen am Rand lag um die Menüzeile daneben.
 - 0.5.6: Einstellung „Anordnung“ (automatisch / immer nebeneinander / immer untereinander, `AutoAnordnung` 1/0/2). Automatik stapelt im Querformat erst unter etwa 950 statt 1390 Punkten, auf Hochkant-Monitoren wie bisher.
 - 0.5.5: Erste Linux-Fassung (Zorin OS 18.2). Behoben: ZIP mit Umlauten (Fehler im PureBasic-Packer), sichere Dateikennung auf ext4 (`sp_kennung`), Menüleiste/Eingabefelder im dunklen Schema, abgeschnittene Knopfreihe, Filter-Vorschlag. `linux_installieren.sh` übersetzt und legt Starter mit Icon an.
 - 0.5.4: Auf dem Hochkant-Monitor reagierten die gezeichneten Knöpfe nicht (seit 0.4.24) und Fensterlagen lagen 700 Punkte daneben. PureBasic rechnet y nach dem Monitor mit dem Fokus um. Lagen nur noch über `MacFensterY`/`MacFensterSetzen`; `tests/fensterlage_pruefen.sh` verbietet die alten Aufrufe. **Tests im Hintergrund zeigen solche Fehler nicht**, die App muss dafür vorn sein.

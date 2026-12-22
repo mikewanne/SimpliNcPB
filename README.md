@@ -30,7 +30,7 @@
 - 🚀 **Schneller Start:** Das Fenster ist im Mittel nach 0,25 s da, bei der Python-Version nach 0,49 s.
 - 🪶 **3,8 MB auf der Platte, 4 Dateien, keine mitgelieferten Bibliotheken.** Der Arbeitsspeicher ist nicht kleiner als bei der Python-Version (siehe unten).
 
-> **Stand 0.5.6:** läuft auf macOS mit Apple Silicon. Unter Linux gibt es eine erste Fassung: Sie übersetzt auf Zorin OS 18.2 (x86_64) und besteht dort alle Tests, ist im Alltag aber noch wenig erprobt. Das fertige Linux-Paket liegt unter [Releases](https://github.com/mikewanne/SimpliNcPB/releases).
+> **Stand 0.5.7:** läuft auf macOS mit Apple Silicon. Unter Linux gibt es eine erste Fassung: Sie übersetzt auf Zorin OS 18.2 (x86_64) und besteht dort alle Tests, ist im Alltag aber noch wenig erprobt. Das fertige Linux-Paket liegt unter [Releases](https://github.com/mikewanne/SimpliNcPB/releases).
 
 ---
 
@@ -113,7 +113,7 @@ Neben **Dunkel** (oben) und **System (hell/dunkel automatisch)** bringt SimpliNC
 
 PureBasic gibt es für macOS, Linux und Windows. Von selbst läuft diese App dort aber nicht: Vieles ist direkt für macOS geschrieben und muss je System ersetzt werden.
 
-**SimpliNC PB** ist dafür in Schichten getrennt. **Stand 0.5.6: erste Linux-Fassung.** Sie übersetzt auf Zorin OS 18.2 (x86_64, GTK 3) und besteht dort alle 230 Tests und den GUI-Selbsttest auf einem unsichtbaren Bildschirm. Im Alltag ist sie noch wenig erprobt; gedruckt wurde unter Linux noch nie, und die Zwei-Finger-Gesten sind nur für den Mac gebaut. Einrichten: fertiges Paket aus den [Releases](https://github.com/mikewanne/SimpliNcPB/releases) entpacken und `./linux_installieren.sh` starten (ab Ubuntu 24.04 / Zorin OS 18). Aus dem Quelltext geht es mit demselben Skript und PureBasic 6.50. Zu Windows gibt es keine Vorbereitung.
+**SimpliNC PB** ist dafür in Schichten getrennt. **Stand 0.5.7: erste Linux-Fassung.** Sie übersetzt auf Zorin OS 18.2 (x86_64, GTK 3) und besteht dort alle 245 Tests und den GUI-Selbsttest auf einem unsichtbaren Bildschirm. Im Alltag ist sie noch wenig erprobt; gedruckt wurde unter Linux noch nie, und die Zwei-Finger-Gesten sind nur für den Mac gebaut. Einrichten: fertiges Paket aus den [Releases](https://github.com/mikewanne/SimpliNcPB/releases) entpacken und `./linux_installieren.sh` starten (ab Ubuntu 24.04 / Zorin OS 18). Aus dem Quelltext geht es mit demselben Skript und PureBasic 6.50. Zu Windows gibt es keine Vorbereitung.
 
 | Schicht | Ordner | Stand |
 |---|---|---|
@@ -133,9 +133,9 @@ PureBasic gibt es für macOS, Linux und Windows. Von selbst läuft diese App dor
 - **Git-Stand in der Fußzeile:** Zweig und offene Änderungen, Menü für `fetch`, `pull --ff-only` und `stash` (abschaltbar).
 - **Ordnergrößen:** auf Wunsch im Hintergrund gezählt (ab Werk aus).
 - **Eigene Optik:** selbst gezeichnete Knöpfe und Vektorsymbole in den Farben des Schemas; echte Datei- und Programmsymbole vom System (abschaltbar).
-- **Seitenleiste & Filter:** Laufwerke (`/Volumes`), Orte, Favoriten, Speicherplatz-Anzeige, NFC-normalisierter Live-Filter (findet Umlaute zuverlässig auf APFS) mit Verlauf und grauem Vorschlag.
+- **Seitenleiste & Filter:** Laufwerke (`/Volumes`), Orte, Favoriten, Speicherplatz-Anzeige; Gruppen klappen ein und aus, Orte lassen sich ausblenden und mit der Maus umsortieren, die Breite folgt auf Wunsch dem längsten Namen; NFC-normalisierter Live-Filter (findet Umlaute zuverlässig auf APFS) mit Verlauf und grauem Vorschlag.
 - **Bedienung:** Maus (Umschalt+Klick/Ziehen-Markierungskorb, erster Klick in inaktives Fenster wirkt sofort), Tastatur (Pfeile, `Enter`, `Rücktaste`, `Tab`), Kontextmenü inkl. „Rückgängig“ für die letzte Verschiebung, Symlink, Paketinhalt und Terminal-/iTerm2-Start.
-- **Getestet:** **230 PureUnit-Unit-Tests** + automatischer **GUI-Selbsttest** (`./tests/selbsttest.sh`).
+- **Getestet:** **245 PureUnit-Unit-Tests** + automatischer **GUI-Selbsttest** (`./tests/selbsttest.sh`).
 
 ---
 
@@ -150,10 +150,10 @@ Voraussetzung: **PureBasic 6.50** (`/Applications/PureBasic.app`) und Xcode Comm
 # Starten
 open "./SimpliNC PB.app"
 
-# Alle 230 PureUnit-Tests ausführen (laufen isoliert in Wegwerf-Ordnern)
+# Alle 245 PureUnit-Tests ausführen (laufen isoliert in Wegwerf-Ordnern)
 for f in tests/test_*.pb; do pb test "$f"; done
 
-# Vollständiger GUI-Selbsttest (180 Prüfungen)
+# Vollständiger GUI-Selbsttest (196 Prüfungen)
 ./tests/selbsttest.sh
 ```
 
@@ -176,7 +176,7 @@ src/
                                 Archive, Git, Ordnergrößen
   plattform/                    POSIX-Systemschicht & macOS/Cocoa-Brücke, Linux/GTK-Gegenstücke
   ui/                           Themes, Knöpfe, Symbole, Dateiliste, Seitenleiste, Dialoge, Auftragsfenster, Kontextmenü
-tests/                          230 PureUnit-Tests + GUI-Selbsttest
+tests/                          245 PureUnit-Tests + GUI-Selbsttest
 ```
 
 ## Entstehung & Zusammenarbeit mit KI

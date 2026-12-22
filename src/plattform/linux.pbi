@@ -95,7 +95,7 @@ Procedure SysTextEditor(pfad.s, programm.s = "")
 EndProcedure
 
 Procedure MacAufbau(an.i) : EndProcedure
-Procedure.i MacMausFensterY(fenster.i) : ProcedureReturn DesktopMouseY() - WindowY(fenster, #PB_Window_InnerCoordinate) - MenuHeight() : EndProcedure
+Procedure.i MacMausFensterY(fenster.i) : ProcedureReturn DesktopMouseY() - WindowY(fenster, #PB_Window_InnerCoordinate) : EndProcedure      ; InnerCoordinate zählt unter Linux schon ab unter der Menüzeile (gemessen)
 Procedure.i MacFensterY(fenster.i) : ProcedureReturn WindowY(fenster) : EndProcedure
 Procedure MacFensterSetzen(fenster.i, x.i, y.i, b.i = #PB_Ignore, h.i = #PB_Ignore) : ResizeWindow(fenster, x, y, b, h) : EndProcedure
 Procedure.i MacAppAktiv() : ProcedureReturn Bool(GetActiveWindow() >= 0) : EndProcedure

@@ -1,0 +1,28 @@
+# SimpliNC PB – Kurzbeschreibung für KIs
+
+Nativer Dateimanager in PureBasic 6.50 für macOS und Linux. Dieses Repo ist **öffentlich**: keine Rechnernamen, Adressen,
+Zugangsdaten oder private Angaben hineinschreiben. Zuerst `HANDOFF.md` lesen, dann `UEBERGABE.md` (Aufbau, Entscheidungen)
+und `PLAN.md` (Fahrplan). Entwickelt wird nur auf dem Mac.
+
+## Prüfen (vor jedem Bau für Mike, auf beiden Systemen)
+- **Mac:** `pb check simplinc_pb.pb` · `for f in tests/test_*.pb; do pb test $f; done` · `./tests/selbsttest.sh` ·
+  `pb run tests/dialog_probe.pb` · `./tests/fensterlage_pruefen.sh`
+- **Linux, vom Mac aus:** `./tests/linux_pruefen.sh alles` überträgt, baut und startet Unit-Tests, Selbsttest und Mausprobe
+  gleichzeitig (rund 1 Minute). Einzeln: `bau`, `tests`, `selbsttest`, `maus`, `dialog 3 5` (Reiter fotografieren).
+  Fotos landen in `build/linux/` und werden **angesehen**. Den Rechner nennt `~/.config/simplinc-pb-linux`.
+
+## Mit simulierter Maus prüfen
+Der Selbsttest ruft Prozeduren direkt auf. Ob eine echte Maus sie überhaupt auslöst, zeigt er nicht. So blieb bis 0.5.6 unbemerkt,
+dass Linux auf dem Canvas kein `DragStart` meldet. Darum bekommt **jede neue Mausbedienung** einen Schritt in `maus()` in
+`tests/linux_pruefen.sh`: `xdotool` bewegt die Maus auf einem unsichtbaren Bildschirm, geprüft wird das Ergebnis
+(Einstellungsdatei, Dateien), nicht nur das Foto.
+- **Immer eingesperrt:** Die Mausprobe läuft unter `bwrap`, alles außer `/tmp` ist nur lesbar, `HOME` ist ein Wegwerf-Ordner.
+  Nie ohne diesen Schutz starten: Am 22.12.2026 lief eine Probe wegen eines falschen Dateinamens im echten Home-Ordner.
+- Auf dem Mac geht das nicht: Dort würde sich Mikes eigene Maus bewegen. Ziehen auf dem Mac probiert Mike selbst.
+
+## Feste Regeln
+- Vor jedem Bau für Mike `#VERSION$` erhöhen, dann `./build.sh`. Committen, pushen und veröffentlichen nur auf Auftrag.
+- Fensterlagen nur über `MacFensterY`/`MacFensterSetzen`/`MacMausFensterY`, nie `WindowY` direkt.
+- Gadgets nur im Hauptthread, kein verschachteltes `StartDrawing`, Quelltexte UTF-8 mit BOM.
+- Nie auf echten Daten testen, nie wirklich drucken. Änderungen an `src/kern/auftraege.pbi` nur mit Tests und Review.
+- Neue PureBasic-Erkenntnisse ins Wiki `~/Projects/Wissen/programmieren/purebasic/PROBLEME.md`, danach `~/bin/wissen-sichern`.

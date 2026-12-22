@@ -3,7 +3,7 @@
 ; Ziel: genauer Ersatz für SimpliNC (nur macOS). Dateiaktionen laufen im Hintergrund (src/kern/auftraege.pbi).
 EnableExplicit
 
-#VERSION$ = "0.5.6"
+#VERSION$ = "0.5.7"
 #APPNAME$ = "SimpliNC PB"
 
 XIncludeFile "src/werkzeugkasten.pbi"
@@ -13,6 +13,7 @@ XIncludeFile "src/kern/eintraege.pbi"
 XIncludeFile "src/kern/anordnung.pbi"
 XIncludeFile "src/kern/einstellungen.pbi"
 XIncludeFile "src/kern/orte.pbi"
+XIncludeFile "src/kern/leistenordnung.pbi"
 XIncludeFile "src/kern/leser.pbi"
 XIncludeFile "src/kern/cache.pbi"
 XIncludeFile "src/plattform/posix.pbi"
@@ -135,6 +136,10 @@ Enumeration MenuePunkte 100
   #MP_LeisteFavWeg
   #MP_LeisteFavHinzu
   #MP_LeisteAktualisieren
+  #MP_OrtWeg
+  #MP_OrteAlle
+  #MP_OrteFolgeWeg
+  #MP_LeisteAutoBreite
   #MP_ServerVerbinden
   #MP_ZielFenster0            ; Zielwahl: + Seite
   #MP_ZielFenster1
@@ -157,6 +162,7 @@ Enumeration MenuePunkte 100
 EndEnumeration
 #MP_Favorit = 1000          ; + Index
 #MP_FavoritWeg = 2000       ; + Index
+#MP_OrtHaken = 3000         ; + Index in OrteMenue()
 
 Global Einst.Einstellungen
 Global Dim Seite.Liste(2)          ; 0 links/oben, 1 rechts/unten, 2 Mitte (nur bei drei Fenstern/Ein-Fenster-Modus)
@@ -406,8 +412,20 @@ Procedure OrteThread(*o.OrteAuftrag)
   LeserZaehlen(-1)
 EndProcedure
 
+Declare Anordnen()
+Global LeisteWunschB.i                                    ; breiteste Zeile der Seitenleiste, 0 = noch nicht gemessen
+; Misst die breiteste Zeile neu und passt bei Bedarf das ganze Fenster an (nur bei automatischer Breite)
+Procedure LeisteBreiteAnpassen()
+  Protected alt = Einst\SeitenleisteBreite
+  If Not Einst\LeisteAuto Or Not Einst\ZeigeSeitenleiste : LeisteWunschB = 0 : ProcedureReturn : EndIf
+  LeisteWunschB = LeisteWunschBreite(@Leiste)
+  If LeisteWunschB > 0 And LoBreite(LeisteWunschB, WindowWidth(#Fenster)) <> alt : Anordnen() : EndIf
+EndProcedure
+
 Procedure OrteAnzeigen()
   CopyList(OrteStand(), Leiste\Orte())
+  LoOrdnen(Leiste\Orte(), Einst\OrteReihenfolge())
+  Leiste\OrteWeg = LoAusblenden(Leiste\Orte(), Einst\OrteAus()) : Leiste\Zu = Einst\LeisteZu
   If FotoModus()                                         ; Bilder für die Doku: keine Laufwerke und Dienste dieses Rechners
     ForEach Leiste\Orte()
       If (Leiste\Orte()\Gruppe = #Gruppe_Laufwerke And Leiste\Orte()\Pfad <> "/") Or FindString("|Sync (Syncthing)|Dropbox|", "|" + Leiste\Orte()\Name + "|") : DeleteElement(Leiste\Orte()) : EndIf
@@ -422,6 +440,7 @@ Procedure OrteAnzeigen()
   Next
   Leiste\AktuellerPfad = Seite(Aktiv)\Pfad
   LeisteZeichnen(@Leiste)
+  LeisteBreiteAnpassen()
 EndProcedure
 
 Procedure OrteStarten(nurWennNeu.i)
@@ -637,11 +656,13 @@ Procedure.i AnordnungGrenzen(*schmal.Integer, *breit.Integer)
   *breit\i = *schmal\i + MaxI(64, 4 * mm)
 EndProcedure
 
+Global KnopfB.i = 42                                      ; Kantenlänge bei Knopfgröße „auto“
 Procedure MitteKnoepfe(x.i, y.i, senkrecht.i, laenge.i)
   ; Reihenfolge wie SimpliNC: Stop · Kopieren · Verschieben | Anfang · Ende | Stern · Aufträge | Papierkorb | Zahnrad · Ansicht
   ; Bei schmalem/niedrigem Fenster schrumpfen erst Abstände, dann Knopfgröße, damit Zahnrad & Ansicht nie abgeschnitten werden.
   Protected Dim g.i(9), i, p, b = 42, h = 40, luecke = 6, abs = 14, rand = 8, dimHaupt, bedarf, rest
   If Einst\KnopfGroesse = "small" : b = 32 : h = 32 : EndIf
+  If Einst\KnopfGroesse = "auto" : b = KnopfB : h = KnopfB - 2 : EndIf
   dimHaupt = IIfI(senkrecht, h, b)
   bedarf = 2 * rand + 10 * dimHaupt + 9 * luecke + 4 * abs
   If laenge > 0 And bedarf > laenge
@@ -796,10 +817,12 @@ EndProcedure
 
 Procedure AnordnenInnen()
   If PfadEingabeSeite >= 0 : PfadEingabeSchliessen() : EndIf
-  MitteB = IIfI(Einst\ZeigeMittelsteg, IIfI(Bool(Einst\KnopfGroesse = "small"), 46, 50), 0)
+  KnopfB = LoKnopfGroesse(WindowHeight(#Fenster) - MenuHeight())
+  MitteB = IIfI(Einst\ZeigeMittelsteg, IIfI(Bool(Einst\KnopfGroesse = "small"), 46, IIfI(Bool(Einst\KnopfGroesse = "auto"), MaxI(46, KnopfB + 8), 50)), 0)
   Protected fb = WindowWidth(#Fenster), fh = WindowHeight(#Fenster) - MenuHeight(), lb, x0, w, h, lw, th, nutzH, schmal, breit, gewollt
   Protected Dim u.i(5), Dim uk.AnoKnopf(5), Dim h3.i(2), i, untenH, knopfH, zahl, y
   Static Dim versteckt.i(4)
+  If Einst\LeisteAuto And LeisteWunschB > 0 : Einst\SeitenleisteBreite = LoBreite(LeisteWunschB, fb) : EndIf      ; gemerkt: der nächste Start beginnt richtig
   lb = IIfI(Einst\ZeigeSeitenleiste, ClampI(Einst\SeitenleisteBreite, 120, 420), 0)
   HideGadget(#G_Leiste, Bool(lb = 0)) : HideGadget(#G_Filter, Bool(lb = 0)) : HideGadget(#G_Frei, Bool(lb = 0)) : HideGadget(#G_LeisteGriff, Bool(lb = 0))
   If lb
@@ -1009,6 +1032,7 @@ Procedure EinstLiveAnwenden(*neu.Einstellungen)
   EinstDialogUebernehmen(*neu, @Einst)
   If altAuto <> Einst\AutoAnordnung : ManuellAnordnung = -1 : EndIf
   ThemaAnwenden()
+  LeisteBreiteAnpassen()
   Anordnen()
   LeisteZeichnen(@Leiste)
   Titel()
@@ -1027,6 +1051,7 @@ Procedure EinstFensterOeffnen()
     EinstLiveHandler = 0
     If altAuto <> Einst\AutoAnordnung : ManuellAnordnung = -1 : EndIf
     ThemaAnwenden()
+    LeisteBreiteAnpassen()
     Anordnen()
     OrteNeu()
     Titel()
@@ -1040,6 +1065,7 @@ Procedure EinstFensterOeffnen()
     ManuellAnordnung = origManuell
     Anordnung = origAnordnung
     ThemaAnwenden()
+    LeisteBreiteAnpassen()
     Anordnen()
     LeisteZeichnen(@Leiste)
     Titel()
@@ -1087,9 +1113,68 @@ Procedure ServerVerbindenDialog()
   MeldungZeigen("Verbinde mit " + url + " (erscheint nach dem Einhängen automatisch links)", 5000)
 EndProcedure
 
+; --- Orte ein- und ausblenden, umsortieren ---
+Global NewList OrteMenue.s()                              ; Pfade zu den Häkchen im Menü
+
+Procedure OrteMenuePunkte()
+  Protected NewList alle.Ort(), i
+  CopyList(OrteStand(), alle()) : LoOrdnen(alle(), Einst\OrteReihenfolge())
+  ClearList(OrteMenue())
+  ForEach alle()
+    If alle()\Gruppe = #Gruppe_Orte And i < 900
+      AddElement(OrteMenue()) : OrteMenue() = alle()\Pfad
+      MenuItem(#MP_OrtHaken + i, ReplaceString(alle()\Name, "&", "&&"))
+      SetMenuItemState(#M_LeisteKontext, #MP_OrtHaken + i, Bool(Not LoEnthaelt(Einst\OrteAus(), alle()\Pfad)))
+      i + 1
+    EndIf
+  Next
+  MenuBar()
+  MenuItem(#MP_OrteAlle, "Alle Orte anzeigen") : DisableMenuItem(#M_LeisteKontext, #MP_OrteAlle, Bool(ListSize(Einst\OrteAus()) = 0))
+  MenuItem(#MP_OrteFolgeWeg, "Reihenfolge zurücksetzen") : DisableMenuItem(#M_LeisteKontext, #MP_OrteFolgeWeg, Bool(ListSize(Einst\OrteReihenfolge()) = 0))
+EndProcedure
+
+Procedure OrtZeigen(pfad.s, an.i)
+  LoZeigen(Einst\OrteAus(), pfad, an)
+  Speichern() : OrteAnzeigen()
+EndProcedure
+
+Procedure LeisteKlappen(gruppe.i)
+  Einst\LeisteZu ! (1 << gruppe)
+  Speichern() : OrteAnzeigen()
+  Leiste\Oben = ClampI(Leiste\Oben, 0, MaxI(0, Leiste\Inhaltshoehe - Int(GadgetHeight(#G_Leiste) * Leiste\S))) : LeisteZeichnen(@Leiste)
+EndProcedure
+
+; Gezogener Eintrag Leiste\KlickPfad soll vor vorPfad stehen ("" = ans Ende seiner Gruppe)
+Procedure LeisteUmsortieren(vorPfad.s)
+  Protected l.Lesezeichen, da
+  If Leiste\ZiehGruppe = #Gruppe_Orte
+    Protected NewList alle.Ort()
+    CopyList(OrteStand(), alle()) : LoOrdnen(alle(), Einst\OrteReihenfolge())
+    If Not LoVerschieben(alle(), Einst\OrteReihenfolge(), Leiste\KlickPfad, vorPfad) : ProcedureReturn : EndIf
+  Else
+    If Leiste\KlickPfad = vorPfad : ProcedureReturn : EndIf
+    ForEach Einst\Lesezeichen()
+      If Einst\Lesezeichen()\Pfad = Leiste\KlickPfad : CopyStructure(@Einst\Lesezeichen(), @l, Lesezeichen) : DeleteElement(Einst\Lesezeichen()) : da = #True : Break : EndIf
+    Next
+    If Not da : ProcedureReturn : EndIf
+    da = #False
+    ForEach Einst\Lesezeichen()
+      If vorPfad <> "" And Einst\Lesezeichen()\Pfad = vorPfad : InsertElement(Einst\Lesezeichen()) : da = #True : Break : EndIf
+    Next
+    If Not da : LastElement(Einst\Lesezeichen()) : AddElement(Einst\Lesezeichen()) : EndIf
+    CopyStructure(@l, @Einst\Lesezeichen(), Lesezeichen)
+  EndIf
+  Speichern() : OrteAnzeigen()
+EndProcedure
+
 Procedure LeisteKontextMenue()
   If IsMenu(#M_LeisteKontext) : FreeMenu(#M_LeisteKontext) : EndIf
   CreatePopupMenu(#M_LeisteKontext)
+  If Leiste\KontextKopf And Leiste\KontextGruppe = #Gruppe_Orte
+    OrteMenuePunkte()
+    DisplayPopupMenu(#M_LeisteKontext, WindowID(#Fenster))
+    ProcedureReturn
+  EndIf
   If Leiste\KontextPfad <> ""
     MenuItem(#MP_LeisteAktiv, "Im aktiven Fenster öffnen")
     If FensterZahl() = 2
@@ -1112,9 +1197,12 @@ Procedure LeisteKontextMenue()
     Else
       MenuBar()
       MenuItem(#MP_LeisteFavHinzu, "Als Favorit merken")
+      If Leiste\KontextGruppe = #Gruppe_Orte : MenuItem(#MP_OrtWeg, "„" + ReplaceString(Leiste\KontextName, "&", "&&") + "“ ausblenden") : EndIf
     EndIf
     MenuBar()
   EndIf
+  OpenSubMenu("Orte ein- und ausblenden") : OrteMenuePunkte() : CloseSubMenu()
+  MenuItem(#MP_LeisteAutoBreite, "Breite automatisch anpassen") : SetMenuItemState(#M_LeisteKontext, #MP_LeisteAutoBreite, Bool(Einst\LeisteAuto))
   MenuItem(#MP_LeisteAktualisieren, "Laufwerke aktualisieren")
   MenuItem(#MP_ServerVerbinden, "Mit Server verbinden …")
   DisplayPopupMenu(#M_LeisteKontext, WindowID(#Fenster))
@@ -1299,6 +1387,10 @@ Procedure MenueEreignis(m.i)
           Speichern() : OrteNeu()
         EndIf
       EndIf
+    Case #MP_OrtWeg : If Leiste\KontextPfad <> "" : OrtZeigen(Leiste\KontextPfad, #False) : MeldungZeigen("Ausgeblendet. Zurückholen: Rechtsklick auf „Orte“", 5000) : EndIf
+    Case #MP_OrteAlle : ClearList(Einst\OrteAus()) : Speichern() : OrteAnzeigen()
+    Case #MP_OrteFolgeWeg : ClearList(Einst\OrteReihenfolge()) : Speichern() : OrteAnzeigen()
+    Case #MP_LeisteAutoBreite : Einst\LeisteAuto = Bool(Not Einst\LeisteAuto) : LeisteBreiteAnpassen() : Speichern()
     Case #MP_LeisteAktualisieren : OrteNeu() : MeldungZeigen("Laufwerke aktualisiert", 2500)
     Case #MP_GitInfo To #MP_GitTerminal : GitMenueEreignis(m)
     Case #MP_ServerVerbinden : ServerVerbindenDialog()
@@ -1308,7 +1400,9 @@ Procedure MenueEreignis(m.i)
     Case #PB_Menu_Quit : Beenden = #True
     Default
       If KontextEreignis(m) : ProcedureReturn : EndIf
-      If m >= #MP_FavoritWeg And m < #MP_FavoritWeg + 999
+      If m >= #MP_OrtHaken And m < #MP_OrtHaken + 900
+        If SelectElement(OrteMenue(), m - #MP_OrtHaken) : OrtZeigen(OrteMenue(), LoEnthaelt(Einst\OrteAus(), OrteMenue())) : EndIf
+      ElseIf m >= #MP_FavoritWeg And m < #MP_FavoritWeg + 999
         If SelectElement(Einst\Lesezeichen(), m - #MP_FavoritWeg)
           DeleteElement(Einst\Lesezeichen()) : Speichern() : OrteNeu()
         EndIf
@@ -1323,7 +1417,7 @@ EndProcedure
 ; --- Drag & Drop ----------------------------------------------------------------------------------------------------
 ; Nach außen nur Kopieren (sonst könnte der Finder auf demselben Laufwerk verschieben – SimpliNC-Regel).
 ; Intern zwischen den Seiten: Verschieben, mit Option-Taste Kopieren. Von außen: immer Kopieren.
-Global DragQuelle.i = -1, DragText.s, DragEnde.q
+Global DragQuelle.i = -1, DragText.s, DragEnde.q, DragFilesLaeuft.i
 
 Declare AblegeRuecksetzen()
 Procedure DragBeendet(op.i)
@@ -1418,7 +1512,9 @@ Procedure ZiehenStarten(s.i)
     EndIf
     If EreignisProtokoll : PrintN("MacDragDateienStarten ok=" + Str(ok) + " für " + text) : EndIf
   CompilerElse
+    DragFilesLaeuft = #True                                  ; DragFiles kehrt erst nach dem Ablegen zurück
     Protected ergebnis = DragFiles(text, #PB_Drag_Copy)
+    DragFilesLaeuft = #False
     DragEnde = ElapsedMilliseconds()
     If EreignisProtokoll : PrintN("DragFiles Ergebnis " + Str(ergebnis) + " für " + text) : EndIf
   CompilerEndIf
@@ -1459,6 +1555,28 @@ Declare GriffVerfolgen()
 Procedure GriffDragStartGebunden()
   GriffNr = Bool(EventGadget() = #G_Griff2)
   GriffVerfolgen()
+EndProcedure
+
+; Umsortieren in der Seitenleiste: nach DragStart meldet macOS keine Mausbewegung mehr, darum per Zeitgeber verfolgen
+Procedure.i LeisteZiehY()
+  ProcedureReturn Int((MacMausFensterY(#Fenster) - GadgetY(#G_Leiste)) * Leiste\S)
+EndProcedure
+
+Procedure LeisteDragStartGebunden()
+  Protected y = Leiste\DruckY
+  If DialogOffen Or Leiste\ZiehPfad <> "" : ProcedureReturn : EndIf
+  If y < 0 : y = LeisteMausY(@Leiste, #Fenster) : EndIf        ; gezogen wird, was unter dem Druckpunkt lag
+  Leiste\DruckY = -1
+  If LeisteZiehStart(@Leiste, y) : AddWindowTimer(#Fenster, 11, 15) : EndIf
+EndProcedure
+
+Procedure LeisteZiehTakt()
+  Protected vor.String, mx = WindowMouseX(#Fenster)
+  LeisteZiehen(@Leiste, LeisteZiehY(), Bool(mx >= 0 And mx < GadgetWidth(#G_Leiste) + 30))
+  If Not MacMausGedrueckt()
+    RemoveWindowTimer(#Fenster, 11)
+    If LeisteZiehEnde(@Leiste, @vor) : LeisteUmsortieren(vor\s) : EndIf
+  EndIf
 EndProcedure
 
 Declare LeisteGriffVerfolgen()
@@ -1606,6 +1724,8 @@ Procedure AblegenVerarbeiten()
   Protected dragLaeuft.i = #False
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
     dragLaeuft = MacDragAktiv
+  CompilerElse
+    dragLaeuft = DragFilesLaeuft
   CompilerEndIf
   intern = Bool(DragQuelle >= 0 And normText = DragText And (dragLaeuft Or ElapsedMilliseconds() - DragEnde < 3000))
   If EreignisProtokoll : PrintN("Ablegen auf Gadget " + Str(g) + " intern " + Str(intern) + " Aktion " + Str(EventDropAction()) + " Dateien " + normText) : EndIf
@@ -1752,6 +1872,7 @@ Procedure LeisteGriffEreignis(typ.i)
         mx = WindowMouseX(#Fenster)
         maxB = MinI(420, MaxI(160, WindowWidth(#Fenster) - 340))
         If mx >= 0
+          Einst\LeisteAuto = #False                          ; wer selbst zieht, will diese Breite behalten
           Einst\SeitenleisteBreite = ClampI(mx, 120, maxB)
           Anordnen()
         EndIf
@@ -2027,6 +2148,77 @@ EndProcedure
 
 Global KleinWarten.q
 ; Kleinigkeiten aus 0.5.3
+; Seitenleiste: klappen, ausblenden, umsortieren, automatische Breite, Knopfgröße, Info-Zählung (mit erfundenen Orten)
+Procedure.i SelbsttestLeisteY(pfad.s)                    ; Mitte der Zeile, -1 = nicht sichtbar
+  ForEach Leiste\TrefferPfad()
+    If Leiste\TrefferPfad() = pfad : SelectElement(Leiste\TrefferY(), ListIndex(Leiste\TrefferPfad())) : ProcedureReturn Leiste\TrefferY() + Leiste\ZeileH / 2 : EndIf
+  Next
+  ProcedureReturn -1
+EndProcedure
+
+Procedure.s SelbsttestLeisteFolge(gruppe.i)
+  Protected t.s
+  ForEach Leiste\Orte()
+    If Leiste\Orte()\Gruppe = gruppe : t + Leiste\Orte()\Name + "," : EndIf
+  Next
+  ProcedureReturn t
+EndProcedure
+
+Procedure SelbsttestLeisteZug(von.s, nach.s, unten.i = #False)   ; zieht einen Eintrag über die obere (untere) Hälfte eines anderen
+  Protected vor.String, h = Leiste\ZeileH / 4
+  LeisteZiehStart(@Leiste, SelbsttestLeisteY(von))
+  LeisteZiehen(@Leiste, SelbsttestLeisteY(nach) + IIfI(unten, h, -h), #True)
+  If LeisteZiehEnde(@Leiste, @vor) : LeisteUmsortieren(vor\s) : EndIf
+EndProcedure
+
+Procedure SelbsttestLeiste(d.s)
+  Protected b, i, vor.String, *z.InfoZaehlung, t.s, NewList alteOrte.Ort(), NewList alteFav.Lesezeichen(), hoehe
+  CopyList(OrteStand(), alteOrte()) : CopyList(Einst\Lesezeichen(), alteFav())
+  ClearList(OrteStand()) : ClearList(Einst\Lesezeichen())
+  OrtHinzu(OrteStand(), "System", "/", #Gruppe_Laufwerke, #False)
+  For i = 1 To 4 : OrtHinzu(OrteStand(), StringField("Eins|Zwei|Drei|Vier", i, "|"), "/probe/" + Str(i), #Gruppe_Orte, #False) : Next
+  For i = 1 To 3 : AddElement(Einst\Lesezeichen()) : Einst\Lesezeichen()\Name = "F" + Str(i) : Einst\Lesezeichen()\Pfad = "/fav/" + Str(i) : Next
+  Einst\LeisteAuto = #True : OrteAnzeigen()
+  b = GadgetWidth(#G_Leiste) : hoehe = Leiste\Inhaltshoehe
+  Pruefe(Bool(b >= 120 And b < 190 And Einst\SeitenleisteBreite = b), "kurze Namen: Seitenleiste " + Str(b) + " Punkte breit")
+  LastElement(OrteStand()) : OrtHinzu(OrteStand(), "Ein ziemlich langer Ordnername zum Messen", "/probe/lang", #Gruppe_Orte, #False) : OrteAnzeigen()
+  Pruefe(Bool(GadgetWidth(#G_Leiste) > b + 80 And GadgetWidth(#G_Leiste) <= 420), "langer Name: Seitenleiste wächst auf " + Str(GadgetWidth(#G_Leiste)))
+  OrtZeigen("/probe/lang", #False)
+  Pruefe(Bool(SelbsttestLeisteY("/probe/lang") = -1 And GadgetWidth(#G_Leiste) = b), "ausgeblendet: weg und wieder schmal")
+  SelbsttestLeisteZug("/probe/4", "/probe/1")
+  Pruefe(Bool(SelbsttestLeisteFolge(#Gruppe_Orte) = "Vier,Eins,Zwei,Drei,"), "Ort nach oben gezogen (" + SelbsttestLeisteFolge(#Gruppe_Orte) + ")")
+  SelbsttestLeisteZug("/probe/4", "/probe/3", #True)
+  Pruefe(Bool(SelbsttestLeisteFolge(#Gruppe_Orte) = "Eins,Zwei,Drei,Vier,"), "und wieder ans Ende (" + SelbsttestLeisteFolge(#Gruppe_Orte) + ")")
+  SelbsttestLeisteZug("/fav/1", "/fav/2", #True)
+  Pruefe(Bool(SelbsttestLeisteFolge(#Gruppe_Favoriten) = "F2,F1,F3," And ListSize(Einst\Lesezeichen()) = 3), "Favoriten umsortiert (" + SelbsttestLeisteFolge(#Gruppe_Favoriten) + ")")
+  Pruefe(Bool(Not LeisteZiehStart(@Leiste, SelbsttestLeisteY("/"))), "Laufwerke lassen sich nicht ziehen")
+  LeisteZiehStart(@Leiste, SelbsttestLeisteY("/probe/1")) : LeisteZiehen(@Leiste, SelbsttestLeisteY("/probe/3"), #False)
+  Pruefe(Bool(Not LeisteZiehEnde(@Leiste, @vor) And Leiste\ZiehPfad = ""), "Loslassen außerhalb bricht ab")
+  SelectElement(Leiste\KopfY(), 1) : i = LeisteKopfBei(@Leiste, Leiste\KopfY() + 3) : LeisteKlappen(i)
+  Pruefe(Bool(i = #Gruppe_Orte And SelbsttestLeisteY("/probe/1") = -1 And SelbsttestLeisteY("/fav/1") > 0 And Leiste\Inhaltshoehe = hoehe - 4 * Leiste\ZeileH), "Klick auf „Orte“ klappt nur diese Gruppe ein")
+  LeisteKlappen(i)
+  Pruefe(Bool(SelbsttestLeisteY("/probe/1") > 0 And Einst\LeisteZu = 0), "zweiter Klick klappt sie wieder aus")
+  For i = 1 To 4 : LoZeigen(Einst\OrteAus(), "/probe/" + Str(i), #False) : Next : OrteAnzeigen()
+  Pruefe(Bool(ListSize(Leiste\KopfY()) = 3), "alle Orte ausgeblendet: Überschrift „Orte“ bleibt zum Zurückholen")
+  ClearList(Einst\OrteAus())
+  ; Knopfgröße automatisch
+  t = Einst\KnopfGroesse : Einst\KnopfGroesse = "auto"
+  ResizeWindow(#Fenster, #PB_Ignore, #PB_Ignore, 1300, 560) : Anordnen() : i = GadgetWidth(#G_Stop)
+  ResizeWindow(#Fenster, #PB_Ignore, #PB_Ignore, 1300, 800) : Anordnen()
+  Pruefe(Bool(i >= 28 And GadgetWidth(#G_Stop) > i + 6 And GadgetWidth(#G_Stop) + 4 <= MitteB), "Knöpfe wachsen mit der Fensterhöhe (" + Str(i) + " → " + Str(GadgetWidth(#G_Stop)) + ")")
+  Einst\KnopfGroesse = t
+  ; Info: Ordner wird fertig gezählt, Abbruch räumt auf
+  *z = InfoZaehlStart(d) : If *z : WaitThread(*z\Thread, 5000) : t = InfoZaehlText(*z) : EndIf : InfoZaehlEnde(*z)
+  Pruefe(Bool(FindString(t, "Inhalt: 1") = 1 And FindString(t, "Bytes)") And ListSize(*InfoZaehler()) = 0), "Info zählt den Ordner fertig (" + t + ")")
+  *z = InfoZaehlStart("/usr") : i = ElapsedMilliseconds() : InfoZaehlEnde(*z)
+  Pruefe(Bool(*z And ElapsedMilliseconds() - i < 600), "Info schließen bricht die Zählung ab (" + Str(ElapsedMilliseconds() - i) + " ms)")
+  CopyList(alteOrte(), OrteStand()) : CopyList(alteFav(), Einst\Lesezeichen()) : ClearList(Einst\OrteReihenfolge())
+  OrteAnzeigen()
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    If GetEnvironmentVariable("SIMPLINC_PB_VORSCHAU_FOTO") <> "" : LeisteKlappen(#Gruppe_Laufwerke) : MacFensterFoto(#Fenster, GetEnvironmentVariable("SIMPLINC_PB_VORSCHAU_FOTO") + "-leiste.png") : LeisteKlappen(#Gruppe_Laufwerke) : EndIf
+  CompilerEndIf
+EndProcedure
+
 Procedure SelbsttestKlein(schritt.i, d.s)
   Protected i, n, t.s, *l.Liste = @Seite(0), sicht.AnoRahmen, hoch, f
   Static alt.i, laenge.i
@@ -2125,6 +2317,7 @@ Procedure SelbsttestKlein(schritt.i, d.s)
         DialogSchliessen()
         MacFensterSetzen(#Fenster, i, n)
       EndIf
+    Case 20 : SelbsttestLeiste(d)
   EndSelect
 EndProcedure
 
@@ -2956,6 +3149,7 @@ Procedure Starten()
   BindGadgetEvent(#G_Griff2, @GriffDragStartGebunden(), #PB_EventType_DragStart)
   BindGadgetEvent(#G_Griff, @GriffDragStartGebunden(), #PB_EventType_DragStart)
   BindGadgetEvent(#G_LeisteGriff, @LeisteGriffDragStartGebunden(), #PB_EventType_DragStart)
+  BindGadgetEvent(#G_Leiste, @LeisteDragStartGebunden(), #PB_EventType_DragStart)
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
     MacDragEndeHandler = @DragBeendet()
   CompilerEndIf
@@ -3074,6 +3268,8 @@ Procedure Verarbeite(ev.i)
         SchirmTakt()
       ElseIf EventTimer() = 8
         LeisteGriffTakt()
+      ElseIf EventTimer() = 11
+        LeisteZiehTakt()
       ElseIf EventTimer() = 6
         RemoveWindowTimer(#Fenster, 6)
         TitelPilleZeichnen(#True)
@@ -3242,6 +3438,9 @@ Procedure Verarbeite(ev.i)
                 Case #LSA_Oeffnen
                   If Leiste\KlickPfad <> "" And VsAlle() : VsSchliessen() : EndIf
                   If Leiste\KlickPfad <> "" : Gehe(Aktiv, Leiste\KlickPfad) : FokusListe() : EndIf
+                Case #LSA_Ziehen : LeisteDragStartGebunden()
+                Case #LSA_Klappen
+                  LeisteKlappen(Leiste\KlickGruppe)
                 Case #LSA_Kontext
                   LeisteKontextMenue()
               EndSelect

@@ -94,7 +94,12 @@ Procedure Neben(ev.i)
           SetGadgetState(#EI_HoehenHand, 0) : SetGadgetState(#EI_VorschauOrt, 2) : SetGadgetState(#EI_Deutlich, 0) : SetGadgetState(#EI_EchteSymbole, 0) : SetGadgetState(#EI_ArchivOrdner, 0) : SetGadgetState(#EI_Git, 0) : SetGadgetState(#EI_OrdnerGroessen, 1)
           SetGadgetState(#EI_Abstand, 0) : PostEvent(#PB_Event_Gadget, #D_Fenster, #EI_Abstand)
         Case 4
-          Pruefe(Bool(CountGadgetItems(#EI_Reiter) = 6 And GetGadgetItemText(#EI_Reiter, 1) = "Fenster" And GetGadgetItemText(#EI_Reiter, 5) = "Programme"), "sechs Reiter")
+          Pruefe(Bool(CountGadgetItems(#EI_Reiter) = 7 And GetGadgetItemText(#EI_Reiter, 1) = "Fenster" And GetGadgetItemText(#EI_Reiter, 5) = "Leistung" And GetGadgetItemText(#EI_Reiter, 6) = "Programme"), "sieben Reiter")
+          CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+            Protected mindest.NSSize
+            CocoaMessage(@mindest, GadgetID(#EI_Reiter), "minimumSize")
+            Pruefe(Bool(mindest\width > 300 And mindest\width <= GadgetWidth(#EI_Reiter)), "alle Reiter passen nebeneinander (" + Str(mindest\width) + " von " + Str(GadgetWidth(#EI_Reiter)) + ")")
+          CompilerEndIf
         Case 5
           ; Systemschrift abhaken → lädt erst jetzt alle Systemschriften nach
           SetGadgetState(#EI_Thema, 3)                                   ; gruvbox
@@ -144,9 +149,9 @@ Procedure Neben(ev.i)
     Case 9                                        ; Ansehen
       If Tick = 1 : SetGadgetState(#EI_Reiter, Reiter) : EndIf
       CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
-        If GetEnvironmentVariable("SIMPLINC_PB_PROBE_FOTO") <> "" And Tick % 2 = 0 And Tick <= 12
+        If GetEnvironmentVariable("SIMPLINC_PB_PROBE_FOTO") <> "" And Tick % 2 = 0 And Tick <= 14
           MacFensterFoto(#D_Fenster, GetEnvironmentVariable("SIMPLINC_PB_PROBE_FOTO") + "-" + Str(Tick / 2 - 1) + ".png")
-          SetGadgetState(#EI_Reiter, Tick / 2)
+          If Tick / 2 < CountGadgetItems(#EI_Reiter) : SetGadgetState(#EI_Reiter, Tick / 2) : EndIf
         EndIf
       CompilerEndIf
       If Tick >= Halten * 4 : PostEvent(#PB_Event_CloseWindow, #D_Fenster, 0) : EndIf

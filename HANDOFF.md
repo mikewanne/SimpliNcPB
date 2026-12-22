@@ -1,7 +1,7 @@
 # HANDOFF — SimpliNcPB (`SimpliNC PB`)
 
-- **Date:** 2026-12-22 · **Version:** `0.5.6` · **Repo:** `https://github.com/mikewanne/SimpliNcPB` (MIT, public)
-- **Last request:** Mike (2026-12-22): build on Linux, record Linux errors in the wiki, put a desktop shortcut with icon on the Zorin machine. Done.
+- **Date:** 2026-12-22 · **Version:** `0.5.7` · **Repo:** `https://github.com/mikewanne/SimpliNcPB` (MIT, public)
+- **Last request:** Mike (2026-12-22): work through the open roadmap, extend the PureBasic wiki, publish the Linux build (done, `v0.5.6`); write the Linux/mouse test method into the project description (`CLAUDE.md`, done).
 
 ## Goal & decisions
 - **Objective:** Native PureBasic 6.50 (C-backend, arm64) replacement for Python/PySide6 `SimpliNC` (~3.3 MB app, 0 external libs, ~3.5 ms redraw for 1,000 files), keeping new modules Linux-portable (Zorin OS / Ubuntu).
@@ -43,11 +43,15 @@
   - `0.5.4`: on Macs with monitors of different height PureBasic converts y using the monitor that has the focus, so `WindowY`, `ResizeWindow(y)`, `OpenWindow(y)` and `GadgetY(#PB_Gadget_ScreenCoordinate)` were 700 pt off on Mike's portrait monitor. Every self-drawn button ignored clicks there (since `0.4.24`). Now `MacFensterY`/`MacFensterSetzen` (`mac.pbi`, stubs in `linux.pbi`), buttons use window coordinates (`KnopfFenster`), `FensterInsBild` pulls stored positions back on screen; `tests/fensterlage_pruefen.sh` forbids the old calls.
   - `0.5.5` (Linux): compiled with `pbcompilerc`; `posix_linux.pbi` uses `statx`, `Ino` is a mix of inode and birth time (`sp_kennung`, ext4 reuses inodes), overrides `iconv_open` (PureBasic's ZIP reader stops at the first umlaut); `LinThema()` GTK CSS; layout subtracts `MenuHeight()`; `DruckStarten` with `ausgabe` never prints on Linux; `linux_installieren.sh` builds and installs to `~/Programme/SimpliNcPB` + menu + desktop.
   - `0.5.6` (Mike's request): `Einst\AutoAnordnung` 0 = always side by side, 1 = automatic, 2 = always stacked (dropdown in settings → Fenster); automatic threshold about 950 pt on landscape monitors, unchanged (~1390 pt) on portrait ones.
+  - `0.5.7`: sidebar groups collapse (`Einst\LeisteZu` bit mask), hide places (`OrteAus`), reorder places/favourites (`OrteReihenfolge`, pure list logic in `src/kern/leistenordnung.pbi`; drag tracked by timer 11, start via DragStart on macOS and own 6 pt threshold `#LSA_Ziehen` on Linux), auto width (`LeisteAuto`, default on, dragging the edge turns it off), `KnopfGroesse = "auto"`, settings tab „Leistung“ (7 tabs, dialog 640/800 wide), info window counts in a thread (`InfoZaehl*`, max 3 hung workers). Linux fixes: `MacMausFensterY` no longer subtracts `MenuHeight()`; `DragFilesLaeuft` makes own drags count as internal (move, not copy).
 - **Deliberate limits:** archives are never modified; no nested archives; RAR and tar.xz not browsable.
 - **Key files:** `simplinc_pb.pb`, `build.sh`, `src/kern/{orte,leser,auftraege,anordnung}.pbi`, `src/plattform/{mac,posix}.pbi`, `src/ui/{liste,seitenleiste,einstellungen_dialog,aktionen,dialoge}.pbi`, `tests/{selbsttest.sh,dialog_probe.pb,test_orte.pb}`.
-- **Git & deployment:** up to `0.5.4` (`d3c42c5`) committed and pushed on 2026-12-22 (Mike's request). `0.5.5`+`0.5.6` committed, pushed and released (`v0.5.6`, Linux package) on 2026-12-22, Mike's request. Commits/pushes only on request. Local `./SimpliNC PB.app` is `0.5.6`; the same version is installed on the Zorin machine (project copy `~/Projects/SimpliNcPB` via rsync, edit only on the Mac).
+- **Git & deployment:** up to `0.5.4` (`d3c42c5`) committed and pushed on 2026-12-22 (Mike's request). `0.5.5`+`0.5.6` committed, pushed and released (`v0.5.6`, Linux package) on 2026-12-22, Mike's request. `0.5.7` likewise (`v0.5.7`) after Mike tried it. Commits/pushes only on request. Local `./SimpliNC PB.app` is `0.5.7`; the same version is installed on the Zorin machine (project copy `~/Projects/SimpliNcPB` via rsync, edit only on the Mac).
 
 ## Checks & blockers
+- **Verified (`0.5.7`):** 245 PureUnit tests, GUI self-test (macOS 196, Linux 174 checks), `dialog_probe.pb`, and on Linux a simulated-mouse run (`tests/linux_pruefen.sh maus`: reorder, collapse, drag a file between panes) under `bwrap`; photos of sidebar and dialogs viewed. Plan review `deepseek-flash`: verdict `revise`; worker limit and width clamp are in the code, path canonicalisation not adopted.
+- **Confirmed by Mike (`0.5.7`):** reordering, hiding and showing places.
+- **Unverified (`0.5.7`):** info window by hand, Linux with a real window manager.
 - **Verified (`0.5.6`):** 230 PureUnit tests and GUI self-test on macOS and on Zorin OS 18.2 (Xvfb, no window manager); installed desktop starter launched via `gio launch` in Xvfb, photos viewed.
 - **Review (`0.5.5`, `posix_linux.pbi`):** `deepseek-flash`, verdict `do not release`. Accepted: `iconv_open` override now only affects calls from our own executable. Not adopted: file handles instead of inode + birth time (collision needs same inode and same clock tick; without birth time it equals the previous inode check); fallback for kernels < 4.11.
 - **Unverified on Linux:** real desktop session, mouse dragging, dialogs by hand, several monitors, printing.
@@ -57,5 +61,4 @@
 - **Blockers:** None. `UEBERGABE.md` intentionally retained (active refs in `simplinc_pb.pb`, `PLAN.md`, `FUNKTIONSLISTE.md`, Wiki `README.md`).
 
 ## Next
-1. Mike tries `0.5.6` on Zorin; fix what he reports. Ask about commit/push.
-2. DeepSeek plan review (`--plan`) of the roadmap, then build `0.5.7` (sidebar).
+1. Build `0.6` search (see `PLAN.md`), then let Mike try it before `0.7`.

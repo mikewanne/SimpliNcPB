@@ -55,6 +55,7 @@ Enumeration EinstDialogGadgets 700
   #EI_Git
   #EI_OrdnerGroessen
   #EI_ArchivOrdner
+  #EI_LeisteAuto
   ; Knöpfe
   #EI_Abbrechen
   #EI_Speichern
@@ -73,6 +74,11 @@ Global EinstLiveHandler.EinstVorschauProto
 ; Layout des Reiters, der gerade gebaut wird (x/Breite der Gruppenrahmen, aktuelle Zeile, laufende Gruppe)
 Global ED_x.i, ED_b.i, ED_Y.i, ED_Top.i, ED_Rahmen.i, ED_Mess.i, ED_SchriftenGeladen.i
 #ED_LabelB = 128
+CompilerIf #PB_Compiler_OS = #PB_OS_MacOS             ; so breit, dass alle Reiter ohne Pfeile nebeneinander passen
+  #ED_FensterB = 640
+CompilerElse
+  #ED_FensterB = 800
+CompilerEndIf
 
 ; --- kleine Helfer -----------------------------------------------------------------------------------------------------
 
@@ -496,7 +502,8 @@ Procedure EinstSeiteFenster(*k.Einstellungen)
   EinstAuswahl(#EI_Knoepfe, "Knopfgröße")
   AddGadgetItem(#EI_Knoepfe, -1, "Klein")
   AddGadgetItem(#EI_Knoepfe, -1, "Groß")
-  SetGadgetState(#EI_Knoepfe, IIfI(Bool(*k\KnopfGroesse = "small"), 0, 1))
+  AddGadgetItem(#EI_Knoepfe, -1, "Automatisch nach Fensterhöhe")
+  SetGadgetState(#EI_Knoepfe, IIfI(Bool(*k\KnopfGroesse = "small"), 0, IIfI(Bool(*k\KnopfGroesse = "auto"), 2, 1)))
   EinstGruppeEnde()
 EndProcedure
 
@@ -508,7 +515,6 @@ Procedure EinstSeiteListe(*k.Einstellungen)
   AddGadgetItem(#EI_Abstand, -1, "Komfortabel")
   If *k\Kompakt : SetGadgetState(#EI_Abstand, 0) : ElseIf *k\Bequem : SetGadgetState(#EI_Abstand, 2) : Else : SetGadgetState(#EI_Abstand, 1) : EndIf
   EinstKasten(#EI_Hervorheben, "Ordner farblich hervorheben", *k\OrdnerHervorheben, "Ordnersymbol und Name in der Ordnerfarbe des Farbschemas.")
-  EinstKasten(#EI_EchteSymbole, "Echte Datei- und Programmsymbole anzeigen", *k\EchteSymbole, "Symbole wie im Finder. Aus: schlichte gezeichnete Symbole in den Farben des Farbschemas.")
   EinstGruppeEnde()
 
   EinstGruppe("Spalten")
@@ -518,7 +524,6 @@ Procedure EinstSeiteListe(*k.Einstellungen)
   CheckBoxGadget(#EI_Groesse, ED_x + 14 + #ED_LabelB + 80, ED_Y, 80, 22, "Größe") : SetGadgetState(#EI_Groesse, IIfI(Bool(*k\ZeigeGroesse <> 0), #PB_Checkbox_Checked, #PB_Checkbox_Unchecked))
   CheckBoxGadget(#EI_Datum, ED_x + 14 + #ED_LabelB + 170, ED_Y, 80, 22, "Datum") : SetGadgetState(#EI_Datum, IIfI(Bool(*k\ZeigeDatum <> 0), #PB_Checkbox_Checked, #PB_Checkbox_Unchecked))
   ED_Y + 32
-  EinstKasten(#EI_OrdnerGroessen, "Ordnergrößen im Hintergrund zählen", *k\OrdnerGroessen, "Erscheinen nach und nach in der Spalte Größe. Nicht für System-, Cloud- und Netzordner. macOS kann beim ersten Mal nach Zugriff auf geschützte Ordner fragen.")
   EinstGruppeEnde()
 
   EinstGruppe("Pfad und Zähler")
@@ -529,7 +534,6 @@ Procedure EinstSeiteListe(*k.Einstellungen)
   If *k\ZeigePfadzeilen : SetGadgetState(#EI_Pfadzeilen, 0) : ElseIf *k\PfadBeiDrei : SetGadgetState(#EI_Pfadzeilen, 1) : Else : SetGadgetState(#EI_Pfadzeilen, 2) : EndIf
   EinstKasten(#EI_PfadTitel, "Pfad des aktiven Fensters in der Titelleiste", *k\PfadImTitel)
   EinstKasten(#EI_Fusszeilen, "Fußzeile mit Zähler und freiem Speicher", *k\ZeigeFusszeilen, "Ohne Fußzeile steht der freie Speicher an der Stelle, die du darunter wählst.")
-  EinstKasten(#EI_Git, "Git-Stand in der Fußzeile anzeigen", *k\GitAnzeige, "In Git-Projekten: Zweig und Zahl der offenen Änderungen. Ein Klick darauf öffnet das Git-Menü.")
   EinstAuswahl(#EI_Frei, "Freier Speicher", "Wo der freie Speicher steht, wenn die Fußzeile aus ist. Ohne Seitenleiste immer in der Titelleiste.")
   AddGadgetItem(#EI_Frei, -1, "in der Titelleiste")
   AddGadgetItem(#EI_Frei, -1, "in der Seitenleiste")
@@ -541,8 +545,10 @@ EndProcedure
 Procedure EinstSeiteLeiste(*k.Einstellungen)
   EinstGruppe("Seitenleiste")
   EinstKasten(#EI_Leiste, "Seitenleiste anzeigen", *k\ZeigeSeitenleiste, "Linke Seitenleiste mit Laufwerken und Favoriten. Ein Klick navigiert immer das aktive Dateifenster dorthin — Ersatz für den Favoriten-Stern bei ausgeblendetem Mittelsteg.")
+  EinstKasten(#EI_LeisteAuto, "Breite automatisch an die Namen anpassen", *k\LeisteAuto, "Die Seitenleiste wird so breit wie der längste sichtbare Name. Ziehst du ihren Rand selbst, schaltet sich das aus.")
   EinstAuswahl(#EI_LeisteSchrift, "Schrift", "Eigene Schriftgröße für Laufwerke, Orte, Favoriten und den Schnellfilter in der Seitenleiste — unabhängig von der Schrift der Dateifenster.")
   EinstGroessenFuellen(#EI_LeisteSchrift, "Wie Programmschrift", *k\SeitenleisteSchrift)
+  EinstHinweis("Klick auf „Laufwerke“, „Orte“ oder „Favoriten“ klappt die Gruppe ein und aus. Rechtsklick auf „Orte“: einzelne Orte ein- und ausblenden. Orte und Favoriten lassen sich mit der Maus umsortieren.")
   EinstGruppeEnde()
 
   EinstGruppe("Schnellfilter")
@@ -557,13 +563,32 @@ EndProcedure
 Procedure EinstSeiteKopieren(*k.Einstellungen)
   Protected ordner.s = EinstProtokollOrdner()
   EinstGruppe("Kopieren und Verschieben")
-  EinstKasten(#EI_Schonend, "Schonend arbeiten (geringe Systemlast)", *k\Schonend)
   EinstKasten(#EI_Ablegen, "Beim Ziehen zwischen Fenstern auch auf Ordner ablegen" + #LF$ + "und Ordner nach 1 s Verweilen öffnen", *k\AufOrdnerAblegen, "", 2)
   EinstKasten(#EI_ArchivOrdner, "Archive mit Enter wie einen Ordner öffnen", *k\ArchivWieOrdner, "ZIP, 7z und TAR ansehen und einzelne Dateien herauskopieren. Aus: Enter öffnet das Archivprogramm.")
   EinstGruppeEnde()
   EinstGruppe("Fehlerprotokoll")
   EinstKasten(#EI_Protokoll, "Fehlerprotokoll schreiben (höchstens 5 Tage)", *k\Fehlerprotokoll, "Nur lokale Fehler, keine Dateiinhalte.")
   EinstFeld(#EI_ProtokollOrdner, "Protokollordner", ordner, "", ordner, #True)
+  EinstGruppeEnde()
+EndProcedure
+
+Procedure EinstSeiteLeistung(*k.Einstellungen)
+  EinstGruppe("Was im Hintergrund mitläuft")
+  EinstKasten(#EI_EchteSymbole, "Echte Datei- und Programmsymbole anzeigen", *k\EchteSymbole, "Symbole wie im Finder. Aus: schlichte gezeichnete Symbole in den Farben des Farbschemas.")
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    EinstHinweis("Kostet wenig. In Ordnern mit vielen Programmen erscheinen die Symbole etwas später.", 20)
+  CompilerElse
+    DisableGadget(#EI_EchteSymbole, #True)
+    EinstHinweis("Gibt es bisher nur auf dem Mac.", 20)
+  CompilerEndIf
+  EinstKasten(#EI_Git, "Git-Stand in der Fußzeile anzeigen", *k\GitAnzeige, "In Git-Projekten: Zweig und Zahl der offenen Änderungen. Ein Klick darauf öffnet das Git-Menü.")
+  EinstHinweis("Kostet wenig, und nur in Git-Projekten.", 20)
+  EinstKasten(#EI_OrdnerGroessen, "Ordnergrößen im Hintergrund zählen", *k\OrdnerGroessen, "Erscheinen nach und nach in der Spalte Größe. Nicht für System-, Cloud- und Netzordner. macOS kann beim ersten Mal nach Zugriff auf geschützte Ordner fragen.")
+  EinstHinweis("Kostet am meisten: Jeder Unterordner wird vollständig gelesen.", 20)
+  EinstGruppeEnde()
+  EinstGruppe("Kopieren und Verschieben")
+  EinstKasten(#EI_Schonend, "Schonend arbeiten (geringe Systemlast)", *k\Schonend)
+  EinstHinweis("Aufträge dauern länger, dafür bleibt der Rechner nebenbei flotter.", 20)
   EinstGruppeEnde()
 EndProcedure
 
@@ -641,7 +666,8 @@ Procedure EinstDialogLesen(*k.Einstellungen)
   *k\EchteSymbole = Bool(GetGadgetState(#EI_EchteSymbole) <> 0)
   *k\FensterDeutlich = Bool(GetGadgetState(#EI_Deutlich) <> 0)
   *k\VorschauFenster = ClampI(GetGadgetState(#EI_VorschauOrt), 0, 2)
-  *k\KnopfGroesse = IIfS(Bool(GetGadgetState(#EI_Knoepfe) = 0), "small", "large")
+  *k\KnopfGroesse = StringField("small|large|auto", ClampI(GetGadgetState(#EI_Knoepfe), 0, 2) + 1, "|")
+  *k\LeisteAuto = Bool(GetGadgetState(#EI_LeisteAuto) <> 0)
   *k\ZeigeMittelsteg = Bool(GetGadgetState(#EI_Mittelsteg) <> 0)
   *k\FensterAnzahl = GetGadgetState(#EI_Anzahl) + 1
   If *k\FensterAnzahl < 1 Or *k\FensterAnzahl > 3 : *k\FensterAnzahl = 2 : EndIf
@@ -690,6 +716,7 @@ Procedure EinstDialogUebernehmen(*von.Einstellungen, *nach.Einstellungen)
   *nach\FensterDeutlich = *von\FensterDeutlich
   *nach\VorschauFenster = *von\VorschauFenster
   *nach\KnopfGroesse = *von\KnopfGroesse
+  *nach\LeisteAuto = *von\LeisteAuto
   *nach\ZeigeMittelsteg = *von\ZeigeMittelsteg
   *nach\FensterAnzahl = *von\FensterAnzahl
   *nach\ZeigeSpaltenkoepfe = *von\ZeigeSpaltenkoepfe
@@ -733,6 +760,7 @@ Procedure.i EinstDialogGeaendert(*a.Einstellungen, *b.Einstellungen)
   If Bool(*a\FensterDeutlich <> 0) <> Bool(*b\FensterDeutlich <> 0) : ProcedureReturn #True : EndIf
   If *a\VorschauFenster <> *b\VorschauFenster : ProcedureReturn #True : EndIf
   If *a\KnopfGroesse <> *b\KnopfGroesse : ProcedureReturn #True : EndIf
+  If Bool(*a\LeisteAuto <> 0) <> Bool(*b\LeisteAuto <> 0) : ProcedureReturn #True : EndIf
   If Bool(*a\ZeigeMittelsteg <> 0) <> Bool(*b\ZeigeMittelsteg <> 0) : ProcedureReturn #True : EndIf
   If *a\FensterAnzahl <> *b\FensterAnzahl : ProcedureReturn #True : EndIf
   If Bool(*a\ZeigeSpaltenkoepfe <> 0) <> Bool(*b\ZeigeSpaltenkoepfe <> 0) : ProcedureReturn #True : EndIf
@@ -797,19 +825,19 @@ EndProcedure
 Procedure.i EinstDialog(*e.Einstellungen)
   Protected k.Einstellungen, altKopie.Einstellungen, startStand.Einstellungen, letzteVorschau.Einstellungen
   Protected datei.s, g, wahl, ergebnis = #False, seite, iw, ih, chrome, panelH, hoehenMax, winH
-  Protected Dim seitenH.i(5)
+  Protected Dim seitenH.i(6)
   CopyStructure(*e, @altKopie, Einstellungen)
   CopyStructure(*e, @k, Einstellungen)
   ED_SchriftenGeladen = #False
 
-  DialogOeffnen("SimpliNC PB — Einstellungen", 620, 700)
+  DialogOeffnen("SimpliNC PB — Einstellungen", #ED_FensterB, 700)
   AddKeyboardShortcut(#D_Fenster, #PB_Shortcut_Return, 1)
   AddKeyboardShortcut(#D_Fenster, #PB_Shortcut_Escape, 2)
   ED_Mess = TextGadget(#PB_Any, -3000, -3000, 20, 20, "")          ; Messgadget außerhalb des sichtbaren Bereichs
-  PanelGadget(#EI_Reiter, 18, 16, 584, 640)
+  PanelGadget(#EI_Reiter, 18, 16, #ED_FensterB - 36, 640)
 
-  For seite = 0 To 5
-    AddGadgetItem(#EI_Reiter, -1, StringField("Aussehen|Fenster|Dateiliste|Seitenleiste|Kopieren|Programme", seite + 1, "|"))
+  For seite = 0 To 6
+    AddGadgetItem(#EI_Reiter, -1, StringField("Aussehen|Fenster|Dateiliste|Seitenleiste|Kopieren|Leistung|Programme", seite + 1, "|"))
     iw = GetGadgetAttribute(#EI_Reiter, #PB_Panel_ItemWidth)
     ih = GetGadgetAttribute(#EI_Reiter, #PB_Panel_ItemHeight)
     ED_x = 14 : ED_b = iw - 28 : ED_Y = 14
@@ -819,7 +847,8 @@ Procedure.i EinstDialog(*e.Einstellungen)
       Case 2 : EinstSeiteListe(@k)
       Case 3 : EinstSeiteLeiste(@k)
       Case 4 : EinstSeiteKopieren(@k)
-      Case 5 : EinstSeiteProgramme(@k)
+      Case 5 : EinstSeiteLeistung(@k)
+      Case 6 : EinstSeiteProgramme(@k)
     EndSelect
     seitenH(seite) = ED_Y + 2
   Next
@@ -829,7 +858,7 @@ Procedure.i EinstDialog(*e.Einstellungen)
 
   ; Fensterhöhe = höchster fester Reiter (wie im Original, das keine feste Höhe hat), begrenzt auf den Bildschirm
   hoehenMax = 0
-  For seite = 0 To 5
+  For seite = 0 To 6
     If seitenH(seite) > hoehenMax : hoehenMax = seitenH(seite) : EndIf
   Next
   panelH = hoehenMax + chrome
@@ -840,8 +869,8 @@ Procedure.i EinstDialog(*e.Einstellungen)
   ResizeGadget(#EI_Reiter, #PB_Ignore, #PB_Ignore, #PB_Ignore, panelH)
   DialogInsBild(#D_Fenster, DialogHaupt, winH)
 
-  ButtonGadget(#EI_Abbrechen, 394, 16 + panelH + 12, 100, 28, "Abbrechen")
-  ButtonGadget(#EI_Speichern, 502, 16 + panelH + 12, 100, 28, "Speichern", #PB_Button_Default)
+  ButtonGadget(#EI_Abbrechen, #ED_FensterB - 226, 16 + panelH + 12, 100, 28, "Abbrechen")
+  ButtonGadget(#EI_Speichern, #ED_FensterB - 118, 16 + panelH + 12, 100, 28, "Speichern", #PB_Button_Default)
   SetActiveGadget(#EI_Speichern)
   EinstVorschauZeichnen()
 

@@ -1,5 +1,5 @@
 ﻿; seitenleiste.pbi – Seitenleiste auf einem CanvasGadget: Laufwerke, Orte, Favoriten (Claude, 20.12.2026)
-; Linksklick öffnet in der aktiven Seite (#LSA_Oeffnen), Rechtsklick meldet den getroffenen Eintrag (#LSA_Kontext).
+; Linksklick öffnet in der aktiven Seite (#LSA_Oeffnen) oder klappt eine Gruppe (#LSA_Klappen), Rechtsklick meldet den getroffenen Eintrag (#LSA_Kontext).
 ; Filterfeld und Frei-Anzeige sind fertige Gadgets darunter (StringGadget/TextGadget) und gehören dem Hauptprogramm.
 EnableExplicit
 
@@ -7,6 +7,8 @@ Enumeration LeisteAktion
   #LSA_Nichts
   #LSA_Oeffnen
   #LSA_Kontext
+  #LSA_Klappen
+  #LSA_Ziehen
 EndEnumeration
 
 Global SchriftLeiste.Schrift              ; eigene Schrift der Seitenleiste (0 = wie Programm)
@@ -30,6 +32,18 @@ Structure Seitenleiste
   List TrefferName.s()
   List TrefferGruppe.i()
   Inhaltshoehe.i
+  List KopfY.i()            ; Gruppenköpfe der letzten Zeichnung
+  List KopfGruppe.i()
+  Zu.i                      ; eingeklappte Gruppen (Bit = #Gruppe_*)
+  OrteWeg.i                 ; so viele Orte sind ausgeblendet (dann bleibt der Kopf „Orte“ immer stehen)
+  KontextKopf.i             ; Rechtsklick traf einen Gruppenkopf
+  KlickGruppe.i
+  HoverKopf.i               ; -1 = keiner, sonst #Gruppe_*
+  ZiehPfad.s                ; "" = es wird nichts gezogen
+  ZiehGruppe.i
+  ZiehVor.i                 ; Einfügestelle: vor diesem Treffer (0-basiert); -1 = ungültig
+  DruckY.i                  ; hier wurde die Maustaste gedrückt, -1 = nicht gedrückt
+  ZiehEnde.q                ; Zeitpunkt des letzten Loslassens (der folgende Klick gilt nicht)
 EndStructure
 
 Procedure LeisteNeu(*b.Seitenleiste, gadget.i)
@@ -38,6 +52,26 @@ Procedure LeisteNeu(*b.Seitenleiste, gadget.i)
   *b\MausEinheit = -1
   *b\HoverIndex = -1
   *b\KontextGruppe = -1
+  *b\HoverKopf = -1
+  *b\ZiehVor = -1
+  *b\DruckY = -1
+EndProcedure
+
+; Breiteste sichtbare Zeile in Punkten (für die automatische Breite); 0 = nicht messbar
+Procedure.i LeisteWunschBreite(*b.Seitenleiste)
+  Protected S.d, m, t
+  If Not IsGadget(*b\Gadget) : ProcedureReturn 0 : EndIf
+  If Not StartDrawing(CanvasOutput(*b\Gadget)) : ProcedureReturn 0 : EndIf
+  S = OutputWidth() / MaxD(1, GadgetWidth(*b\Gadget)) : If S < 1 : S = 1 : EndIf
+  DrawingFont(IIfI(Bool(SchriftLeiste\Id <> 0), SchriftLeiste\Id, SchriftNormal\Id))
+  m = TextWidth("Laufwerke") + Int(48 * S)
+  ForEach *b\Orte()
+    If *b\Zu & (1 << *b\Orte()\Gruppe) : Continue : EndIf
+    t = TextWidth(*b\Orte()\Name) + Int(47 * S)                     ; Symbol links, Rand rechts (siehe LeisteZeichnen)
+    If t > m : m = t : EndIf
+  Next
+  StopDrawing()
+  ProcedureReturn Int(m / S) + 2
 EndProcedure
 
 Procedure.s LeisteTextKurz(text.s, maxB.i)
@@ -79,9 +113,15 @@ Structure LeisteZeichen
   Farbe.i
 EndStructure
 
+Structure LeisteDreieck
+  Y.i
+  Zu.i
+  Farbe.i
+EndStructure
+
 Procedure LeisteZeichnen(*b.Seitenleiste)
   Protected S.d, y, h, gruppe, g, titel.s, w, aktiv, idx, anzeige.s, ruhig, gr
-  Protected NewList z.LeisteZeichen()
+  Protected NewList z.LeisteZeichen(), NewList d.LeisteDreieck(), linie = -1, letztY
   If Not IsGadget(*b\Gadget) : ProcedureReturn : EndIf
   If Not StartDrawing(CanvasOutput(*b\Gadget)) : ProcedureReturn : EndIf
   w = OutputWidth()
@@ -92,7 +132,7 @@ Procedure LeisteZeichnen(*b.Seitenleiste)
   DrawingFont(IIfI(Bool(SchriftLeiste\Id <> 0), SchriftLeiste\Id, SchriftNormal\Id))
   h = TextHeight("Ägy") + Int(10 * S)
   *b\ZeileH = h
-  ClearList(*b\TrefferY()) : ClearList(*b\TrefferPfad()) : ClearList(*b\TrefferName()) : ClearList(*b\TrefferGruppe())
+  ClearList(*b\TrefferY()) : ClearList(*b\TrefferPfad()) : ClearList(*b\TrefferName()) : ClearList(*b\TrefferGruppe()) : ClearList(*b\KopfY()) : ClearList(*b\KopfGruppe())
   y = Int(6 * S) - *b\Oben
   ruhig = ThemaMischen(Farbe\TextGedimmt, Farbe\Akzent, 0.55)
   idx = 0
@@ -102,15 +142,20 @@ Procedure LeisteZeichnen(*b.Seitenleiste)
       Case #Gruppe_Orte : titel = "Orte"
       Default : titel = "Favoriten"
     EndSelect
-    gruppe = #False
+    gruppe = Bool(g = #Gruppe_Orte And *b\OrteWeg > 0)
+    If Not gruppe
+      ForEach *b\Orte()
+        If *b\Orte()\Gruppe = g : gruppe = #True : Break : EndIf
+      Next
+    EndIf
+    If Not gruppe : Continue : EndIf
+    If *b\HoverKopf = g : RoundBox(Int(6 * S), y, w - Int(12 * S), h, Int(5 * S), Int(5 * S), Farbe\Hover) : EndIf
+    DrawText(Int(12 * S), y + (h - TextHeight("Ä")) / 2, LeisteTextKurz(titel, w - Int(40 * S)), Farbe\Gruppe)
+    AddElement(*b\KopfY()) : *b\KopfY() = y : AddElement(*b\KopfGruppe()) : *b\KopfGruppe() = g
+    AddElement(d()) : d()\Y = y : d()\Zu = Bool(*b\Zu & (1 << g)) : d()\Farbe = Farbe\Gruppe
+    y + h
     ForEach *b\Orte()
-      If *b\Orte()\Gruppe <> g : Continue : EndIf
-      If Not gruppe
-        DrawingFont(IIfI(Bool(SchriftLeiste\Id <> 0), SchriftLeiste\Id, SchriftNormal\Id))
-        DrawText(Int(12 * S), y + Int(6 * S), LeisteTextKurz(titel, w - Int(20 * S)), Farbe\Gruppe)
-        y + h
-        gruppe = #True
-      EndIf
+      If *b\Orte()\Gruppe <> g Or *b\Zu & (1 << g) : Continue : EndIf
       aktiv = Bool(PfadNormal(*b\Orte()\Pfad) = PfadNormal(*b\AktuellerPfad))
       If aktiv
         RoundBox(Int(6 * S), y, w - Int(12 * S), h, Int(5 * S), Int(5 * S), Farbe\Auswahl)
@@ -123,6 +168,10 @@ Procedure LeisteZeichnen(*b.Seitenleiste)
         AddElement(z())
         z()\Nr = LeisteSymbol(g, *b\Orte()\Name, *b\Orte()\Pfad) : z()\Y = y : z()\Farbe = IIfI(aktiv, Farbe\CursorText, ruhig)
       EndIf
+      If *b\ZiehPfad <> "" And g = *b\ZiehGruppe
+        If idx = *b\ZiehVor : linie = y : EndIf
+        letztY = y + h : If idx + 1 = *b\ZiehVor : linie = letztY : EndIf
+      EndIf
       AddElement(*b\TrefferY()) : *b\TrefferY() = y
       AddElement(*b\TrefferPfad()) : *b\TrefferPfad() = *b\Orte()\Pfad
       AddElement(*b\TrefferName()) : *b\TrefferName() = *b\Orte()\Name
@@ -130,14 +179,23 @@ Procedure LeisteZeichnen(*b.Seitenleiste)
       idx + 1
       y + h
     Next
-    If gruppe : y + Int(4 * S) : EndIf
+    y + Int(4 * S)
   Next
+  If linie >= 0 : RoundBox(Int(8 * S), linie - Int(1 * S), w - Int(16 * S), MaxI(2, Int(3 * S)), Int(1 * S), Int(1 * S), Farbe\Akzent) : EndIf
   *b\Inhaltshoehe = y + *b\Oben
   StopDrawing()
   gr = Int(17 * S)
-  If ListSize(z()) And StartVectorDrawing(CanvasVectorOutput(*b\Gadget, #PB_Unit_Pixel))
+  If (ListSize(z()) Or ListSize(d())) And StartVectorDrawing(CanvasVectorOutput(*b\Gadget, #PB_Unit_Pixel))
     ForEach z()
       SymbolMalen(z()\Nr, Int(13 * S), z()\Y + (h - gr) / 2, gr, z()\Farbe, 1.6, Bool(z()\Nr = #Sym_Stern))
+    Next
+    ForEach d()                                              ; Klappdreieck rechts im Gruppenkopf: › zu, ⌄ offen
+      If d()\Zu
+        MovePathCursor(w - 20 * S, d()\Y + h / 2 - 4 * S) : AddPathLine(w - 16 * S, d()\Y + h / 2) : AddPathLine(w - 20 * S, d()\Y + h / 2 + 4 * S)
+      Else
+        MovePathCursor(w - 22 * S, d()\Y + h / 2 - 2 * S) : AddPathLine(w - 18 * S, d()\Y + h / 2 + 2 * S) : AddPathLine(w - 14 * S, d()\Y + h / 2 - 2 * S)
+      EndIf
+      VectorSourceColor(d()\Farbe | $FF000000) : StrokePath(1.6 * S, #PB_Path_RoundEnd | #PB_Path_RoundCorner)
     Next
     StopVectorDrawing()
   EndIf
@@ -168,12 +226,71 @@ Procedure.i LeisteTrefferBei(*b.Seitenleiste, my.i)
   ProcedureReturn -1
 EndProcedure
 
+; Gruppe des getroffenen Gruppenkopfs oder -1
+Procedure.i LeisteKopfBei(*b.Seitenleiste, my.i)
+  ForEach *b\KopfY()
+    If my >= *b\KopfY() And my < *b\KopfY() + *b\ZeileH
+      SelectElement(*b\KopfGruppe(), ListIndex(*b\KopfY())) : ProcedureReturn *b\KopfGruppe()
+    EndIf
+  Next
+  ProcedureReturn -1
+EndProcedure
+
+; Beginnt das Umsortieren mit dem Eintrag unter my (nur Orte und Favoriten). Rückgabe: #True = es wird gezogen.
+Procedure.i LeisteZiehStart(*b.Seitenleiste, my.i)
+  Protected idx = LeisteTrefferBei(*b, my)
+  *b\ZiehPfad = "" : *b\ZiehVor = -1
+  If idx < 0 : ProcedureReturn #False : EndIf
+  SelectElement(*b\TrefferPfad(), idx) : SelectElement(*b\TrefferGruppe(), idx)
+  If *b\TrefferGruppe() = #Gruppe_Laufwerke : ProcedureReturn #False : EndIf
+  *b\ZiehPfad = *b\TrefferPfad() : *b\ZiehGruppe = *b\TrefferGruppe()
+  ProcedureReturn #True
+EndProcedure
+
+; Einfügestelle beim Ziehen aus my bestimmen: Grenze in der Gruppe, die am nächsten liegt; weit daneben = ungültig
+Procedure LeisteZiehen(*b.Seitenleiste, my.i, innerhalb.i)
+  Protected idx, vor = -1, erster = -1, letzter = -1, yErster, yLetzter, h = *b\ZeileH
+  If *b\ZiehPfad = "" : ProcedureReturn : EndIf
+  ForEach *b\TrefferY()
+    idx = ListIndex(*b\TrefferY()) : SelectElement(*b\TrefferGruppe(), idx)
+    If *b\TrefferGruppe() <> *b\ZiehGruppe : Continue : EndIf
+    If erster < 0 : erster = idx : yErster = *b\TrefferY() : EndIf
+    letzter = idx : yLetzter = *b\TrefferY()
+    If vor < 0 And my < *b\TrefferY() + h / 2 : vor = idx : EndIf
+  Next
+  If erster >= 0 And vor < 0 : vor = letzter + 1 : EndIf
+  If Not innerhalb Or erster < 0 Or my < yErster - h Or my > yLetzter + 2 * h : vor = -1 : EndIf
+  If vor <> *b\ZiehVor : *b\ZiehVor = vor : LeisteZeichnen(*b) : EndIf
+EndProcedure
+
+; Beendet das Ziehen. Rückgabe #True: *b\KlickPfad soll vor *vor\s ("" = ans Ende) der Gruppe *b\ZiehGruppe.
+Procedure.i LeisteZiehEnde(*b.Seitenleiste, *vor.String)
+  Protected ok = #False
+  *vor\s = ""
+  If *b\ZiehPfad <> "" And *b\ZiehVor >= 0
+    ok = #True : *b\KlickPfad = *b\ZiehPfad
+    If SelectElement(*b\TrefferGruppe(), *b\ZiehVor) And *b\TrefferGruppe() = *b\ZiehGruppe
+      SelectElement(*b\TrefferPfad(), *b\ZiehVor) : *vor\s = *b\TrefferPfad()
+    EndIf
+  EndIf
+  If *b\ZiehPfad <> "" : *b\ZiehEnde = ElapsedMilliseconds() : EndIf
+  *b\ZiehPfad = "" : *b\ZiehVor = -1
+  LeisteZeichnen(*b)
+  ProcedureReturn ok
+EndProcedure
+
 ; Ereignis des Canvas. Rückgabe: #LSA_*
 Procedure.i LeisteEreignis(*b.Seitenleiste, fenster.i, typ.i)
-  Protected my, idx, d, S.d = *b\S
+  Protected my, idx, d, kopf, S.d = *b\S
   Select typ
+    Case #PB_EventType_LeftButtonDown : *b\DruckY = LeisteMausY(*b, fenster)
+    Case #PB_EventType_LeftButtonUp : *b\DruckY = -1
     Case #PB_EventType_LeftClick
+      *b\DruckY = -1
+      If *b\ZiehPfad <> "" Or (*b\ZiehEnde And ElapsedMilliseconds() - *b\ZiehEnde < 300) : ProcedureReturn #LSA_Nichts : EndIf   ; gehört zum Ziehen
       my = LeisteMausY(*b, fenster)
+      *b\KlickGruppe = LeisteKopfBei(*b, my)
+      If *b\KlickGruppe >= 0 : ProcedureReturn #LSA_Klappen : EndIf
       idx = LeisteTrefferBei(*b, my)
       If idx >= 0 And SelectElement(*b\TrefferPfad(), idx)
         *b\KlickPfad = *b\TrefferPfad()
@@ -186,23 +303,28 @@ Procedure.i LeisteEreignis(*b.Seitenleiste, fenster.i, typ.i)
         *b\KontextPfad = *b\TrefferPfad()
         *b\KontextName = *b\TrefferName()
         *b\KontextGruppe = *b\TrefferGruppe()
+        *b\KontextKopf = #False
       Else
         *b\KontextPfad = ""
         *b\KontextName = ""
-        *b\KontextGruppe = -1
+        *b\KontextGruppe = LeisteKopfBei(*b, my)
+        *b\KontextKopf = Bool(*b\KontextGruppe >= 0)
       EndIf
       ProcedureReturn #LSA_Kontext
     Case #PB_EventType_MouseMove
       my = LeisteMausY(*b, fenster)
       idx = LeisteTrefferBei(*b, my)
-      SetGadgetAttribute(*b\Gadget, #PB_Canvas_Cursor, IIfI(Bool(idx >= 0), #PB_Cursor_Hand, #PB_Cursor_Default))
-      If idx <> *b\HoverIndex
-        *b\HoverIndex = idx
+      If *b\ZiehPfad <> "" : ProcedureReturn #LSA_Nichts : EndIf
+      If *b\DruckY >= 0 And Abs(my - *b\DruckY) > 6 * S : ProcedureReturn #LSA_Ziehen : EndIf      ; Linux meldet auf dem Canvas kein DragStart
+      kopf = LeisteKopfBei(*b, my)
+      SetGadgetAttribute(*b\Gadget, #PB_Canvas_Cursor, IIfI(Bool(idx >= 0 Or kopf >= 0), #PB_Cursor_Hand, #PB_Cursor_Default))
+      If idx <> *b\HoverIndex Or kopf <> *b\HoverKopf
+        *b\HoverIndex = idx : *b\HoverKopf = kopf
         LeisteZeichnen(*b)
       EndIf
     Case #PB_EventType_MouseLeave
-      If *b\HoverIndex <> -1
-        *b\HoverIndex = -1
+      If *b\HoverIndex <> -1 Or *b\HoverKopf <> -1
+        *b\HoverIndex = -1 : *b\HoverKopf = -1
         LeisteZeichnen(*b)
       EndIf
     Case #PB_EventType_MouseWheel

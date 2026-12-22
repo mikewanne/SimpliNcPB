@@ -58,7 +58,7 @@ Structure Einstellungen
   OrdnerHervorheben.i       ; highlight_folders (true)
   OrdnerFett.i              ; bold_folder_names (true)
   DateienFett.i             ; bold_file_names (false)
-  KnopfGroesse.s            ; action_button_size ("large" | "small")
+  KnopfGroesse.s            ; action_button_size ("large" | "small"), hier auch "auto" (nach Fensterhöhe)
   Kompakt.i                 ; compact_rows (false)
   ZeigePfadzeilen.i         ; show_path_headers (true)
   Schonend.i                ; gentle_operations (false)
@@ -89,6 +89,9 @@ Structure Einstellungen
   GitAnzeige.i              ; Git-Stand in der Fußzeile
   OrdnerGroessen.i          ; Ordnergrößen im Hintergrund zählen
   EchteSymbole.i            ; Dateien und Programme mit dem Symbol des Systems (macOS), sonst selbst gezeichnet
+  LeisteZu.i                ; eingeklappte Gruppen der Seitenleiste, Bit = #Gruppe_*
+  List OrteAus.s()          ; ausgeblendete Orte (Pfade)
+  LeisteAuto.i              ; Breite der Seitenleiste folgt dem längsten Namen; Ziehen am Rand schaltet es aus
   FensterDeutlich.i         ; Barrierefreiheit: Dateifenster deutlich voneinander abheben (Karten, kräftige Kopfzeile, mehr Abstand)
 EndStructure
 
@@ -138,6 +141,7 @@ Procedure EinstStandard(*e.Einstellungen)
   *e\FensterDeutlich = #True
   *e\EchteSymbole = #True
   *e\GitAnzeige = #True
+  *e\LeisteAuto = #True
   *e\OrdnerGroessen = #False
   *e\ArchivWieOrdner = #True
 EndProcedure
