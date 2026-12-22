@@ -19,6 +19,7 @@ Enumeration ListeAktion
   #LA_ZiehenStart        ; Datei-Drag beginnt (Hauptprogramm ruft DragFiles)
   #LA_PfadSprung         ; Klick auf ein Brotkrumen-Segment in der Pfadzeile (Ziel in PfadKlickZiel)
   #LA_PfadEingabe        ; Klick rechts in die Pfadzeile → direkte Pfadeingabe öffnen
+  #LA_GitMenue           ; Klick auf den Git-Stand in der Fußzeile
   #LA_PfadKontext        ; Rechtsklick auf die Pfadzeile
 EndEnumeration
 
@@ -52,6 +53,11 @@ Structure Liste
   BildH.i
   BildHover.i
   RadRest.d                 ; noch nicht verrollte Bruchteile eines Pixels
+  GitText.s                 ; „main ●3“ für die Fußzeile, leer = kein Git-Projekt
+  GitX1.i                   ; klickbarer Bereich dazu (Pixel)
+  GitX2.i
+  AblZiel.i                 ; Ablegeziel beim Ziehen: 0 = keins, 1 = das ganze Fenster, ab 2 = Zeile + 2
+  AblText.s                 ; „Verschieben nach …“ für die Fußzeile
   HoverZeile.i              ; Zeile unter dem Mauszeiger (-1 = keine)
   Array Such.s(0)           ; Namen für den Filter (NFC, klein), Reihenfolge wie Alle(); nur gültig mit SuchOk
   SuchOk.i
@@ -98,6 +104,8 @@ Global LZeigeArt.i = #True, LZeigeGroesse.i = #True, LZeigeDatum.i = #True
 Global LBequem.i = #False
 Global LKompakt.i, LOrdnerHervorheben.i = #True, LOrdnerFett.i = #True, LDateienFett.i
 Global LKoepfe.i = #True, LPfadzeile.i = #True, LFusszeile.i = #True
+Global LOrdnerGroessen.i                 ; gezählte Ordnergrößen zeigen (groessen.pbi)
+Global LEchteSymbole.i                    ; Dateien und Programme mit dem Symbol des Systems
 Global LNummern.i                         ; drei Fenster: Nummer 1–3 vorn in der Pfadzeile
 Global LFreiText.s                  ; „Frei x / y“ für die Fußzeile der aktiven Seite
 Global LFreiBelegt.d = -1.0         ; 0.0..1.0 Belegung für den Speicher-Füllbalken (-1 = unbekannt)
@@ -410,7 +418,7 @@ Procedure ListeZeichnen(*l.Liste, nurRollen.i = #False)
   Protected S.d, i, y, z, xArt, xGr, xDat, ende, bg, fg, vg, ty, txt.s, k.String, sicht, korb, linie, rund, einzug, zh, th, zaehlO, zaehlD, zaehlL
   Protected pos, roll, y0, y1, streifenY, streifenH, rand, nr.s
   Protected pfadText.s, fuss.s, ziel, rbH, rbY, pad, iconB, korbBytes.q, korbDateien.i
-  Protected band, bandText, bandPfad, bandH, syFett, letzteB, sep.s, sepB, zusatz.s, zusatzB, maxB, startIdx, sx, sy, sw, j, gesB, barB, barH, barX, barY, barW, barFarbe, freiX
+  Protected gross.q, mehr, bild, px, band, bandText, bandPfad, bandH, syFett, letzteB, sep.s, sepB, zusatz.s, zusatzB, maxB, startIdx, sx, sy, sw, j, gesB, barB, barH, barX, barY, barW, barFarbe, freiX
   If Not IsGadget(*l\Gadget) : ProcedureReturn : EndIf
   If Not StartDrawing(CanvasOutput(*l\Gadget)) : ProcedureReturn : EndIf
   *l\Breite = OutputWidth()
@@ -636,7 +644,17 @@ Procedure ListeZeichnen(*l.Liste, nurRollen.i = #False)
     ; Häkchen bei Markierten
     iconB = IIfI(LKompakt, 14, #L_IconB)
     If korb : DrawText(Int(4 * S), ty, "✓", fg) : EndIf
-    ListeIcon(Int(16 * S), z, *l\ZeileH, *l\Zeile(i)\Typ, fg, S)
+    bild = 0
+    If LEchteSymbole And (*l\Zeile(i)\Typ = #Typ_Datei Or *l\Zeile(i)\Typ = #Typ_Link)
+      px = MinI(Int(IIfI(LKompakt, 14, 17) * S), *l\ZeileH - Int(2 * S))
+      bild = DsBild(*l\Zeile(i)\Name, *l\Zeile(i)\App, ListeEintragPfad(*l, @*l\Zeile(i)), px)
+    EndIf
+    If bild
+      DrawAlphaImage(ImageID(bild), Int(15 * S), z + (*l\ZeileH - px) / 2)
+      If *l\Zeile(i)\Typ = #Typ_Link : DrawText(Int(15 * S) + px - Int(6 * S), z + *l\ZeileH - TextHeight("↗"), "↗", fg) : EndIf
+    Else
+      ListeIcon(Int(16 * S), z, *l\ZeileH, *l\Zeile(i)\Typ, fg, S)
+    EndIf
     ListeTextKurz(*l\Zeile(i)\Name, xArt - Int((16 + iconB + 8) * S), @k)
     DrawText(Int((16 + iconB + 4) * S), ty, k\s, fg)
     ListeSchrift(SchriftNormal\Id)
@@ -649,6 +667,10 @@ Procedure ListeZeichnen(*l.Liste, nurRollen.i = #False)
         ; Ordner: leer statt „?“ (Mike 22.12.2026, vorher wie Original P-14), App „—“, Datei Größe
         If *l\Zeile(i)\Typ = #Typ_Ordner
           txt = ""
+          If LOrdnerGroessen
+            gross = GroeLesen(ListeEintragPfad(*l, @*l\Zeile(i)), @mehr)
+            If gross >= 0 : txt = IIfS(mehr, "> ", "") + FmtGroesse(gross) : EndIf
+          EndIf
         ElseIf *l\Zeile(i)\App
           txt = "—"
         Else
@@ -658,11 +680,19 @@ Procedure ListeZeichnen(*l.Liste, nurRollen.i = #False)
         If k\s <> "" : DrawText(xDat - Int(8 * S) - LKurzBreite, ty, k\s, vg) : EndIf
       EndIf
       If LZeigeDatum
-        ListeTextKurz(FmtDatum(*l\Zeile(i)\Datum, LHeute), ende - xDat - Int(12 * S), @k)
+        ListeTextKurz(IIfS(Bool(*l\Zeile(i)\Datum), FmtDatum(*l\Zeile(i)\Datum, LHeute), "—"), ende - xDat - Int(12 * S), @k)
         DrawText(xDat + Int(8 * S), ty, k\s, vg)
       EndIf
     EndIf
   Next
+  If *l\AblZiel >= 2                                       ; Ordner, in den beim Loslassen abgelegt wird
+    z = y + (*l\AblZiel - 2 - *l\Oben) * *l\ZeileH - *l\Versatz
+    DrawingMode(#PB_2DDrawing_Outlined)
+    For i = 0 To MaxI(1, Int(2 * S)) - 1
+      RoundBox(einzug + i, z + i, *l\Breite - *l\RollB - 2 * einzug - 2 * i, zh - 2 * i, rund, rund, Farbe\Akzent)
+    Next
+    DrawingMode(#PB_2DDrawing_Transparent)
+  EndIf
   UnclipOutput()
 
   ; Rollbalken
@@ -691,8 +721,20 @@ Procedure ListeZeichnen(*l.Liste, nurRollen.i = #False)
       If ziel > 0 : fuss + " (" + Str(ziel) + " hier nicht sichtbar)" : EndIf
     EndIf
     ListeSchrift(SchriftKlein\Id)
-    DrawText(Int(8 * S), y + (*l\FussH - TextHeight(fuss)) / 2, fuss, Farbe\TextGedimmt)
-    If *l\Aktiv And LFreiText <> ""
+    If *l\AblZiel And *l\AblText <> ""
+      Box(0, y, *l\Breite, *l\FussH, Farbe\Cursor)
+      DrawText(Int(8 * S), y + (*l\FussH - TextHeight(fuss)) / 2, *l\AblText, Farbe\CursorText)
+    Else
+      DrawText(Int(8 * S), y + (*l\FussH - TextHeight(fuss)) / 2, fuss, Farbe\TextGedimmt)
+      *l\GitX1 = 0 : *l\GitX2 = 0
+      If *l\GitText <> "" And Int(24 * S) + TextWidth(fuss + "    Git " + *l\GitText) < *l\Breite - *l\RollB
+        *l\GitX1 = Int(8 * S) + TextWidth(fuss + "    ")
+        fuss + "    Git " + *l\GitText
+        *l\GitX2 = Int(8 * S) + TextWidth(fuss)
+        DrawText(*l\GitX1, y + (*l\FussH - TextHeight(fuss)) / 2, "Git " + *l\GitText, IIfI(FindString(*l\GitText, " "), Farbe\Text, Farbe\TextGedimmt))
+      EndIf
+    EndIf
+    If *l\Aktiv And LFreiText <> "" And *l\AblZiel = 0
       barB = Int(58 * S) : barH = Int(7 * S)
       barX = *l\Breite - *l\RollB - Int(8 * S) - barB
       freiX = barX - Int(8 * S) - TextWidth(LFreiText)
@@ -721,8 +763,13 @@ Procedure ListeZeichnen(*l.Liste, nurRollen.i = #False)
   ; Rahmen: aktive Seite in Akzentfarbe, die anderen dezent – so bleibt jedes Fenster als Fläche erkennbar
   DrawingMode(#PB_2DDrawing_Outlined)
   fg = IIfI(*l\Aktiv, Farbe\Rahmen, ThemaMischen(Farbe\Linie, Farbe\TextGedimmt, IIfD(ThemaDeutlich, 0.5, 0.25)))
+  If *l\AblZiel = 1 : fg = Farbe\Akzent : rand = MaxI(rand, Int(3 * S)) : EndIf
   For i = 0 To rand - 1 : Box(i, i, *l\Breite - 2 * i, *l\Hoehe - 2 * i, fg) : Next
   StopDrawing()
+  Static nachgeholt
+  If Not nachgeholt And DsNachholen()                     ; neue Dateisymbole: einmal vollständig nachzeichnen
+    nachgeholt = #True : ListeZeichnen(*l) : nachgeholt = #False
+  EndIf
 EndProcedure
 
 ; --- Maus ------------------------------------------------------------------------------------------------------------
@@ -830,6 +877,10 @@ Procedure.i ListeBewegung(*l.Liste, mx.i, my.i)
 EndProcedure
 
 ; Verarbeitet ein Canvas-Ereignis. Rückgabe: #LA_*
+Procedure.i ListeAufGit(*l.Liste, mx.i, my.i)
+  ProcedureReturn Bool(*l\GitText <> "" And *l\FussH > 0 And my >= *l\Hoehe - *l\FussH And my < *l\Hoehe And mx >= *l\GitX1 And mx < *l\GitX2 And *l\GitX2 > 0)
+EndProcedure
+
 Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
   Protected mx, my, zeile, grenze, umschalt, d, sicht, spalte, a, b, hit, S.d = *l\S
   If S <= 0 : S = 1 : EndIf
@@ -881,6 +932,7 @@ Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
         EndIf
         ProcedureReturn IIfI(*l\Aktiv, #LA_Nichts, #LA_Aktivieren)
       EndIf
+      If ListeAufGit(*l, mx, my) : ProcedureReturn #LA_GitMenue : EndIf
       zeile = ListeZeileBei(*l, my)
       If zeile >= 0 And zeile < *l\Anzahl
         If umschalt
@@ -911,6 +963,8 @@ Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
         EndIf
         If my >= *l\PfadH And my < *l\PfadH + *l\KopfH And ListeGrenzeBei(*l, mx)
           SetGadgetAttribute(*l\Gadget, #PB_Canvas_Cursor, #PB_Cursor_LeftRight)
+        ElseIf ListeAufGit(*l, mx, my)
+          SetGadgetAttribute(*l\Gadget, #PB_Canvas_Cursor, #PB_Cursor_Hand)
         Else
           SetGadgetAttribute(*l\Gadget, #PB_Canvas_Cursor, #PB_Cursor_Default)
         EndIf
@@ -1010,7 +1064,7 @@ EndProcedure
 Procedure ListeVerfolgen(*l.Liste, fenster.i)
   Protected gx = GadgetX(*l\Gadget, #PB_Gadget_WindowCoordinate), gy = GadgetY(*l\Gadget, #PB_Gadget_WindowCoordinate)
   Protected wx, wy, a, altX = -99999, altY = -99999
-  While CocoaMessage(0, 0, "NSEvent pressedMouseButtons") & 1
+  While MacMausGedrueckt()
     wx = WindowMouseX(fenster) : wy = WindowMouseY(fenster)
     If (wx <> altX Or wy <> altY) And wx >= 0 And wy >= 0     ; nur bei echter Bewegung
       altX = wx : altY = wy

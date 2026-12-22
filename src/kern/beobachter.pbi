@@ -19,6 +19,8 @@ EndStructure
 Global Dim SigBasis.s(2)      ; Basis je Seite ("" = noch keine)
 Global Dim SigWartet.i(2)     ; läuft gerade eine Prüfung?
 Global SigTakt.i
+Prototype.s SigArchivProto(pfad.s)
+Global SigArchiv.SigArchivProto   ; vom Hauptprogramm gesetzt (archiv.pbi): Signatur für Pfade in Archiven, "" = keins
 Global Dim SigNaechste.q(2)   ; frühestens dann wieder prüfen (ElapsedMilliseconds), gilt nur für SigPfad()
 Global Dim SigPfad.s(2)
 #SIG_PAUSE_MAX = 30000
@@ -40,7 +42,11 @@ EndProcedure
 Procedure.s SignaturBilden(pfad.s)
   Protected verz, name.s, st.SysStat, fp, NewList z.s()
   If Right(pfad, 1) <> "/" : pfad + "/" : EndIf
-  If FileSize(pfad) <> -2 : ProcedureReturn "WEG" : EndIf
+  If FileSize(pfad) <> -2
+    If SigArchiv : name = SigArchiv(pfad) : EndIf
+    If name <> "" : ProcedureReturn name : EndIf
+    ProcedureReturn "WEG"
+  EndIf
   verz = ExamineDirectory(#PB_Any, pfad, "*")
   If verz = 0 : ProcedureReturn "" : EndIf
   While NextDirectoryEntry(verz)

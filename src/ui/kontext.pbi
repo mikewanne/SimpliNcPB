@@ -119,7 +119,7 @@ Procedure.i KontextIstInnerhalb(pfad.s, List quellen.s())
 EndProcedure
 
 Procedure KontextZielHinzu(menueBasis.i, text.s, pfad.s)
-  If pfad = "" Or KontextIstInnerhalb(pfad, KontextQuellen()) : ProcedureReturn : EndIf
+  If pfad = "" Or ArcIst(pfad) Or KontextIstInnerhalb(pfad, KontextQuellen()) : ProcedureReturn : EndIf
   LastElement(KontextZiele()) : AddElement(KontextZiele()) : KontextZiele() = pfad
   MenuItem(menueBasis + ListIndex(KontextZiele()), text)
 EndProcedure
@@ -170,7 +170,7 @@ Procedure KontextFensterPunkte(s.i, basis.i, text.s)
 EndProcedure
 
 Procedure KontextMenueZeigen(s.i, zeile.i)
-  Protected *l.Liste = @Seite(s), kurz.s, mixed, n, anzahl, i, aktive = AuftraegeAktiv()
+  Protected imArchiv, *l.Liste = @Seite(s), kurz.s, mixed, n, anzahl, i, aktive = AuftraegeAktiv()
   KontextSeite = s
   KontextGeklickt = ""
   If zeile >= 0 And zeile < *l\Anzahl And *l\Zeile(zeile)\Typ <> #Typ_Hoch
@@ -186,6 +186,7 @@ Procedure KontextMenueZeigen(s.i, zeile.i)
   EndIf
   mixed = Bool(anzahl > 0 And KontextGeklickt <> "" And FindMapElement(*l\Korb(), KontextGeklickt) = 0)
   kurz = PfadName(KontextGeklickt)
+  imArchiv = ArcIst(*l\Pfad)
 
   If IsMenu(#M_Kontext) : FreeMenu(#M_Kontext) : EndIf
   CreatePopupMenu(#M_Kontext)
@@ -196,8 +197,8 @@ Procedure KontextMenueZeigen(s.i, zeile.i)
   MenuItem(#K_Umbenennen, "Umbenennen …")
   DisableMenuItem(#M_Kontext, #K_Oeffnen, Bool(KontextGeklickt = ""))
   DisableMenuItem(#M_Kontext, #K_Info, Bool(KontextGeklickt = ""))
-  DisableMenuItem(#M_Kontext, #K_Bearbeiten, Bool(KontextGeklickt = "" Or *l\Zeile(zeile)\Typ = #Typ_Ordner))
-  DisableMenuItem(#M_Kontext, #K_Umbenennen, Bool(KontextGeklickt = ""))
+  DisableMenuItem(#M_Kontext, #K_Bearbeiten, Bool(KontextGeklickt = "" Or imArchiv Or *l\Zeile(zeile)\Typ = #Typ_Ordner))
+  DisableMenuItem(#M_Kontext, #K_Umbenennen, Bool(KontextGeklickt = "" Or imArchiv))
   MenuBar()
   If mixed
     MenuItem(#K_NurKopieren, "Nur „" + kurz + "“ kopieren")
@@ -257,6 +258,7 @@ Procedure KontextMenueZeigen(s.i, zeile.i)
     MenuItem(#K_Einstellungen, "Einstellungen …")
   EndIf
   MenuBar()
+  If GitSeite(s)\Wurzel <> "" And Einst\GitAnzeige : OpenSubMenu("Git") : GitMenuePunkte(#M_Kontext, s) : CloseSubMenu() : EndIf
   OpenSubMenu("Sortieren nach")
   MenuItem(#K_SortName, "Name") : MenuItem(#K_SortArt, "Art") : MenuItem(#K_SortGroesse, "Größe") : MenuItem(#K_SortDatum, "Datum")
   SetMenuItemState(#M_Kontext, #K_SortName + *l\SortSpalte, #True)
@@ -264,6 +266,10 @@ Procedure KontextMenueZeigen(s.i, zeile.i)
   MenuItem(#K_SortAbsteigend, "Absteigend")
   SetMenuItemState(#M_Kontext, #K_SortAbsteigend, Bool(Not *l\SortAuf))
   CloseSubMenu()
+  If imArchiv                                             ; dort geht nur Ansehen und Herauskopieren
+    DisableMenuItem(#M_Kontext, #K_NeueDatei, #True) : DisableMenuItem(#M_Kontext, #K_NeuerOrdner, #True)
+    DisableMenuItem(#M_Kontext, #K_NeuerOrdnerAuswahl, #True) : DisableMenuItem(#M_Kontext, #K_Symlink, #True)
+  EndIf
   DisplayPopupMenu(#M_Kontext, WindowID(#Fenster))
 EndProcedure
 
@@ -278,14 +284,15 @@ Procedure KontextUebertragen(List quellen.s(), ziel.s, verschieben.i)
   If KontextIstInnerhalb(ziel, q()) Or alle
     MeldungZeigen("Dorthin geht es nicht (Ziel ist die Quelle selbst oder schon ihr Ordner).") : ProcedureReturn
   EndIf
-  AuftragNeu(IIfI(verschieben, #Art_Verschieben, #Art_Kopieren), ziel, q())
+  If Not AuftragPlanen(IIfI(verschieben, #Art_Verschieben, #Art_Kopieren), ziel, q()) : ProcedureReturn : EndIf
   ClearMap(Seite(KontextSeite)\Korb()) : ListeZeichnen(@Seite(KontextSeite))
   AuftraegeStarten(#True)
 EndProcedure
 
 Procedure KontextNeuerOrdnerMitAuswahl()
   Protected name.s, ordner.s, NewList q.s()
-  If ListSize(KontextQuellen()) = 0 : ProcedureReturn : EndIf
+  If ListSize(KontextQuellen()) = 0 Or ArcSperre(Seite(KontextSeite)\Pfad) : ProcedureReturn : EndIf
+  ForEach KontextQuellen() : If ArcSperre(PfadEltern(KontextQuellen())) : ProcedureReturn : EndIf : Next
   DialogOffen = #True
   name = DialogName("Neuer Ordner mit Auswahl", "Name des neuen Ordners für die Auswahl:", "")
   DialogOffen = #False
@@ -304,7 +311,7 @@ EndProcedure
 
 Procedure KontextSymlink()
   Protected ziel.s, name.s, e, zs = ZielSeite(KontextSeite)
-  If KontextGeklickt = "" : ProcedureReturn : EndIf
+  If KontextGeklickt = "" Or ArcSperre(Seite(KontextSeite)\Pfad) : ProcedureReturn : EndIf
   If ZielFragen(#K_Symlink, "Link anlegen in ", KontextSeite) : ProcedureReturn : EndIf
   name = PfadName(KontextGeklickt)
   ziel = PfadVerbinden(Seite(zs)\Pfad, name)
@@ -341,11 +348,8 @@ Procedure.i KontextEreignis(m.i)
     Case #K_Vorschau : If VsOffen() : VsSchliessen() : Else : VsOeffnen() : EndIf
     Case #K_Info : AktionInfo()
     Case #K_Bearbeiten
-      If Einst\Editor <> ""
-        RunProgram("/usr/bin/open", "-a " + PfadArg(Einst\Editor) + " " + PfadArg(KontextGeklickt), "")
-      Else
-        RunProgram("/usr/bin/open", "-t " + PfadArg(KontextGeklickt), "")
-      EndIf
+      If ArcSperre(PfadEltern(KontextGeklickt)) : ProcedureReturn #True : EndIf
+      SysTextEditor(KontextGeklickt, Einst\Editor)
     Case #K_Umbenennen : AktionUmbenennen()
     Case #K_NurKopieren, #K_NurVerschieben
       If ZielFragen(m, "„" + PfadName(KontextGeklickt) + "“ " + IIfS(Bool(m = #K_NurVerschieben), "verschieben nach ", "kopieren nach "), KontextSeite) : ProcedureReturn #True : EndIf
@@ -361,14 +365,14 @@ Procedure.i KontextEreignis(m.i)
     Case #K_Rueckgaengig : KontextRueckgaengig()
     Case #K_NurLoeschen
       AddElement(q()) : q() = KontextGeklickt
-      AuftragNeu(#Art_Papierkorb, *l\Pfad, q()) : AuftraegeStarten(#False)
+      If AuftragPlanen(#Art_Papierkorb, *l\Pfad, q()) : AuftraegeStarten(#False) : EndIf
     Case #K_Loeschen
       ForEach KontextQuellen() : AddElement(q()) : q() = KontextQuellen() : Next
-      AuftragNeu(#Art_Papierkorb, *l\Pfad, q()) : ClearMap(*l\Korb()) : ListeZeichnen(*l) : AuftraegeStarten(#False)
+      If AuftragPlanen(#Art_Papierkorb, *l\Pfad, q()) : ClearMap(*l\Korb()) : ListeZeichnen(*l) : AuftraegeStarten(#False) : EndIf
     Case #K_PfadKopieren : SetClipboardText(IIfS(Bool(KontextGeklickt <> ""), KontextGeklickt, *l\Pfad))
-    Case #K_AgentCodex : AgentTerminalOeffnen("codex", *l\Pfad, Einst\ArgsCodex, Einst\Terminal)
-    Case #K_AgentClaude : AgentTerminalOeffnen("claude", *l\Pfad, Einst\ArgsClaude, Einst\Terminal)
-    Case #K_AgentMuse : AgentTerminalOeffnen("muse", *l\Pfad, Einst\ArgsMuse, Einst\Terminal)
+    Case #K_AgentCodex : AgentTerminalOeffnen("codex", ArcEchterOrdner(*l\Pfad), Einst\ArgsCodex, Einst\Terminal)
+    Case #K_AgentClaude : AgentTerminalOeffnen("claude", ArcEchterOrdner(*l\Pfad), Einst\ArgsClaude, Einst\Terminal)
+    Case #K_AgentMuse : AgentTerminalOeffnen("muse", ArcEchterOrdner(*l\Pfad), Einst\ArgsMuse, Einst\Terminal)
     Case #K_NeueDatei : AktionNeueDatei()
     Case #K_NeuerOrdner : AktionNeuerOrdner()
     Case #K_Paketinhalt : If KontextGeklickt <> "" : Gehe(KontextSeite, KontextGeklickt) : EndIf

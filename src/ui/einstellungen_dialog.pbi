@@ -51,6 +51,10 @@ Enumeration EinstDialogGadgets 700
   #EI_HoehenHand
   #EI_VorschauOrt
   #EI_Deutlich
+  #EI_EchteSymbole
+  #EI_Git
+  #EI_OrdnerGroessen
+  #EI_ArchivOrdner
   ; Knöpfe
   #EI_Abbrechen
   #EI_Speichern
@@ -496,6 +500,7 @@ Procedure EinstSeiteListe(*k.Einstellungen)
   AddGadgetItem(#EI_Abstand, -1, "Komfortabel")
   If *k\Kompakt : SetGadgetState(#EI_Abstand, 0) : ElseIf *k\Bequem : SetGadgetState(#EI_Abstand, 2) : Else : SetGadgetState(#EI_Abstand, 1) : EndIf
   EinstKasten(#EI_Hervorheben, "Ordner farblich hervorheben", *k\OrdnerHervorheben, "Ordnersymbol und Name in der Ordnerfarbe des Farbschemas.")
+  EinstKasten(#EI_EchteSymbole, "Echte Datei- und Programmsymbole anzeigen", *k\EchteSymbole, "Symbole wie im Finder. Aus: schlichte gezeichnete Symbole in den Farben des Farbschemas.")
   EinstGruppeEnde()
 
   EinstGruppe("Spalten")
@@ -505,6 +510,7 @@ Procedure EinstSeiteListe(*k.Einstellungen)
   CheckBoxGadget(#EI_Groesse, ED_x + 14 + #ED_LabelB + 80, ED_Y, 80, 22, "Größe") : SetGadgetState(#EI_Groesse, IIfI(Bool(*k\ZeigeGroesse <> 0), #PB_Checkbox_Checked, #PB_Checkbox_Unchecked))
   CheckBoxGadget(#EI_Datum, ED_x + 14 + #ED_LabelB + 170, ED_Y, 80, 22, "Datum") : SetGadgetState(#EI_Datum, IIfI(Bool(*k\ZeigeDatum <> 0), #PB_Checkbox_Checked, #PB_Checkbox_Unchecked))
   ED_Y + 32
+  EinstKasten(#EI_OrdnerGroessen, "Ordnergrößen im Hintergrund zählen", *k\OrdnerGroessen, "Erscheinen nach und nach in der Spalte Größe. Nicht für System-, Cloud- und Netzordner. macOS kann beim ersten Mal nach Zugriff auf geschützte Ordner fragen.")
   EinstGruppeEnde()
 
   EinstGruppe("Pfad und Zähler")
@@ -515,6 +521,7 @@ Procedure EinstSeiteListe(*k.Einstellungen)
   If *k\ZeigePfadzeilen : SetGadgetState(#EI_Pfadzeilen, 0) : ElseIf *k\PfadBeiDrei : SetGadgetState(#EI_Pfadzeilen, 1) : Else : SetGadgetState(#EI_Pfadzeilen, 2) : EndIf
   EinstKasten(#EI_PfadTitel, "Pfad des aktiven Fensters in der Titelleiste", *k\PfadImTitel)
   EinstKasten(#EI_Fusszeilen, "Fußzeile mit Zähler und freiem Speicher", *k\ZeigeFusszeilen, "Ohne Fußzeile steht der freie Speicher an der Stelle, die du darunter wählst.")
+  EinstKasten(#EI_Git, "Git-Stand in der Fußzeile anzeigen", *k\GitAnzeige, "In Git-Projekten: Zweig und Zahl der offenen Änderungen. Ein Klick darauf öffnet das Git-Menü.")
   EinstAuswahl(#EI_Frei, "Freier Speicher", "Wo der freie Speicher steht, wenn die Fußzeile aus ist. Ohne Seitenleiste immer in der Titelleiste.")
   AddGadgetItem(#EI_Frei, -1, "in der Titelleiste")
   AddGadgetItem(#EI_Frei, -1, "in der Seitenleiste")
@@ -544,6 +551,7 @@ Procedure EinstSeiteKopieren(*k.Einstellungen)
   EinstGruppe("Kopieren und Verschieben")
   EinstKasten(#EI_Schonend, "Schonend arbeiten (geringe Systemlast)", *k\Schonend)
   EinstKasten(#EI_Ablegen, "Beim Ziehen zwischen Fenstern auch auf Ordner ablegen" + #LF$ + "und Ordner nach 1 s Verweilen öffnen", *k\AufOrdnerAblegen, "", 2)
+  EinstKasten(#EI_ArchivOrdner, "Archive mit Enter wie einen Ordner öffnen", *k\ArchivWieOrdner, "ZIP, 7z und TAR ansehen und einzelne Dateien herauskopieren. Aus: Enter öffnet das Archivprogramm.")
   EinstGruppeEnde()
   EinstGruppe("Fehlerprotokoll")
   EinstKasten(#EI_Protokoll, "Fehlerprotokoll schreiben (höchstens 5 Tage)", *k\Fehlerprotokoll, "Nur lokale Fehler, keine Dateiinhalte.")
@@ -619,6 +627,10 @@ Procedure EinstDialogLesen(*k.Einstellungen)
   *k\ArgsCodex = Trim(GetGadgetText(#EI_ArgsCodex))
   *k\ArgsClaude = Trim(GetGadgetText(#EI_ArgsClaude))
   *k\ArgsMuse = Trim(GetGadgetText(#EI_ArgsMuse))
+  *k\ArchivWieOrdner = Bool(GetGadgetState(#EI_ArchivOrdner) <> 0)
+  *k\GitAnzeige = Bool(GetGadgetState(#EI_Git) <> 0)
+  *k\OrdnerGroessen = Bool(GetGadgetState(#EI_OrdnerGroessen) <> 0)
+  *k\EchteSymbole = Bool(GetGadgetState(#EI_EchteSymbole) <> 0)
   *k\FensterDeutlich = Bool(GetGadgetState(#EI_Deutlich) <> 0)
   *k\VorschauFenster = ClampI(GetGadgetState(#EI_VorschauOrt), 0, 2)
   *k\KnopfGroesse = IIfS(Bool(GetGadgetState(#EI_Knoepfe) = 0), "small", "large")
@@ -660,6 +672,9 @@ Procedure EinstDialogUebernehmen(*von.Einstellungen, *nach.Einstellungen)
   *nach\ArgsCodex = *von\ArgsCodex
   *nach\ArgsClaude = *von\ArgsClaude
   *nach\ArgsMuse = *von\ArgsMuse
+  *nach\ArchivWieOrdner = *von\ArchivWieOrdner
+  *nach\GitAnzeige = *von\GitAnzeige : *nach\OrdnerGroessen = *von\OrdnerGroessen
+  *nach\EchteSymbole = *von\EchteSymbole
   *nach\FensterDeutlich = *von\FensterDeutlich
   *nach\VorschauFenster = *von\VorschauFenster
   *nach\KnopfGroesse = *von\KnopfGroesse
@@ -700,6 +715,9 @@ Procedure.i EinstDialogGeaendert(*a.Einstellungen, *b.Einstellungen)
   If *a\ArgsCodex <> *b\ArgsCodex : ProcedureReturn #True : EndIf
   If *a\ArgsClaude <> *b\ArgsClaude : ProcedureReturn #True : EndIf
   If *a\ArgsMuse <> *b\ArgsMuse : ProcedureReturn #True : EndIf
+  If Bool(*a\ArchivWieOrdner <> 0) <> Bool(*b\ArchivWieOrdner <> 0) : ProcedureReturn #True : EndIf
+  If Bool(*a\GitAnzeige <> 0) <> Bool(*b\GitAnzeige <> 0) Or Bool(*a\OrdnerGroessen <> 0) <> Bool(*b\OrdnerGroessen <> 0) : ProcedureReturn #True : EndIf
+  If Bool(*a\EchteSymbole <> 0) <> Bool(*b\EchteSymbole <> 0) : ProcedureReturn #True : EndIf
   If Bool(*a\FensterDeutlich <> 0) <> Bool(*b\FensterDeutlich <> 0) : ProcedureReturn #True : EndIf
   If *a\VorschauFenster <> *b\VorschauFenster : ProcedureReturn #True : EndIf
   If *a\KnopfGroesse <> *b\KnopfGroesse : ProcedureReturn #True : EndIf

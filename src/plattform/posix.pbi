@@ -8,14 +8,15 @@
 EnableExplicit
 
 CompilerIf #PB_Compiler_OS <> #PB_OS_MacOS
-  CompilerError "posix.pbi ist nur für macOS (Linux-Fassung später)"
-CompilerEndIf
-
+  XIncludeFile "posix_linux.pbi"            ; gleiche Namen, andere Systemaufrufe
+CompilerElse
 #SYS_O_RDONLY = $0000
 #SYS_EEXIST = 17
 #SYS_EXDEV = 18
 #SYS_ENOSPC = 28
 #SYS_ENOTSUP = 45
+#SYS_ENAMETOOLONG = 63
+#SYS_ENOTEMPTY = 66
 #SYS_EINVAL = 22
 #SYS_ENOENT = 2
 #SYS_RENAME_EXCL = $4
@@ -53,6 +54,12 @@ EndStructure
 
 HeaderSection
   #include <fcntl.h>
+  #include <sys/xattr.h>
+  /* Kennzeichen „aus dem Internet geladen“ übernehmen, damit macOS ausgepackte Dateien genauso prüft */
+  int sp_quarantaene(const char *von, const char *nach) {
+    char p[1024]; ssize_t n = getxattr(von, "com.apple.quarantine", p, sizeof p, 0, 0);
+    return n > 0 ? setxattr(nach, "com.apple.quarantine", p, n, 0, 0) : 1;
+  }
   int sp_open_excl(const char *p, int modus) { return open(p, 0x0001 | 0x0200 | 0x0800 | 0x0100 | 0x01000000, modus); }
   int sp_open_lesen(const char *p) { return open(p, 0x0000 | 0x0100 | 0x01000000); }
   int sp_open_sperre(const char *p) { return open(p, 0x0002 | 0x0200 | 0x01000000, 0600); }
@@ -80,11 +87,19 @@ ImportC ""
   SysTime.q(*t) As "_time"
   SysRealpath.i(pfad.p-utf8, *aus) As "_realpath"
 EndImport
+CompilerEndIf
 
 ; lstat liefert UTC-Sekunden, PureBasic-Datumsbefehle (Date, FormatDate, DirectoryEntryDate) rechnen in Ortszeit.
 ; Umrechnung über den aktuellen Abstand (Sommerzeit-genau genug für Anzeigen; geprüft 20.12.2026).
 Procedure.q SysOrtszeit(utc.q)
   ProcedureReturn utc + (Date() - SysTime(0))
+EndProcedure
+
+Procedure.i SysQuarantaeneUebernehmen(von.s, nach.s)
+  Protected *a = UTF8(von), *b = UTF8(nach), e.l
+  ! v_e = sp_quarantaene((const char*)p_a, (const char*)p_b);
+  FreeMemory(*a) : FreeMemory(*b)
+  ProcedureReturn Bool(e = 0)
 EndProcedure
 
 Procedure.i SysErrno()
@@ -182,8 +197,8 @@ Procedure.s SysFehlerText(e.i)
     Case #SYS_EEXIST : ProcedureReturn "Ziel existiert bereits"
     Case #SYS_EXDEV : ProcedureReturn "Anderes Laufwerk"
     Case 30 : ProcedureReturn "Nur lesbares Laufwerk"
-    Case 63 : ProcedureReturn "Name zu lang"
-    Case 66 : ProcedureReturn "Ordner ist nicht leer"
+    Case #SYS_ENAMETOOLONG : ProcedureReturn "Name zu lang"
+    Case #SYS_ENOTEMPTY : ProcedureReturn "Ordner ist nicht leer"
     Case 5 : ProcedureReturn "Ein-/Ausgabefehler"
   EndSelect
   ProcedureReturn "Systemfehler " + Str(e)
@@ -195,6 +210,7 @@ Procedure.s SysZwischenName()
   ProcedureReturn #SYS_TMP_PRAEFIX$ + Str(SysGetpid()) + "-" + Hex(Random($7FFFFFFF)) + Hex(Random($7FFFFFFF))
 EndProcedure
 
+CompilerIf #PB_Compiler_OS = #PB_OS_MacOS       ; Linux: posix_linux.pbi
 ; macOS-Papierkorb (NSFileManager), threadfest mit eigenem Autorelease-Pool. Rückgabe #True bei Erfolg.
 Procedure.i SysInDenPapierkorb(pfad.s)
   Protected pool, fm, url, ok
@@ -227,3 +243,4 @@ Procedure.s SysNFC(text.s)
   CocoaMessage(0, pool, "drain")
   ProcedureReturn ergebnis
 EndProcedure
+CompilerEndIf

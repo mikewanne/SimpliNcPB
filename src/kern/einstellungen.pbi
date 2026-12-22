@@ -85,6 +85,10 @@ Structure Einstellungen
   VorschauB.i
   VorschauH.i
   VorschauFenster.i         ; 0 = über alle Dateifenster, 1 = eigenes Fenster, 2 = an der Stelle eines Dateifensters
+  ArchivWieOrdner.i         ; Enter auf ZIP, 7z, TAR zeigt den Inhalt wie einen Ordner
+  GitAnzeige.i              ; Git-Stand in der Fußzeile
+  OrdnerGroessen.i          ; Ordnergrößen im Hintergrund zählen
+  EchteSymbole.i            ; Dateien und Programme mit dem Symbol des Systems (macOS), sonst selbst gezeichnet
   FensterDeutlich.i         ; Barrierefreiheit: Dateifenster deutlich voneinander abheben (Karten, kräftige Kopfzeile, mehr Abstand)
 EndStructure
 
@@ -132,6 +136,10 @@ Procedure EinstStandard(*e.Einstellungen)
   *e\PfadBeiDrei = #True
   *e\HoehenHandHalten = #True
   *e\FensterDeutlich = #True
+  *e\EchteSymbole = #True
+  *e\GitAnzeige = #True
+  *e\OrdnerGroessen = #False
+  *e\ArchivWieOrdner = #True
 EndProcedure
 
 ; Ordner der Einstellungen (mit abschließendem /), wird bei Bedarf angelegt.

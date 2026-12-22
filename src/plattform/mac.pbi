@@ -1,6 +1,11 @@
 ﻿; mac.pbi – macOS-Eigenheiten (Claude, 20.12.2026)
 EnableExplicit
 
+CompilerIf #PB_Compiler_OS <> #PB_OS_MacOS
+  XIncludeFile "linux.pbi"                 ; gleichnamige Prozeduren, soweit das Hauptprogramm sie überall ruft
+CompilerElse
+
+
 ImportC ""
   MacObjectGetClass.i(obj.i) As "_object_getClass"
   MacObjcGetClass.i(name.p-ascii) As "_objc_getClass"
@@ -35,12 +40,15 @@ Prototype.i MacRadProto(view.i, delta.d, genau.i)
 PrototypeC MacRadImp(self.i, cmd.i, ereignis.i)
 Global MacRadHandler.MacRadProto
 Global MacRadOriginal.MacRadImp
+Global MacRadX.d, MacRadCmd.i                         ; zum laufenden Ereignis: waagerechter Weg, Cmd oder Strg gedrückt
 
 ProcedureC MacRadEreignis(self.i, cmd.i, ereignis.i)
   Protected delta.d, genau
   If MacRadHandler
     CocoaMessage(@delta, ereignis, "scrollingDeltaY")
     genau = Bool(CocoaMessage(0, ereignis, "hasPreciseScrollingDeltas") & $FF)
+    CocoaMessage(@MacRadX, ereignis, "scrollingDeltaX")
+    MacRadCmd = Bool(CocoaMessage(0, ereignis, "modifierFlags") & ((1 << 20) | (1 << 18)))
     If MacRadHandler(self, delta, genau) : ProcedureReturn : EndIf
   EndIf
   If MacRadOriginal : MacRadOriginal(self, cmd, ereignis) : EndIf
@@ -52,6 +60,28 @@ Procedure MacRadEinhaengen(gadget.i, handler.i)
   MacRadOriginal = MacClassGetImplementation(cls, sel)       ; auch geerbt; vor dem Ersetzen holen
   MacRadHandler = handler
   MacClassReplaceMethod(cls, sel, @MacRadEreignis(), "v@:@")
+EndProcedure
+
+; Zwei Finger auf dem Trackpad spreizen: handler(view, faktor) → #True = erledigt
+Prototype.i MacLupeProto(view.i, faktor.d)
+Global MacLupeHandler.MacLupeProto
+Global MacLupeOriginal.MacRadImp
+
+ProcedureC MacLupeEreignis(self.i, cmd.i, ereignis.i)
+  Protected m.d
+  If MacLupeHandler
+    CocoaMessage(@m, ereignis, "magnification")
+    If MacLupeHandler(self, 1.0 + m) : ProcedureReturn : EndIf
+  EndIf
+  If MacLupeOriginal : MacLupeOriginal(self, cmd, ereignis) : EndIf
+EndProcedure
+
+Procedure MacLupeEinhaengen(gadget.i, handler.i)
+  Protected cls = MacObjectGetClass(GadgetID(gadget)), sel = MacSelRegister("magnifyWithEvent:")
+  If cls = 0 Or MacLupeHandler : ProcedureReturn : EndIf
+  MacLupeOriginal = MacClassGetImplementation(cls, sel)
+  MacLupeHandler = handler
+  MacClassReplaceMethod(cls, sel, @MacLupeEreignis(), "v@:@")
 EndProcedure
 
 ; --- Bildschirme (22.12.2026) ----------------------------------------------------------------------------------------
@@ -124,6 +154,67 @@ Procedure MacJetztAnzeigen(fenster.i)
   EndIf
 EndProcedure
 
+; --- Rückruf beim Ziehen über ein CanvasGadget (22.12.2026) ----------------------------------------------------------
+; SetDropCallback() wird in PureBasic 6.50 auf macOS nie aufgerufen (mit nachgemachtem NSDraggingInfo geprüft). Darum
+; hängen wir uns vor die Methoden der Canvas-Klasse. Gleiche Parameter wie SetDropCallback, Koordinaten in Punkten von
+; oben links. Antwort #False = hier nicht ablegbar.
+Prototype.i MacZiehProto(handle.i, status.i, format.i, aktion.i, x.i, y.i)
+Prototype.i MacZiehAltProto(self.i, cmd.i, info.i)
+Global MacZiehHandler.MacZiehProto
+Global MacZiehRein.MacZiehAltProto, MacZiehWeiter.MacZiehAltProto, MacZiehRaus.MacZiehAltProto, MacZiehLos.MacZiehAltProto
+
+Procedure.i MacZiehFragen(self.i, info.i, status.i)
+  Protected p.NSPoint, r.NSRect
+  CocoaMessage(@p, info, "draggingLocation")
+  CocoaMessage(@p, self, "convertPoint:@", @p, "fromView:", 0)
+  If CocoaMessage(0, self, "isFlipped") & $FF = 0
+    CocoaMessage(@r, self, "bounds")
+    p\y = r\size\height - p\y
+  EndIf
+  ProcedureReturn MacZiehHandler(self, status, #PB_Drop_Files, #PB_Drag_Copy, Int(p\x), Int(p\y))
+EndProcedure
+
+ProcedureC.i MacZiehHinein(self.i, cmd.i, info.i)
+  Protected op = MacZiehRein(self, cmd, info)
+  If op And Not MacZiehFragen(self, info, #PB_Drag_Enter) : op = 0 : EndIf
+  ProcedureReturn op
+EndProcedure
+
+ProcedureC.i MacZiehBewegt(self.i, cmd.i, info.i)
+  Protected op = MacZiehWeiter(self, cmd, info)
+  If Not MacZiehFragen(self, info, #PB_Drag_Update)
+    op = 0
+  ElseIf op = 0
+    op = MacZiehRein(self, cmd, info)                      ; nach einer verbotenen Stelle wieder erlaubt
+  EndIf
+  ProcedureReturn op
+EndProcedure
+
+ProcedureC.i MacZiehHinaus(self.i, cmd.i, info.i)
+  MacZiehHandler(self, #PB_Drag_Leave, 0, 0, 0, 0)
+  ProcedureReturn MacZiehRaus(self, cmd, info)
+EndProcedure
+
+ProcedureC.i MacZiehLoslassen(self.i, cmd.i, info.i)
+  If Not MacZiehFragen(self, info, #PB_Drag_Finish) : ProcedureReturn 0 : EndIf
+  ProcedureReturn MacZiehLos(self, cmd, info) & $FF
+EndProcedure
+
+; Einmal für die Canvas-Klasse; der Rückruf erkennt seine Gadgets am handle.
+Procedure MacZiehRueckruf(gadget.i, *rueckruf)
+  Protected cls = MacObjectGetClass(GadgetID(gadget))
+  MacZiehHandler = *rueckruf
+  If MacZiehRein : ProcedureReturn : EndIf
+  MacZiehRein = MacClassGetImplementation(cls, MacSelRegister("draggingEntered:"))
+  MacZiehWeiter = MacClassGetImplementation(cls, MacSelRegister("draggingUpdated:"))
+  MacZiehRaus = MacClassGetImplementation(cls, MacSelRegister("draggingExited:"))
+  MacZiehLos = MacClassGetImplementation(cls, MacSelRegister("performDragOperation:"))
+  MacClassReplaceMethod(cls, MacSelRegister("draggingEntered:"), @MacZiehHinein(), "Q@:@")
+  MacClassReplaceMethod(cls, MacSelRegister("draggingUpdated:"), @MacZiehBewegt(), "Q@:@")
+  MacClassReplaceMethod(cls, MacSelRegister("draggingExited:"), @MacZiehHinaus(), "v@:@")
+  MacClassReplaceMethod(cls, MacSelRegister("performDragOperation:"), @MacZiehLoslassen(), "c@:@")
+EndProcedure
+
 ; --- Natives macOS-Datei-Drag&Drop aus einem CanvasGadget (21.12.2026) -----------------------------------------------
 ; PureBasic 6.50 startet aus einem CanvasGadget heraus keine Cocoa-Drag-Session: PB_CanvasView mouseDragged: schickt
 ; nur DragStart/MouseMove und legt kein PB_DragDrop_PasteBoard an, sodass DragFiles() ins Leere läuft. Hier starten
@@ -149,10 +240,12 @@ Procedure MacCanvasDragReset(gadget.i)
   EndIf
 EndProcedure
 
+Global MacDragNurIntern.i
 ProcedureC.i MacDragSourceMask(self.i, cmd.i, session.i, context.i)
   ; Außerhalb der App (Finder etc.) nur Kopieren (nie Löschvollmacht an Fremd-Apps, SimpliNC-Regel).
   ; Innerhalb der App ebenfalls Copy als Transport-Maske (PB_CanvasView und Seitenleiste akzeptieren Copy);
   ; Verschieben vs. Kopieren entscheidet AblegenVerarbeiten über die Option-Taste wie im Original.
+  If MacDragNurIntern And context = 0 : ProcedureReturn 0 : EndIf     ; NSDraggingContextOutsideApplication: Einträge aus Archiven gibt es draußen nicht
   ProcedureReturn 1    ; NSDragOperationCopy
 EndProcedure
 
@@ -345,3 +438,23 @@ Procedure.i MacFensterFoto(fenster.i, pfad.s)
   CocoaMessage(0, pool, "drain")
   ProcedureReturn ok
 EndProcedure
+
+Procedure SysTerminal(ordner.s)
+  RunProgram("/usr/bin/open", "-a Terminal " + PfadArg(ordner), "")
+EndProcedure
+
+; Datei im Texteditor öffnen; programm leer = Standard
+Procedure SysTextEditor(pfad.s, programm.s = "")
+  RunProgram("/usr/bin/open", IIfS(Bool(programm = ""), "-t ", "-a " + PfadArg(programm) + " ") + PfadArg(pfad), "")
+EndProcedure
+
+; Mehrere Größenänderungen in einem Schritt auf den Bildschirm bringen
+Procedure MacGemeinsam(beginn.i)
+  If beginn : CocoaMessage(0, 0, "CATransaction begin") : Else : CocoaMessage(0, 0, "CATransaction commit") : EndIf
+EndProcedure
+
+; Linke Maustaste gerade gedrückt?
+Procedure.i MacMausGedrueckt()
+  ProcedureReturn Bool(CocoaMessage(0, 0, "NSEvent pressedMouseButtons") & 1)
+EndProcedure
+CompilerEndIf

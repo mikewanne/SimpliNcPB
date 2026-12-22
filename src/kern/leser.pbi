@@ -32,6 +32,8 @@ Structure FreiAuftrag
 EndStructure
 
 Global LeserMutex = CreateMutex()
+Global LeserDirekt.i                ; Während macOS Dateien zieht, ruht die Ereignisschleife: Ergebnisse zusätzlich hier ablegen
+Global Dim LeserAblage.i(2)         ; je Seite das neueste *LeseAuftrag (unter LeserMutex), Ereignis kommt dann mit Daten 0
 Global LeserLaufend.i               ; Anzahl laufender Hintergrund-Threads (Leser + Frei)
 Global LeserHalt.i                  ; Haltesignal beim Beenden
 Global LeserFenster.i = -1          ; Fenster für PostEvent
@@ -39,6 +41,8 @@ Global Dim LeserNummer.i(2)         ; aktuelle Auftragsnummer je Seite (0 = link
 Prototype.s LeserSignaturProto(pfad.s)
 Prototype.s LeserCacheTextProto(*a)
 Prototype LeserCacheSchreibenProto(pfad.s, text.s)
+Prototype.i LeserArchivProto(*a)
+Global LeserArchiv.LeserArchivProto                  ; vom Hauptprogramm gesetzt (archiv.pbi): Pfade in Archiven, #True = erledigt
 Global LeserCacheText.LeserCacheTextProto            ; vom Hauptprogramm gesetzt (cache.pbi), läuft im Lese-Thread
 Global LeserCacheSchreiben.LeserCacheSchreibenProto
 Global LeserSignatur.LeserSignaturProto  ; vom Hauptprogramm gesetzt (beobachter.pbi SignaturBilden)
@@ -128,6 +132,7 @@ Procedure LeserLesen(*a.LeseAuftrag)
   *a\Fehler = ""
   Select FileSize(pfad)
     Case -1
+      If LeserArchiv : If LeserArchiv(*a) : ProcedureReturn : EndIf : EndIf
       *a\Fehler = "Ordner nicht gefunden oder Laufwerk nicht verbunden"
       ProcedureReturn
     Case -2
@@ -164,6 +169,15 @@ Procedure LeserThread(*a.LeseAuftrag)
       pfad = *a\Pfad
       text = LeserCacheText(*a)
     EndIf
+    LockMutex(LeserMutex)
+    If LeserDirekt
+      Protected seite = *a\Seite
+      Protected *vorher.LeseAuftrag = LeserAblage(seite), *weg = 0
+      If *vorher And *vorher\Nummer > *a\Nummer : *weg = *a : Else : *weg = *vorher : LeserAblage(seite) = *a : EndIf
+      If *weg : FreeStructure(*weg) : EndIf                  ; ein langsamer alter Leser verdrängt nie das neuere Ergebnis
+      *a = 0
+    EndIf
+    UnlockMutex(LeserMutex)
     PostEvent(#Ereignis_OrdnerGelesen, LeserFenster, 0, 0, *a)
     If merken : LeserCacheSchreiben(pfad, text) : EndIf
   EndIf
@@ -190,6 +204,15 @@ EndProcedure
 ; Im Hauptthread nach #Ereignis_OrdnerGelesen: #True, wenn das Ergebnis noch das aktuelle ist.
 Procedure.i LeserAktuell(*a.LeseAuftrag)
   ProcedureReturn Bool(*a\Nummer = LeserNummer(*a\Seite))
+EndProcedure
+
+; Hauptthread: abgelegtes Ergebnis einer Seite oder 0
+Procedure.i LeserAbholen(seite.i)
+  Protected *a
+  LockMutex(LeserMutex)
+  *a = LeserAblage(seite) : LeserAblage(seite) = 0
+  UnlockMutex(LeserMutex)
+  ProcedureReturn *a
 EndProcedure
 
 Procedure LeserFreigeben(*a)

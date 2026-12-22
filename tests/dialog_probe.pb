@@ -21,6 +21,8 @@ XIncludeFile "../src/plattform/posix.pbi"
 XIncludeFile "../src/kern/auftraege.pbi"
 XIncludeFile "../src/plattform/mac.pbi"
 XIncludeFile "../src/ui/thema.pbi"
+XIncludeFile "../src/ui/symbole.pbi"
+XIncludeFile "../src/ui/knoepfe.pbi"
 XIncludeFile "../src/ui/dialoge.pbi"
 XIncludeFile "../src/ui/einstellungen_dialog.pbi"
 
@@ -89,7 +91,7 @@ Procedure Neben(ev.i)
         Case 2
           SetGadgetState(#EI_HoehenAnpassen, 1) : PostEvent(#PB_Event_Gadget, #D_Fenster, #EI_HoehenAnpassen)
         Case 3
-          SetGadgetState(#EI_HoehenHand, 0) : SetGadgetState(#EI_VorschauOrt, 2) : SetGadgetState(#EI_Deutlich, 0)
+          SetGadgetState(#EI_HoehenHand, 0) : SetGadgetState(#EI_VorschauOrt, 2) : SetGadgetState(#EI_Deutlich, 0) : SetGadgetState(#EI_EchteSymbole, 0) : SetGadgetState(#EI_ArchivOrdner, 0) : SetGadgetState(#EI_Git, 0) : SetGadgetState(#EI_OrdnerGroessen, 1)
           SetGadgetState(#EI_Abstand, 0) : PostEvent(#PB_Event_Gadget, #D_Fenster, #EI_Abstand)
         Case 4
           Pruefe(Bool(CountGadgetItems(#EI_Reiter) = 6 And GetGadgetItemText(#EI_Reiter, 1) = "Fenster" And GetGadgetItemText(#EI_Reiter, 5) = "Programme"), "sechs Reiter")
@@ -224,6 +226,9 @@ Pruefe(Bool(E\ZeigeArt = #False And E\ZeigeGroesse = #False And E\ZeigeDatum = #
 Pruefe(Bool(E\ZeigeSeitenleiste = #True And E\SeitenleisteSchrift = 18 And E\FilterModus = "leave"), "Seitenleiste an / 18 pt / leave")
 Pruefe(Bool(E\Schonend And E\AufOrdnerAblegen And E\Fehlerprotokoll And E\HoehenAnpassen), "Programme/Entwickler-Schalter")
 Pruefe(Bool(E\Editor = "/Applications/Zed.app" And E\ArgsCodex = "--a" And E\ArgsClaude = "--verbose" And E\ArgsMuse = ""), "Editor/Agent-Parameter ohne Randleerzeichen")
+Pruefe(Bool(E\ArchivWieOrdner = #False), "Archive wie Ordner ausgeschaltet gespeichert")
+Pruefe(Bool(E\GitAnzeige = #False And E\OrdnerGroessen), "Git-Anzeige aus, Ordnergrößen an gespeichert")
+Pruefe(Bool(E\EchteSymbole = #False), "echte Symbole ausgeschaltet gespeichert")
 Pruefe(Bool(E\FensterDeutlich = #False), "Fenster abheben ausgeschaltet gespeichert")
 Pruefe(Bool(E\VorschauFenster = 2), "Vorschau an der Stelle eines Dateifensters gespeichert")
 Pruefe(Bool(E\Terminal = "terminal"), "Terminal = terminal")
@@ -257,6 +262,7 @@ Procedure.d Kontrast(a.i, b.i)
   If x < y : Swap x, y : EndIf
   ProcedureReturn (x + 0.05) / (y + 0.05)
 EndProcedure
+Define kn.Knopf, kz, kf, kr, ki, knMin.d
 Define ab.Farben, vorAb.Farben, schema.s, si, kMin.d
 For si = 1 To 5
   schema = StringField("light|dark|gruvbox|tokyo-night|dracula", si, "|")
@@ -265,6 +271,14 @@ For si = 1 To 5
   If Kontrast(ab\BandAktiv, ab\BandAktivPfad) < kMin : kMin = Kontrast(ab\BandAktiv, ab\BandAktivPfad) : EndIf
   If Kontrast(ab\BandInaktiv, ab\BandInaktivText) < kMin : kMin = Kontrast(ab\BandInaktiv, ab\BandInaktivText) : EndIf
   If Kontrast(ab\BandInaktiv, ab\BandInaktivPfad) < kMin : kMin = Kontrast(ab\BandInaktiv, ab\BandInaktivPfad) : EndIf
+  For kz = 0 To 3                                         ; Knopf: Ruhe, Hover, gedrückt, betont – mit und ohne Abheben
+    kn\Hover = Bool(kz = 1 Or kz = 2) : kn\Unten = Bool(kz = 2) : kn\Betont = Bool(kz = 3)
+    KnopfFarben(@ab, @kn, @kf, @kr, @ki) : If kz = 0 : knMin = 99 : EndIf
+    If Kontrast(kf, ki) < knMin : knMin = Kontrast(kf, ki) : EndIf
+    KnopfFarben(@vorAb, @kn, @kf, @kr, @ki)
+    If Kontrast(kf, ki) < knMin : knMin = Kontrast(kf, ki) : EndIf
+  Next
+  Pruefe(Bool(knMin >= 4.5), "Knöpfe lesbar in " + schema + " (kleinster Kontrast " + StrD(knMin, 2) + ")")
   Pruefe(Bool(kMin >= 4.5), "Kopfzeilen lesbar in " + schema + " (kleinster Kontrast " + StrD(kMin, 2) + ")")
   Pruefe(Bool(Kontrast(ab\Fenster, ab\ListeInaktiv) > Kontrast(vorAb\Fenster, vorAb\ListeInaktiv) + 0.08), "Zwischenraum in " + schema + ": " + StrD(Kontrast(vorAb\Fenster, vorAb\ListeInaktiv), 2) + " → " + StrD(Kontrast(ab\Fenster, ab\ListeInaktiv), 2))
 Next

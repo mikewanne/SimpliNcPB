@@ -37,6 +37,8 @@ Declare AuftraegeFensterSchliessen()
 Declare TitelPilleZeichnen(sofort.i = #False)
 Declare AktionStopp(*nur.Auftrag = 0)
 
+Declare MeldungZeigen(text.s, ms.i = 4000)
+Declare AktionTitel()
 ; Auswahl der aktiven Seite: Korb, sonst Cursorzeile. Fragt nach, wenn Korb-Einträge gerade nicht sichtbar sind.
 ; Rückgabe: Anzahl (0 = nichts/abgebrochen)
 Procedure.i AktionAuswahl(List aus.s())
@@ -72,15 +74,53 @@ Procedure.i AktionHatAuswahl()
   ProcedureReturn Bool(*l\Cursor >= 0 And *l\Cursor < *l\Anzahl And *l\Zeile(*l\Cursor)\Typ <> #Typ_Hoch)
 EndProcedure
 
+; --- Archive als Ordner: nur ansehen und herauskopieren ---
+; #True = pfad liegt in einem Archiv, die Aktion ist dort nicht möglich (Meldung steht)
+Procedure.i ArcSperre(pfad.s)
+  If Not ArcIst(pfad) : ProcedureReturn #False : EndIf
+  MeldungZeigen("Im Archiv geht nur Ansehen und Herauskopieren.") : AktionTitel()
+  ProcedureReturn #True
+EndProcedure
+
+; Legt den Auftrag an. Einträge aus Archiven werden ausgepackt (je Archiv ein Auftrag), alle übrigen laufen wie immer.
+; Rückgabe #False: nichts angelegt, die Meldung sagt warum.
+Procedure.i AuftragPlanen(art.i, ziel.s, List q.s())
+  Protected NewList echt.s(), NewMap archive.i(), a.String, i.String, *a.Auftrag, NewList eins.s()
+  ForEach q()
+    If ArcTeilen(q(), @a, @i) And i\s <> ""
+      If art <> #Art_Kopieren
+        MeldungZeigen("Aus einem Archiv lässt sich nur kopieren – " + IIfS(Bool(art = #Art_Papierkorb), "löschen", "verschieben") + " geht dort nicht.", 5000)
+        AktionTitel() : ProcedureReturn #False
+      EndIf
+      archive(a\s) = 0
+    Else
+      AddElement(echt()) : echt() = q()
+    EndIf
+  Next
+  If art <> #Art_Papierkorb And ArcIst(ziel)
+    MeldungZeigen("In ein Archiv lässt sich nichts hineinlegen. Bitte einen normalen Ordner als Ziel öffnen.", 5000)
+    AktionTitel() : ProcedureReturn #False
+  EndIf
+  ForEach archive()
+    ClearList(eins()) : AddElement(eins()) : eins() = MapKey(archive())
+    *a = AuftragNeu(#Art_Auspacken, ziel, eins())            ; startet erst mit AuftraegePlanen
+    ForEach q()
+      If ArcTeilen(q(), @a, @i) And a\s = MapKey(archive()) And i\s <> "" : *a\Auswahl(AuftragNfc(i\s)) = 1 : EndIf
+    Next
+  Next
+  If ListSize(echt()) : AuftragNeu(art, ziel, echt()) : EndIf
+  ProcedureReturn #True
+EndProcedure
+
 Procedure AktionAuftrag(art.i)
-  Protected NewList q.s(), *a.Auftrag, ziel.s
+  Protected NewList q.s(), ziel.s
   If art <> #Art_Papierkorb And AktionHatAuswahl()
     If ZielFragen(IIfI(Bool(art = #Art_Kopieren), #MP_Kopieren, #MP_Verschieben), IIfS(Bool(art = #Art_Kopieren), "Kopieren nach ", "Verschieben nach "), Aktiv) : ProcedureReturn : EndIf
   EndIf
   If AktionAuswahl(q()) = 0 : ProcedureReturn : EndIf
   ziel = Seite(ZielSeite(Aktiv))\Pfad
   If art = #Art_Papierkorb : ziel = Seite(Aktiv)\Pfad : EndIf
-  *a = AuftragNeu(art, ziel, q())
+  If Not AuftragPlanen(art, ziel, q()) : ProcedureReturn : EndIf
   ClearMap(Seite(Aktiv)\Korb())
   ListeZeichnen(@Seite(Aktiv))
   AuftraegeStarten(Bool(art <> #Art_Papierkorb))
@@ -270,7 +310,7 @@ Procedure AktionTitel()
   If Meldung <> "" And ElapsedMilliseconds() < MeldungBis
     SetWindowTitle(#Fenster, #APPNAME$ + " " + #VERSION$ + "  —  " + Meldung)
   EndIf
-  DisableGadget(#G_Stop, Bool(n = 0))
+  KnopfSperren(#G_Stop, Bool(n = 0)) : KnopfBetonen(#G_Auftraege, Bool(n > 0))
   TitelPilleZeichnen(Bool(n = 0))
 EndProcedure
 
@@ -733,6 +773,7 @@ EndProcedure
 ; --- Einzelaktionen im Hauptthread -----------------------------------------------------------------------------------
 Procedure AktionNeuerOrdner()
   Protected name.s, ziel.s
+  If ArcSperre(Seite(Aktiv)\Pfad) : ProcedureReturn : EndIf
   DialogOffen = #True
   name = DialogName("Neuer Ordner", "Neuer Ordnername:", "Neuer Ordner")
   DialogOffen = #False
@@ -747,6 +788,7 @@ EndProcedure
 
 Procedure AktionNeueDatei()
   Protected name.s, ziel.s, fd
+  If ArcSperre(Seite(Aktiv)\Pfad) : ProcedureReturn : EndIf
   DialogOffen = #True
   name = DialogName("Neue Datei", "Neuer Dateiname:", "Neue Datei.txt", #True)
   DialogOffen = #False
@@ -764,6 +806,7 @@ EndProcedure
 Procedure AktionUmbenennen()
   Protected *l.Liste = @Seite(Aktiv), alt.s, neu.s, e, zwischen.s
   If *l\Cursor < 0 Or *l\Cursor >= *l\Anzahl Or *l\Zeile(*l\Cursor)\Typ = #Typ_Hoch : ProcedureReturn : EndIf
+  If ArcSperre(*l\Pfad) : ProcedureReturn : EndIf
   alt = *l\Zeile(*l\Cursor)\Name
   DialogOffen = #True
   neu = DialogName("Umbenennen", "Neuer Name:", alt, Bool(*l\Zeile(*l\Cursor)\Typ <> #Typ_Ordner))
@@ -804,7 +847,14 @@ Procedure AktionInfo()
   Protected *l.Liste = @Seite(Aktiv), p.s, st.SysStat, text.s, th, z.InfoZaehlung, a.Auftrag, rechte.s, i, m
   If *l\Cursor < 0 Or *l\Cursor >= *l\Anzahl : ProcedureReturn : EndIf
   If *l\Zeile(*l\Cursor)\Typ = #Typ_Hoch : p = *l\Pfad : Else : p = ListeEintragPfad(*l, @*l\Zeile(*l\Cursor)) : EndIf
-  If Not SysInfo(p, @st) : ProcedureReturn : EndIf
+  If Not SysInfo(p, @st)
+    If ArcIst(p)
+      text = "Name: " + PfadName(p) + #LF$ + "Ort: " + PfadEltern(p) + #LF$ + "Art: " + IIfS(Bool(*l\Zeile(*l\Cursor)\Typ = #Typ_Datei), "Datei im Archiv", "Ordner im Archiv")
+      If *l\Zeile(*l\Cursor)\Typ = #Typ_Datei : text + #LF$ + "Größe ausgepackt: " + FmtGroesse(*l\Zeile(*l\Cursor)\Groesse) + " (" + DialogBytes(*l\Zeile(*l\Cursor)\Groesse) + ")" : EndIf
+      DialogOffen = #True : DialogWahl("Info", text, "OK", "", "", "", 300) : DialogOffen = #False
+    EndIf
+    ProcedureReturn
+  EndIf
   text = "Name: " + PfadName(p) + #LF$ + "Ort: " + PfadEltern(p) + #LF$
   Select SysTyp(@st)
     Case #SYS_S_IFDIR
@@ -839,6 +889,7 @@ EndProcedure
 
 Procedure AktionEditor()
   Protected *l.Liste = @Seite(Aktiv), p.s, name.s = "Neuer Text.txt", fd
+  If ArcSperre(*l\Pfad) : ProcedureReturn : EndIf
   If *l\Cursor >= 0 And *l\Cursor < *l\Anzahl And *l\Zeile(*l\Cursor)\Typ = #Typ_Datei
     p = ListeEintragPfad(*l, @*l\Zeile(*l\Cursor))
   Else
@@ -852,13 +903,15 @@ Procedure AktionEditor()
     SysClose(fd)
     Gehe(Aktiv, *l\Pfad, name)
   EndIf
-  RunProgram("/usr/bin/open", "-t " + PfadArg(p), "")
+  SysTextEditor(p)
 EndProcedure
 
 Procedure AktionPacken()
   Protected NewList q.s(), name.s, stufe, *a.Auftrag, ziel = ZielSeite(Aktiv)
   If AktionHatAuswahl() And ZielFragen(#MP_Packen, "Packen nach ", Aktiv) : ProcedureReturn : EndIf
   If AktionAuswahl(q()) = 0 : ProcedureReturn : EndIf
+  If ArcSperre(Seite(ziel)\Pfad) : ProcedureReturn : EndIf
+  ForEach q() : If Not ArcEndung(q()) And ArcSperre(q()) Or ArcSperre(PfadEltern(q())) : ProcedureReturn : EndIf : Next
   FirstElement(q())
   name = IIfS(Bool(ListSize(q()) = 1), PfadName(q()), "Archiv") + ".zip"
   DialogOffen = #True
@@ -873,9 +926,13 @@ Procedure AktionPacken()
 EndProcedure
 
 Procedure AktionAuspacken()
-  Protected *l.Liste = @Seite(Aktiv), p.s, NewList q.s()
-  If *l\Cursor < 0 Or *l\Cursor >= *l\Anzahl Or *l\Zeile(*l\Cursor)\Typ <> #Typ_Datei : ProcedureReturn : EndIf
-  p = ListeEintragPfad(*l, @*l\Zeile(*l\Cursor))
+  Protected *l.Liste = @Seite(Aktiv), p.s, NewList q.s(), a.String, i.String
+  If ArcTeilen(*l\Pfad, @a, @i)
+    p = a\s                                              ; man steht im Archiv: das ganze Archiv auspacken
+  Else
+    If *l\Cursor < 0 Or *l\Cursor >= *l\Anzahl Or *l\Zeile(*l\Cursor)\Typ <> #Typ_Datei : ProcedureReturn : EndIf
+    p = ListeEintragPfad(*l, @*l\Zeile(*l\Cursor))
+  EndIf
   If AuftragArchivPlugin(p) = 0
     DialogOffen = #True
     DialogWahl("Auspacken", "„" + PfadName(p) + "“ ist kein bekanntes Archiv." + #LF$ + "Unterstützt: ZIP, 7z, TAR (.gz/.bz2/.xz), RAR (mit 7zz).", "OK")
@@ -883,6 +940,7 @@ Procedure AktionAuspacken()
     ProcedureReturn
   EndIf
   If ZielFragen(#MP_Auspacken, "Auspacken nach ", Aktiv) : ProcedureReturn : EndIf
+  If ArcSperre(Seite(ZielSeite(Aktiv))\Pfad) : ProcedureReturn : EndIf
   AddElement(q()) : q() = p
   AuftragNeu(#Art_Auspacken, Seite(ZielSeite(Aktiv))\Pfad, q())       ; wie Original: in den Ordner der anderen Seite
   AuftraegeStarten(#True)

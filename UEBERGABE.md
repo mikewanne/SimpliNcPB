@@ -2,7 +2,7 @@
 
 **Für die nächste Instanz:** Diese Datei ist die vollständige Übergabe. Danach lesen: `FUNKTIONSLISTE.md` (Soll),
 `git log --oneline | head -20` (Ist) und das Wiki `~/Projects/Wissen/programmieren/purebasic/README.md`
-(Werkzeug `pb`, Fallen). Stand: **22.12.2026, Version 0.4.23**, letzter Bearbeiter Claude.
+(Werkzeug `pb`, Fallen). Stand: **22.12.2026, Version 0.5.1**, letzter Bearbeiter Claude.
 
 ## Auftrag (Mike, wörtlich)
 - 20.12.2026: „erstelle dafür ein Verzeichnis … und ich würde gerne diesen Dateimanager umgesetzt haben mit allen
@@ -43,12 +43,13 @@ und `STUFE2_ENTWURF.md`.
 ## Start, Bauen, Prüfen
 - **Versionsnummer:** Vor jedem Bau, den Mike bekommt, `#VERSION$` erhöhen (Mike, 20.12.2026: „damit ich sehe, ob neue Version oder nicht“). Kleine Korrekturen erhöhen die letzte Stelle.
 - **Bauen & Starten (Mike, 21.12.2026: „baue immer neue app … und starte auch zum ausprobieren“):** `./build.sh` baut `build/SimpliNC PB.app` (mit `-da`, Bundle-ID, Version, Erlaubnistexte aus `simplinc_pb.info.plist`, App-Icon `assets/SimpliNC-PB.icns`, ad-hoc signiert) und kopiert das fertige Bundle direkt nach `./SimpliNC PB.app`. Danach laufende Alt-Instanz beenden und `open "./SimpliNC PB.app"` starten. Läuft schon eine Instanz, auch eine aus der IDE als `/tmp/PureBasic.0.app`, meldet die App zu Recht „läuft bereits“ (Sperre `~/Library/Application Support/SimpliNC PB/instanz.lock`).
-- **Unit-Tests:** `for f in tests/test_*.pb; do pb test $f; done`. Das sind **131 Tests**: Motor 44, Härtung 11,
-  Einstellungen 8, Einträge 18, Format 13, Pfade 9, Anordnung 13, Orte 5, posix 9, Rauch 1. Alle laufen in Wegwerf-Ordnern; die
-  Motor-Tests hängen kurz eine RAM-Disk ein.
-- **GUI-Selbsttest:** `./tests/selbsttest.sh`, etwa 25 s. Er baut die App und bedient sie selbst in einem Wegwerf-Ordner
+- **Unit-Tests:** `for f in tests/test_*.pb; do pb test $f; done`. Das sind **204 Tests**: Motor 44, Archive 19, Einträge 18, Anordnung 15, Format 13, Tempo 13,
+  Vorschau 13, Härtung 11, Einstellungen 9, Pfade 9, posix 9, Git 8, git-Aufruf 8, Ordnergrößen 8, Orte 6, Rauch 1. Alle laufen in
+  Wegwerf-Ordnern; die Motor-Tests hängen kurz eine RAM-Disk ein.
+- **GUI-Selbsttest:** `./tests/selbsttest.sh`, 157 Prüfungen. Er baut die App und bedient sie selbst in einem Wegwerf-Ordner
   mit Wegwerf-Einstellungen: Navigation, Sortieren, Filter, Korb, Anordnung, Einstellungen, Cache, Kopieren, Konflikt,
-  Verschieben, Papierkorb, Packen, Auspacken, automatisches Aktualisieren, keine Reste.
+  Verschieben, Papierkorb, Packen, Auspacken, automatisches Aktualisieren, keine Reste, Vorschau, Knöpfe, Symbole, Archive,
+  Ziehen, Git-Stand, Ordnergrößen.
   - `./tests/selbsttest.sh --zeigen` hält das Fenster für Fotos offen.
   - `--zeigen --dialoge` führt zusätzlich Auftragsfenster und Konfliktdialog vor.
   - `SIMPLINC_PB_EREIGNISSE=1` protokolliert die Canvas-Ereignisse.
@@ -76,9 +77,17 @@ src/kern/leser.pbi          Ordner im Thread lesen (Auftragsnummer verwirft Vera
 src/kern/cache.pbi          SQLite-Verzeichnis-Cache (nur Anzeige)
 src/kern/auftraege.pbi      SICHERER MOTOR: Kopieren/Verschieben/Papierkorb/Packen/Auspacken/Rückgängig, Journal
 src/kern/beobachter.pbi     automatisches Aktualisieren (2-s-Signatur)
+src/kern/vorschau.pbi       Inhalte für die Dateivorschau
+src/kern/archiv.pbi         Archive wie Ordner ansehen (nur lesend, private Zwischenkopien)
+src/kern/git.pbi, gitlauf.pbi  Git-Stand auswerten bzw. git im Hintergrund aufrufen
+src/kern/groessen.pbi       Ordnergrößen in einem Hintergrund-Thread (ab Werk aus)
 src/plattform/posix.pbi     Systemaufrufe: O_EXCL-Anlegen (C-Hülle), RENAME_EXCL, lstat, copyfile, realpath, NFC,
                             Papierkorb (NSFileManager), Ortszeit
-src/plattform/mac.pbi       acceptsFirstMouse (erster Klick wirkt)
+src/plattform/mac.pbi       Cocoa: erster Klick wirkt, Drag-Session, Rückruf beim Ziehen, Titelleiste
+src/plattform/dateisymbole.pbi  echte Datei-/Programmsymbole (macOS)
+src/plattform/posix_linux.pbi, linux.pbi  Linux-Gegenstücke, NOCH NIE unter Linux übersetzt
+src/ui/knoepfe.pbi, symbole.pbi  selbst gezeichnete Knöpfe und Vektorsymbole
+src/ui/hintergrund.pbi      Git-Stand/-Menü und Takt der Ordnergrößen
 src/ui/thema.pbi            5 Farbschemata wie Original (Sonnet), Schriften
 src/ui/liste.pbi            selbst gezeichnete Dateiliste (Pixel mit -da, Korb, Spalten, eigene Mausverfolgung)
 src/ui/seitenleiste.pbi     Seitenleiste (Canvas)      src/ui/dialoge.pbi  modale Dialoge mit Weiterreichen
@@ -89,7 +98,16 @@ tests/                      PureUnit-Tests + selbsttest.sh
 FUNKTIONSLISTE.md           Soll: 475 Funktionen des Originals mit Fundstellen + Abgleich (Stand 0.3.0!)
 ```
 
-## Stand (0.4.0)
+## Stand (0.5.1)
+**Neu seit 0.4.23** (Selbsttest und Tests, nicht alles von Hand erprobt):
+- 0.4.24: selbst gezeichnete Knöpfe und Vektorsymbole (auch Seitenleiste).
+- 0.4.25: Datei- und Programmsymbole vom System, abschaltbar; ZIP, 7z, TAR, tar.gz, tar.bz2 mit Enter wie ein Ordner, nur lesend; herauskopieren, ansehen, öffnen; abschaltbar.
+- 0.4.26: beim Ziehen Zielrahmen und „Verschieben/Kopieren nach …“, Ordner springt nach 1 s auf; aus Archiven nur innerhalb der App ziehen.
+- 0.4.27: Git-Stand in der Fußzeile mit Menü (fetch, pull --ff-only, stash), abschaltbar; Ordnergrößen im Hintergrund, ab Werk aus.
+- 0.5.1: Vorschau mit Zoom-Knöpfen (−, +, Einpassen, Breite), Spreizen auf dem Trackpad, Cmd + Mausrad, seitlichem Rollen; Knopf „Eigenes Fenster“ / „Ins Hauptfenster“.
+- 0.5.0: Linux vorbereitet (`posix_linux.pbi`, `linux.pbi`). Dort **noch nie übersetzt**, nur die PureBasic-Syntax auf dem Mac geprüft.
+
+**Frühere Stände (Stand 0.4.0):**
 **Geprüft und läuft:** alle oben genannten Tests und der Selbsttest; Bildschirmfotos aller Ansichten und Dialoge;
 echte Klicks (Cursor, Umschalt-Markieren, Doppelklick, Umschalt+Ziehen-Markieren, Start eines Drags).
 
@@ -112,28 +130,22 @@ Teiler ziehen, Dialoge per Hand, RAR (braucht 7zz), Agenten-Terminal, Datenschut
 Hand, „Anwendung auswählen …“.
 
 ## Offene Punkte – vollständig, nach Wichtigkeit
+**Linux:** vor dem ersten Einsatz dort übersetzen und `tests/test_posix.pb` sowie `tests/test_auftraege.pb` laufen lassen.
+
 Die Tabelle in `FUNKTIONSLISTE.md` Abschnitt 11 stammt von **0.3.0**. Viele Zeilen sind inzwischen erledigt (siehe
 oben). **Erste Aufgabe der nächsten Instanz:** den Abgleich für 0.4.0 neu machen (Helfer mit derselben Vorgabe,
 Abschnitt 11 aktualisieren). Bekannt offen sind:
 
 **Priorität 1 – merkt Mike sofort:**
-1. **Federnde Ordner** (P-90/F-120): Beim Ziehen über einer Ordnerzeile soll sich der Ordner nach 1000 ms öffnen.
-   Der Mac liefert während `DragFiles()` keine Zwischenereignisse. Nötig ist ein natives `NSDraggingDestination`
-   (draggingUpdated:) auf dem Canvas-View, etwa per `class_addMethod`, wie bei acceptsFirstMouse in `mac.pbi`.
-2. **Drag-Vorschau** (P-81, P-88): Karte mit bis zu 5 Namen am Mauszeiger in 0.4.6 umgesetzt (native `NSDraggingSession`
-   in `mac.pbi`). Noch offen: Live-Rückmeldung „Verschieben/Kopieren nach …“ mit Zielrahmen beim Überfahren.
-3. **Mike-Abnahme 0.4.0**, vor allem Drag&Drop, Spalten und Dialoge.
+1. **Mike-Abnahme**, vor allem Drag&Drop (Zielrahmen, federnde Ordner), Archive, Git-Menü, Spalten und Dialoge.
 
 **Priorität 2 – sichtbarer Unterschied im Alltag:**
 - **Statuszeile** (F-06) statt Meldung im Titel, dazu alle Statusmeldungen des Originals (Pfad kopiert,
   Lesezeichen gesetzt, Auswerfen …). Rückgängig-Meldungen (H-10).
 - **Seitenleiste:**
-  - Kontextmenü mit Auswerfen, Aktualisieren, Entfernen (S-14, S-15, S-16, M-31, M-35, K-101, K-102)
-  - Laufwerke live erkennen, 2-s-Abgleich der Einhängepunkte (F-42, H-06, H-07, K-98, S-17)
   - Autobreite 100–420 px (F-110, F-111, S-20, S-21)
   - Orte umsortieren per Ziehen (F-04)
   - Orte im Hintergrund mit Zeitlimit gegen hängende Laufwerke (S-06, S-07, K-97)
-  - weitere Cloud-Ordner: Google Drive, OneDrive, Nextcloud, pCloud, alle `~/Library/CloudStorage/*` (S-05, K-94, K-99)
 - **Filter:**
   - Verlauf mit 20 Einträgen und grauem Vorschlag (F-106, S-27 bis S-29)
   - Return springt in die Liste, Esc leert (F-108)
@@ -147,7 +159,7 @@ Abschnitt 11 aktualisieren). Bekannt offen sind:
   - Texte von Abbruch und Kurzfassung (F-66, F-66a)
   - Konfliktdialog nicht modal (D-05)
   - Papierkorb-Rückfrage je Datei mit „Papierkorb erneut versuchen“ (K-20)
-- **Info-Dialog wie Original** (D-11, A-20, A-02, D-12): Format, erste Markierung, Ordnergröße im Hintergrund statt 2-s-Grenze.
+- **Info-Dialog wie Original** (D-11, A-20, A-02, D-12): Format, erste Markierung, Ordnergröße im Info-Dialog im Hintergrund statt 2-s-Grenze.
 - **Editor-Knopf ohne Datei:** ungespeicherter neuer Text statt einer angelegten Datei; Editor-Wahl beim Knopf (A-03, K-88).
 - **Liste:**
   - Tooltip für abgeschnittene Namen (P-45)
@@ -155,23 +167,19 @@ Abschnitt 11 aktualisieren). Bekannt offen sind:
   - ~~Schrumpf-Automatik der Spalten bis 44 px (P-25)~~ erledigt in 0.4.5, mit bewusster Abweichung: Der Name
     behält die halbe Listenbreite (höchstens 140), im Original schrumpft er bis 56. Mike kann „wie Original“ verlangen:
     dann `#Ano_NameSoll` in `src/kern/anordnung.pbi` auf 56 setzen und die Tests anpassen.
-  - Pfadanzeige mit „ › “ statt „/“ (P-03)
-  - Fußzeile mit Frei-Balken 70×10 (P-07)
-  - Zählertext wie Original plus Größensumme der Markierung (P-73)
-  - App-Symbole aus dem Bundle (P-42)
+  - Zählertext wie Original (P-73)
   - Zeilenhöhe +7, mindestens 26 (P-43)
   - Cursor nach einem Auftrag auf die erste angekommene Datei (H-13, K-42)
   - Spalten-Formel für paarweises Ziehen gegen das Original prüfen (P-21)
-- **Mittelsteg:** SVG-Symbole des Originals statt Unicode-Zeichen (D-26, F-30b), Trennlinien (F-30a), Fenster-Mindestbreite 320 (F-22).
-- **Hell/Dunkel des Systems live übernehmen** (F-71); Ausnahmen beim Seitenwechsel (F-80).
+- **Mittelsteg:** Knopfgrößen wie im Original (F-30b), Trennlinien (F-30a), Fenster-Mindestbreite 320 (F-22).
+- Ausnahmen beim Seitenwechsel (F-80).
 
 **Priorität 3:** etwa 155 kleinere Punkte (Optik, seltene Optionen) in `FUNKTIONSLISTE.md` Abschnitt 11, darunter:
-- **3-Fenster-Modus** (`panel_count`, „Nächstes Panel anzeigen“)
 - ~~**dynamische Fensterhöhen** (Entwickler-Einstellung, `auto_fit_panel_heights`)~~ erledigt in 0.4.6 (`AnoHoehenPassen` nach F-29, `StapelhoehenNachziehen`)
 - **Fehlerprotokoll** (`error_logging`, 5 Tage)
-- Breite der Seitenleiste ziehen
 
 **Bekannte Eigenheiten:**
+- Archive im Archiv erst herauskopieren; `.tar.xz` und RAR lassen sich nicht wie ein Ordner öffnen.
 - TAR-Link-Erkennung fehlt; nur für ZIP wird das Zentralverzeichnis ausgewertet.
 - RAR wird mit 7zz in einen neuen Unterordner ausgepackt, weil 7zz sonst überschreiben würde.
 - Meldungen erscheinen 4–5 s im Fenstertitel.
@@ -214,6 +222,7 @@ Abschnitt 11 aktualisieren). Bekannt offen sind:
   `mikewanne/Wissen`, privat).
 
 ## Verlauf
+- 22.12.2026 · Claude · 0.4.24–0.5.0 · Eigene Knöpfe und Symbole, Archive als Ordner, Zielanzeige beim Ziehen, Git-Stand und Ordnergrößen, Linux-Vorbereitung (ungetestet). Einzelheiten unter „Stand“.
 - 22.12.2026 · Claude (Opus) + Sonnet (Tests) · 0.4.17 · Weiches Scrollen, Systemschrift, ruhigere Liste, volle Breite auf dem Hochkant-Monitor, Tempo (Filter, Cache im Hintergrund, statfs, Abgleich-Pause). Einzelheiten: `HANDOFF.md`.
 - 22.12.2026 · Claude (Opus) · 0.4.18 · Drei Fenster untereinander wirklich nutzbar (oben, Mitte, unten), Ein-Fenster-Modus, Zielfenster bei Kopieren/Verschieben/Packen/Auspacken wählbar.
 - 22.12.2026 · Claude (Opus) · 0.4.19 · Fenster besser unterscheidbar (Rahmen, Nummer + Pfad, Griffbalken), gezogene Höhe gilt bis zum Ordnerwechsel, Einstellungen in sechs Reitern neu geordnet.
@@ -245,3 +254,4 @@ Abschnitt 11 aktualisieren). Bekannt offen sind:
 - 20.12.2026 · Claude · Stufe 1 (0.1.0) gebaut: Liste, Seitenleiste, Hauptfenster, GUI-Selbsttest, Klicktests; 6 neue Erkenntnisse ins Wiki
 - 20.12.2026 · Claude + Sonnet-Helfer · Interview, Plan mit DeepSeek-Prüfung, Kern-Bausteine mit Tests
 - 20.12.2026 · Claude · Ordner und Übergabe angelegt, Funktionsumfang von SimpliNC gesichtet (README, 10.133 Zeilen Python).
+- 22.12.2026 · Claude · 0.5.1 · Vorschau: Zoom-Knöpfe, Trackpad-Spreizen, Knopf für das eigene Fenster; README und Bilder erneuert (Fotomodus blendet Laufwerke und Dienste des Rechners aus).

@@ -1034,6 +1034,8 @@ Grundlage: Code in `~/Projects/SimpliNcPB` (Commit `f37d25e`, `#VERSION$ = "0.3.
 
 Status: **vorhanden** · **teilweise** (was fehlt oder abweicht, steht dabei) · **fehlt** · **entfällt** (Qt-/PyInstaller-Interna, Migrationen alter Python-Einstellungen, im Original unbenutzter Code) · **offen** (im PB-Code nicht eindeutig belegt; vor dem Weiterbauen nachsehen). Aufwand: S = bis etwa ein halber Tag, M = ein bis zwei Tage, L = mehr. Die Schätzung ist grob.
 
+**Nachtrag 0.5.0:** Angepasst sind nur die Zeilen D-26, E-25, F-30b, F-120, P-42, P-81, P-85, P-86, P-88 und P-90 (erledigte fehlen in der Lückenliste am Ende). Zusammenfassung und „15 wichtigste Lücken“ zeigen weiter den Stand 0.3.0. Neu ohne Gegenstück in dieser Liste: Archive wie Ordner ansehen, Git-Stand in der Fußzeile, Ordnergrößen in der Dateiliste.
+
 ### Zusammenfassung
 
 - Funktionen insgesamt: **475** (F 84 · P 92 · M 36 · A 29 · H 27 · S 31 · E 31 · D 23 · K 122)
@@ -1094,7 +1096,7 @@ Danach folgen mit Prio 2 die Statuszeile für Meldungen (F-06), die Autobreite d
 | F-29 | Verteilungsrechnung (fit_panel_heights / scale_sizes) | fehlt | siehe F-24 | S | 3 |
 | F-26 | Aktions-Abstand und Mindestbreite (_fit_action_spacing) | teilweise | feste Abstände (6/14 px); kein Zusammenschieben auf 0–5 px, Mindestbreite fest 560 | S | 3 |
 | F-30a | Mittelleiste Aufbau und Reihenfolge | teilweise | Reihenfolge stimmt; Trennlinien fehlen, Gruppenabstände statt Dehnung, Ein/Aus fehlt | S | 2 |
-| F-30b | Hauptknöpfe Kopieren/Verschieben/Papierkorb | teilweise | Unicode-Zeichen statt SVG-Symbole, 38×34 statt 42×40, Klein/Groß fehlt | M | 2 |
+| F-30b | Hauptknöpfe Kopieren/Verschieben/Papierkorb | teilweise | gezeichnete Vektorsymbole (0.4.24); Maße und Klein/Groß nicht neu abgeglichen | M | 2 |
 | F-31 | Hilfsknöpfe der Mittelleiste | teilweise | alle Knöpfe da; Zeichen statt SVG; Stopp bricht alle Auftragsarten ab | S | 2 |
 | F-61 | Lagewort eines Panels (_panel_position_adjective) | teilweise | Lagewort nur im Sternmenü-Eintrag | S | 3 |
 | F-62 | Beschriftung der Hauptknöpfe (_update_primary_action_labels) | teilweise | Papierkorb-Tooltip „In den Papierkorb“ statt „Papierkorb · Auswahl des aktiven Panels · ohne Rückfrage · nur Mausbedienung“ | S | 3 |
@@ -1134,7 +1136,7 @@ Danach folgen mit Prio 2 die Statuszeile für Meldungen (F-06), die Autobreite d
 | F-98 | Sortierung lesen (_sort_of) | vorhanden | – | – | – |
 | F-99 | Sortierung anwenden (_apply_sort_settings) | vorhanden | – | – | – |
 | F-100 | Startpfad prüfen (_valid_path) | vorhanden | kein synchroner Existenztest, Fehlerzeile bei unerreichbarem Ordner | – | – |
-| F-120 | Drop in Ordner zwischen Panels (_apply_drop_settings) | fehlt | Einstellung „zwischen Fenstern auch auf Ordner ablegen“ fehlt | M | 1 |
+| F-120 | Drop in Ordner zwischen Panels (_apply_drop_settings) | vorhanden | Einstellung „zwischen Fenstern auch auf Ordner ablegen“ | M | 1 |
 | F-121 | Erlaubte Drop-Quellen (_update_drop_peers) | vorhanden | 2 Panels nehmen gegenseitig an | – | – |
 | P-09 | Spalten und Köpfe | teilweise | `show_column_headers` (Spaltenköpfe aus) fehlt | S | 2 |
 | P-10 | Spaltenkopf-Aussehen | teilweise | eigene Optik | S | 3 |
@@ -1169,7 +1171,7 @@ Danach folgen mit Prio 2 die Statuszeile für Meldungen (F-06), die Autobreite d
 | P-39 | Markierte Zeile unter dem Cursor | vorhanden | – | – | – |
 | P-40 | Zeilentrenner | vorhanden | – | – | – |
 | P-41 | Fettschrift | teilweise | Ordner immer fett; Optionen fehlen | S | 3 |
-| P-42 | Symbole (Spalte Name) | teilweise | selbst gezeichnet; App-Symbole aus dem Bundle fehlen | M | 2 |
+| P-42 | Symbole (Spalte Name) | vorhanden | Datei- und Programmsymbole vom System, abschaltbar (0.4.25) | M | 2 |
 | P-43 | Zeilenhöhe | teilweise | Bequem ja; Kompakt fehlt; Formel +6 statt +7, Minimum 26 fehlt | S | 2 |
 | P-44 | Hover-Effekt | vorhanden | kein Zeilen-Hover in beiden | – | – |
 | P-45 | Tooltip für lange Namen | fehlt | kein Tooltip für abgeschnittene Namen | S | 2 |
@@ -1206,16 +1208,16 @@ Danach folgen mit Prio 2 die Statuszeile für Meldungen (F-06), die Autobreite d
 | P-78 | Zieh-Start | vorhanden | – | – | – |
 | P-79 | Was gezogen wird | vorhanden | – | – | – |
 | P-80 | Zieh-Daten | offen | Klartextpfade für Terminals im PB nicht belegt | S | 3 |
-| P-81 | Zieh-Vorschau (Karte) | fehlt | kein Drag-Vorschaubild (UEBERGABE) | M | 2 |
+| P-81 | Zieh-Vorschau (Karte) | vorhanden | Karte mit bis zu 5 Namen und „… + n weitere“ (0.4.6) | M | 2 |
 | P-82 | Transport nur als Kopie | vorhanden | – | – | – |
 | P-83 | Grundbedingungen für ein Ablegen | vorhanden | ungeprüft | – | – |
 | P-84 | Kopieren vs. Verschieben (intern) | vorhanden | ungeprüft | – | – |
-| P-85 | Drop zwischen Panels | teilweise | Ziel immer Ordner der Seite; Ablegen auf Ordnerzeile fehlt | M | 1 |
-| P-86 | Drop im selben Panel | fehlt | Ziehen auf Ordner/„..“ im selben Fenster fehlt | M | 1 |
+| P-85 | Drop zwischen Panels | vorhanden | auch auf Ordnerzeile/„..“, mit Einstellung (F-120) | M | 1 |
+| P-86 | Drop im selben Panel | vorhanden | Ziehen auf Ordner/„..“ im selben Fenster | M | 1 |
 | P-87 | Drop von außen (Finder, andere Programme) | vorhanden | ungeprüft | – | – |
-| P-88 | Zieh-Rückmeldung | fehlt | Karte „Verschieben/Kopieren nach …“ und Zielrahmen fehlen | S | 2 |
+| P-88 | Zieh-Rückmeldung | vorhanden | Zielrahmen und „Verschieben/Kopieren nach …“ in der Fußzeile statt Karte am Zeiger (0.4.26) | S | 2 |
 | P-89 | Drop ausführen | vorhanden | – | – | – |
-| P-90 | Federnde Ordner | fehlt | federnde Ordner (1000 ms) fehlen | M | 1 |
+| P-90 | Federnde Ordner | vorhanden | Ordner öffnet nach 1 s, mit Einstellung „auf Ordner ablegen“ (0.4.26) | M | 1 |
 | P-91 | Signal-Übersicht | entfällt | Qt-Signale | – | – |
 | P-92 | Herunterfahren | vorhanden | – | – | – |
 
@@ -1465,7 +1467,7 @@ Danach folgen mit Prio 2 die Statuszeile für Meldungen (F-06), die Autobreite d
 | E-22 | Frei-Anzeige | fehlt | Frei-Anzeige-Ort fehlt | S | 3 |
 | E-23 | Gruppe „Seitenleiste“ | teilweise | „Seitenleiste zeigen“ ja; Leisten-Schrift fehlt | S | 3 |
 | E-24 | Gruppe „Schnellfilter“ | fehlt | Schnellfilter-Verhalten fehlt | S | 3 |
-| E-25 | Gruppe „Dateioperationen“ | fehlt | Schonmodus (Motor vorbereitet), Drop in Ordner, Fehlerprotokoll nicht einstellbar | S | 2 |
+| E-25 | Gruppe „Dateioperationen“ | teilweise | Drop in Ordner einstellbar; Schonmodus und Fehlerprotokoll nicht neu abgeglichen | S | 2 |
 | E-26 | Gruppe „Texteditor“ | fehlt | Editor-Wahl fehlt | S | 3 |
 | E-27 | Gruppe „Terminal für Agenten“ (nur macOS) | fehlt | Terminal/iTerm2-Wahl fehlt | S | 3 |
 | E-28 | Gruppe „Agent-Parameter“ | fehlt | Agent-Parameter fehlen | S | 3 |
@@ -1547,7 +1549,7 @@ Danach folgen mit Prio 2 die Statuszeile für Meldungen (F-06), die Autobreite d
 | D-23 | Programm-Palette | teilweise | teilweise über NSApp-Erscheinung | S | 3 |
 | D-24 | Stylesheet (vollständig, p = Schemafarben) | teilweise | selbst gezeichnet, nur teilweise nachgebildet | L | 3 |
 | D-25 | Programmschrift | teilweise | „System“ = Helvetica Neue statt Systemschrift | S | 3 |
-| D-26 | Themenabhängige Symbole | fehlt | SVG-Symbole durch Unicode-Zeichen ersetzt | M | 2 |
+| D-26 | Themenabhängige Symbole | vorhanden | selbst gezeichnete Vektorsymbole in Schemafarben (0.4.24) | M | 2 |
 | D-27 | Zeilenhöhen der Dateiliste | teilweise | siehe P-43 | S | 2 |
 | D-30 | Größenformat (human_size) | vorhanden | – | – | – |
 | D-31 | Datumsformat Liste (human_date) | vorhanden | – | – | – |
@@ -1592,11 +1594,8 @@ Prio 1 = merkt Mike bei normaler Mausbedienung sofort oder betrifft Datensicherh
 
 | Prio | ID | Funktion | Status | Fehlt / Abweichung | Aufwand |
 |---|---|---|---|---|---|
-| 1 | F-120 | Drop in Ordner zwischen Panels (_apply_drop_settings) | fehlt | Einstellung „zwischen Fenstern auch auf Ordner ablegen“ fehlt | M |
 | 1 | P-13 | App-Erkennung | fehlt | .app wird als Ordner betreten statt als App gestartet | M |
 | 1 | P-71 | Ordner beobachten und Poller | fehlt | kein Ordner-Beobachter | M |
-| 1 | P-86 | Drop im selben Panel | fehlt | Ziehen auf Ordner/„..“ im selben Fenster fehlt | M |
-| 1 | P-90 | Federnde Ordner | fehlt | federnde Ordner (1000 ms) fehlen | M |
 | 1 | M-11 | Untermenüs „Verschieben nach“ und „Kopieren nach“ | fehlt | „Verschieben nach“/„Kopieren nach“ fehlen | M |
 | 1 | M-12 | „Neuer Ordner mit Auswahl …“ | fehlt | „Neuer Ordner mit Auswahl …“ fehlt | S |
 | 1 | M-13 | Rückgängig-Eintrag | fehlt | Rückgängig-Eintrag fehlt | S |
@@ -1618,7 +1617,6 @@ Prio 1 = merkt Mike bei normaler Mausbedienung sofort oder betrifft Datensicherh
 | 1 | K-91 | App-Bundle-Erkennung (.app) | fehlt | siehe P-13 | M |
 | 1 | P-54 | Aktivierung | teilweise | laut UEBERGABE kaputt: „erster Klick in das inaktive Fenster aktiviert nur“ | S |
 | 1 | P-63 | Eintrag öffnen | teilweise | .app wird betreten statt gestartet (P-13) | S |
-| 1 | P-85 | Drop zwischen Panels | teilweise | Ziel immer Ordner der Seite; Ablegen auf Ordnerzeile fehlt | M |
 | 1 | M-23 | Übersicht: Menü je Situation | teilweise | PB-Menü anders aufgebaut (Öffnen, Im Finder zeigen, Pfad kopieren, Info, Terminal, Kopieren/Verschieben → andere Seite, Packen, Auspacken, Umbenennen, Alles markieren, Markierung aufheben, Aktualisieren, Ordner als Favorit, Papierkorb), nichts bedingt/ausgegraut, doppelte Trennlinie | M |
 | 1 | A-17 | Packen (_pack) | teilweise | Ziel = aktiver Ordner statt Ordner der anderen Seite; „Stärker“ statt „Klein“ | S |
 | 1 | A-18 | Auspacken (_unpack) | teilweise | Ziel = neuer Unterordner im aktiven Ordner statt direkt in den Ordner der anderen Seite | S |
@@ -1632,8 +1630,6 @@ Prio 1 = merkt Mike bei normaler Mausbedienung sofort oder betrifft Datensicherh
 | 2 | P-45 | Tooltip für lange Namen | fehlt | kein Tooltip für abgeschnittene Namen | S |
 | 2 | P-48 | Auto-Scroll beim Markierziehen | fehlt | kein Auto-Scroll beim Umschalt-Ziehen am Rand | S |
 | 2 | P-72 | Verschwundener Ordner | fehlt | verschwundener Ordner → Elternordner fehlt | S |
-| 2 | P-81 | Zieh-Vorschau (Karte) | fehlt | kein Drag-Vorschaubild (UEBERGABE) | M |
-| 2 | P-88 | Zieh-Rückmeldung | fehlt | Karte „Verschieben/Kopieren nach …“ und Zielrahmen fehlen | S |
 | 2 | M-04 | Grundwerte beim Menübau | fehlt | Unterscheidung angeklickt/markiert („mixed“) fehlt | S |
 | 2 | M-07 | „Bearbeiten“ | fehlt | „Bearbeiten“ fehlt | S |
 | 2 | M-09 | Trennlinie, dann „Nur …“-Transfer (nur bei `mixed`) | fehlt | „Nur „X“ kopieren/verschieben“ fehlt | S |
@@ -1666,7 +1662,7 @@ Prio 1 = merkt Mike bei normaler Mausbedienung sofort oder betrifft Datensicherh
 | 2 | K-24 | Wiederholbarkeit | fehlt | siehe D-08 | S |
 | 2 | K-42 | Erledigte Ziele | fehlt | siehe H-13 | S |
 | 2 | F-71 | Systemfarbschema gewechselt | fehlt | kein Live-Wechsel bei System-Hell/Dunkel | S |
-| 2 | E-25 | Gruppe „Dateioperationen“ | fehlt | Schonmodus (Motor vorbereitet), Drop in Ordner, Fehlerprotokoll nicht einstellbar | S |
+| 2 | E-25 | Gruppe „Dateioperationen“ | teilweise | Drop in Ordner einstellbar; Schonmodus und Fehlerprotokoll nicht neu abgeglichen | S |
 | 2 | F-42 | Laufwerks-Poll-Timer | fehlt | kein 2-s-Laufwerksabgleich | S |
 | 2 | H-02 | Fällig? (_poll_due) | fehlt | siehe F-41 | S |
 | 2 | H-05 | Abfrage-Ergebnis (_poll_results) | fehlt | siehe P-72 | S |
@@ -1678,13 +1674,12 @@ Prio 1 = merkt Mike bei normaler Mausbedienung sofort oder betrifft Datensicherh
 | 2 | K-100 | Ordner verschwunden | fehlt | siehe P-72 | S |
 | 2 | K-101 | Auswerf-Art bestimmen | fehlt | siehe S-15 | S |
 | 2 | K-102 | Auswerfen | fehlt | siehe S-15 | S |
-| 2 | D-26 | Themenabhängige Symbole | fehlt | SVG-Symbole durch Unicode-Zeichen ersetzt | M |
 | 2 | K-89 | Terminal mit CLI-Agent | fehlt | siehe A-21 | S |
 | 2 | K-90 | Terminal-Befehle | fehlt | siehe A-21 | S |
 | 2 | F-04 | Signalverdrahtung Seitenleiste → Fenster | teilweise | Klick → aktive Seite und Drop → Favorit vorhanden; Umsortieren, Auswerfen, Filterverlauf fehlen | M |
 | 2 | F-22 | Anordnung anwenden (_apply_panel_orientation) | teilweise | quer/hoch vorhanden; Mittelleiste 46 px statt 50/46, Fenster-Mindestbreite 560 statt 320 | M |
 | 2 | F-30a | Mittelleiste Aufbau und Reihenfolge | teilweise | Reihenfolge stimmt; Trennlinien fehlen, Gruppenabstände statt Dehnung, Ein/Aus fehlt | S |
-| 2 | F-30b | Hauptknöpfe Kopieren/Verschieben/Papierkorb | teilweise | Unicode-Zeichen statt SVG-Symbole, 38×34 statt 42×40, Klein/Groß fehlt | M |
+| 2 | F-30b | Hauptknöpfe Kopieren/Verschieben/Papierkorb | teilweise | gezeichnete Vektorsymbole (0.4.24); Maße und Klein/Groß nicht neu abgeglichen | M |
 | 2 | F-31 | Hilfsknöpfe der Mittelleiste | teilweise | alle Knöpfe da; Zeichen statt SVG; Stopp bricht alle Auftragsarten ab | S |
 | 2 | F-60 | Titel, Stopp-Knopf, Aufträge-Knopf (_update_task_status) | teilweise | Fortschritt im Titel ja; Titel zeigt immer den Pfad (Python nur mit `show_path_in_title`), Frei-Anzeige im Titel fehlt, Aufträge-Knopf ohne Zustandsfarbe busy/attention | M |
 | 2 | F-66 | Kurzfassung der Aufträge (task_summary) | teilweise | Art, %, Restzeit, Anzahl vorhanden; Texte abweichend („noch x s“ statt „noch ca. …“); „Rückfrage“, „⚠ n Aufträge mit Problemen“ fehlen | S |
@@ -1699,7 +1694,6 @@ Prio 1 = merkt Mike bei normaler Mausbedienung sofort oder betrifft Datensicherh
 | 2 | P-16 | Spalte Datum (Anzeige) und Datumsformat | teilweise | PB Änderungsdatum; Python Erstellungsdatum (btime), sonst mtime | S |
 | 2 | P-21 | Paarweises Ziehen (Formel) | teilweise | ungeprüft; Name/Art abweichend | S |
 | 2 | P-30 | Sortierschlüssel Name | teilweise | PB natürliche Zahlenfolge, Python Locale-Collation ohne natürliche Zahlen (Entscheidung offen) | S |
-| 2 | P-42 | Symbole (Spalte Name) | teilweise | selbst gezeichnet; App-Symbole aus dem Bundle fehlen | M |
 | 2 | P-43 | Zeilenhöhe | teilweise | Bequem ja; Kompakt fehlt; Formel +6 statt +7, Minimum 26 fehlt | S |
 | 2 | P-62 | Filter-Hinweis im Panel | teilweise | Filter steht im Pfadkopf, nicht als klickbarer Hinweis „Filter „x“ · n von m  ✕“ | S |
 | 2 | P-77 | Filter zurücksetzen | teilweise | Ordnerwechsel ja; Modus „leave“ und Klick-Hinweis fehlen | S |

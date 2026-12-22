@@ -3,7 +3,7 @@
 ; Ziel: genauer Ersatz für SimpliNC (nur macOS). Dateiaktionen laufen im Hintergrund (src/kern/auftraege.pbi).
 EnableExplicit
 
-#VERSION$ = "0.4.23"
+#VERSION$ = "0.5.1"
 #APPNAME$ = "SimpliNC PB"
 
 XIncludeFile "src/werkzeugkasten.pbi"
@@ -19,11 +19,18 @@ XIncludeFile "src/plattform/posix.pbi"
 XIncludeFile "src/kern/auftraege.pbi"
 XIncludeFile "src/kern/beobachter.pbi"
 XIncludeFile "src/kern/vorschau.pbi"
+XIncludeFile "src/kern/archiv.pbi"
 XIncludeFile "src/plattform/pdf.pbi"
 XIncludeFile "src/plattform/bild.pbi"
+XIncludeFile "src/plattform/dateisymbole.pbi"
 XIncludeFile "src/plattform/drucken.pbi"
 XIncludeFile "src/plattform/mac.pbi"
+XIncludeFile "src/kern/git.pbi"
+XIncludeFile "src/kern/gitlauf.pbi"
+XIncludeFile "src/kern/groessen.pbi"
 XIncludeFile "src/ui/thema.pbi"
+XIncludeFile "src/ui/symbole.pbi"
+XIncludeFile "src/ui/knoepfe.pbi"
 XIncludeFile "src/ui/liste.pbi"
 XIncludeFile "src/ui/seitenleiste.pbi"
 XIncludeFile "src/ui/dialoge.pbi"
@@ -90,6 +97,7 @@ Enumeration Menues
   #M_PfadKontext
   #M_LeisteKontext
   #M_ZielWahl
+  #M_Git
 EndEnumeration
 
 Enumeration MenuePunkte 100
@@ -128,6 +136,11 @@ Enumeration MenuePunkte 100
   #MP_ZielFenster0            ; Zielwahl: + Seite
   #MP_ZielFenster1
   #MP_ZielFenster2
+  #MP_GitInfo
+  #MP_GitHolen
+  #MP_GitUebernehmen
+  #MP_GitBeiseite
+  #MP_GitTerminal
   #MP_LeisteFenster0          ; Ort in einem bestimmten Fenster öffnen: + Seite
   #MP_LeisteFenster1
   #MP_LeisteFenster2
@@ -314,6 +327,8 @@ Procedure EinstUebernehmenListe()
   LZeigeArt = Einst\ZeigeArt : LZeigeGroesse = Einst\ZeigeGroesse : LZeigeDatum = Einst\ZeigeDatum
   LBequem = Einst\Bequem : LKompakt = Einst\Kompakt
   LOrdnerHervorheben = Einst\OrdnerHervorheben : LOrdnerFett = Einst\OrdnerFett : LDateienFett = Einst\DateienFett
+  LEchteSymbole = Einst\EchteSymbole
+  LOrdnerGroessen = Einst\OrdnerGroessen
   LKoepfe = Einst\ZeigeSpaltenkoepfe : LPfadzeile = Einst\ZeigePfadzeilen : LFusszeile = Einst\ZeigeFusszeilen
   AuftragSchonend = Einst\Schonend
   LKurzLeeren()                                          ; neue Schrift: gemerkte Textbreiten verwerfen
@@ -344,10 +359,19 @@ Procedure Speichern()
   EinstSpeichern(@Einst)
 EndProcedure
 
+Procedure.i FotoModus()                                  ; nur mit Wegwerf-Konfiguration
+  ProcedureReturn Bool(GetEnvironmentVariable("SIMPLINC_PB_FOTO") <> "" And GetEnvironmentVariable("SIMPLINC_PB_CONFIG_DIR") <> "")
+EndProcedure
+
 Procedure OrteNeu()
   ClearList(Leiste\Orte())
   OrtLaufwerke(Leiste\Orte())
   OrtStandard(Leiste\Orte())
+  If FotoModus()                                         ; Bilder für die Doku: keine Laufwerke und Dienste dieses Rechners
+    ForEach Leiste\Orte()
+      If (Leiste\Orte()\Gruppe = #Gruppe_Laufwerke And Leiste\Orte()\Pfad <> "/") Or FindString("|Sync (Syncthing)|Dropbox|", "|" + Leiste\Orte()\Name + "|") : DeleteElement(Leiste\Orte()) : EndIf
+    Next
+  EndIf
   ForEach Einst\Lesezeichen()
     AddElement(Leiste\Orte())
     Leiste\Orte()\Name = Einst\Lesezeichen()\Name
@@ -359,6 +383,8 @@ Procedure OrteNeu()
   LeisteZeichnen(@Leiste)
 EndProcedure
 
+Declare.i GitGehoertDazu(s.i, pfad.s)
+Declare GitVergessen(s.i)
 ; --- Navigation ------------------------------------------------------------------------------------------------------
 Global Dim CursorZeigen.i(2)
 ; zeigen: Die Zeile cursorName nach dem Laden ins Bild holen (neu angelegt, umbenannt). Das automatische Aktualisieren
@@ -380,6 +406,7 @@ Procedure Gehe(s.i, pfad.s, cursorName.s = "", zeigen.i = #True)
     If cursorName <> "" And zeigen : CursorZeigen(s) = #True : EndIf
   EndIf
   Seite(s)\Pfad = pfad
+  If Seite(s)\GitText <> "" And Not GitGehoertDazu(s, pfad) : GitVergessen(s) : EndIf
   Seite(s)\Laedt = #True
   Seite(s)\LaedtStill = still
   Seite(s)\LaedtSeit = ElapsedMilliseconds()
@@ -405,7 +432,7 @@ Procedure Gehe(s.i, pfad.s, cursorName.s = "", zeigen.i = #True)
       Leiste\AktuellerPfad = pfad
       LeisteZeichnen(@Leiste)
     EndIf
-    FreiStarten(pfad)
+    FreiStarten(ArcEchterOrdner(pfad))
   EndIf
   If Not still : ListeZeichnen(@Seite(s)) : EndIf
 EndProcedure
@@ -437,14 +464,46 @@ Procedure MitStandardprogrammOeffnen(pfad.s)
   CompilerEndIf
 EndProcedure
 
+; Datei aus einem Archiv öffnen: im Hintergrund in den privaten Zwischenordner, dann ans Standardprogramm (nur lesbar)
+#Ereignis_ArchivDatei = #PB_Event_FirstCustomValue + 41
+Structure ArchivDatei
+  Pfad.s
+  Echt.s
+  Fehler.s
+EndStructure
+
+Procedure ArchivDateiThread(*d.ArchivDatei)
+  Protected f.String
+  *d\Echt = ArcDatei(*d\Pfad, 0, @f)
+  *d\Fehler = f\s
+  If LeserHalt : FreeStructure(*d) : Else : PostEvent(#Ereignis_ArchivDatei, LeserFenster, 0, 0, *d) : EndIf
+  LeserZaehlen(-1)
+EndProcedure
+
+Declare MeldungZeigen(text.s, ms.i = 4000)
+Procedure ArchivDateiOeffnen(pfad.s)
+  Protected *d.ArchivDatei
+  If ArcEndung(pfad) : MeldungZeigen("Archiv im Archiv: bitte erst herauskopieren.") : Titel() : ProcedureReturn : EndIf
+  *d = AllocateStructure(ArchivDatei) : *d\Pfad = pfad
+  LeserZaehlen(1)
+  If CreateThread(@ArchivDateiThread(), *d) = 0 : LeserZaehlen(-1) : FreeStructure(*d) : EndIf
+EndProcedure
+
 Procedure Oeffnen(s.i)
-  Protected *l.Liste = @Seite(s)
+  Protected *l.Liste = @Seite(s), p.s
   If *l\Cursor < 0 Or *l\Cursor >= *l\Anzahl : ProcedureReturn : EndIf
+  p = ListeEintragPfad(*l, @*l\Zeile(*l\Cursor))
   Select *l\Zeile(*l\Cursor)\Typ
     Case #Typ_Hoch : Hoch(s)
-    Case #Typ_Ordner : Gehe(s, ListeEintragPfad(*l, @*l\Zeile(*l\Cursor)))
+    Case #Typ_Ordner : Gehe(s, p)
     Default
-      If Not Selbsttest : MitStandardprogrammOeffnen(ListeEintragPfad(*l, @*l\Zeile(*l\Cursor))) : EndIf
+      If ArcIst(*l\Pfad)
+        ArchivDateiOeffnen(p)
+      ElseIf Einst\ArchivWieOrdner And ArcEndung(p) And ArcIst(p)
+        Gehe(s, p)
+      ElseIf Not Selbsttest
+        MitStandardprogrammOeffnen(p)
+      EndIf
   EndSelect
 EndProcedure
 
@@ -518,9 +577,9 @@ Procedure MitteKnoepfe(x.i, y.i, senkrecht.i, laenge.i)
     If i = 3 Or i = 5 Or i = 7 Or i = 8 : p + abs : EndIf
     HideGadget(g(i), Bool(MitteB = 0 Or VsAlle()))
     If senkrecht
-      ResizeGadget(g(i), x + (MitteB - b) / 2, y + p, b, h)
+      KnopfPlatz(g(i), x + (MitteB - b) / 2, y + p, b, h)
     Else
-      ResizeGadget(g(i), x + p, y + (MitteB - h) / 2, b, h)
+      KnopfPlatz(g(i), x + p, y + (MitteB - h) / 2, b, h)
     EndIf
     p + IIfI(senkrecht, h, b) + luecke
   Next
@@ -621,7 +680,7 @@ Procedure PfadEingabeBestaetigen()
     ziel = roh
   EndIf
   ziel = PfadNormal(ziel)
-  If FileSize(ziel) = -2
+  If FileSize(ziel) = -2 Or ArcIst(ziel)
     Gehe(s, ziel)
   Else
     MeldungZeigen("Ordner nicht gefunden: " + ziel, 4000)
@@ -697,15 +756,15 @@ Procedure AnordnenInnen()
       EndSelect
     EndIf
   Next
-  SetGadgetText(#G_Ansicht, IIfS(Bool(Anordnung = #Anordnung_Neben), "↕", "↔"))
+  KnopfSymbol(#G_Ansicht, IIfI(Bool(Anordnung = #Anordnung_Neben), #Sym_Unter, #Sym_Neben))
   GadgetToolTip(#G_Ansicht, IIfS(Bool(Anordnung = #Anordnung_Neben), "Dateiseiten untereinander anzeigen", "Dateiseiten nebeneinander anzeigen"))
   x0 = lb + IIfI(lb, #LeisteGriffB, 0)
   w = fb - x0 - 4
   ; untere Funktionsleiste: textbreiter Umbruch wie im Original (F-33 / ButtonBar.reflow) statt fixer 118 px je Knopf
   u(0) = #G_Info : u(1) = #G_Editor : u(2) = #G_NeuOrdner : u(3) = #G_NeuDatei : u(4) = #G_Packen : u(5) = #G_Auspacken
-  knopfH = MaxI(#UntenKnopfH, GadgetHeight(#G_Info, #PB_Gadget_RequiredSize) + 4)
+  knopfH = MaxI(#UntenKnopfH, KnopfHoehe())
   For i = 0 To 5
-    uk(i)\NatBreite = GadgetWidth(u(i), #PB_Gadget_RequiredSize) + 8
+    uk(i)\NatBreite = KnopfNatBreite(u(i))
   Next
   untenH = AnoKnopfleiste(uk(), 6, w, knopfH, #UntenLuecke)
   h = fh - untenH - 12
@@ -753,7 +812,7 @@ Procedure AnordnenInnen()
     VsZeichnen()
   EndIf
   For i = 0 To 5
-    ResizeGadget(u(i), x0 + uk(i)\X, fh - untenH - 4 + uk(i)\Y, uk(i)\Breite, knopfH)
+    KnopfPlatz(u(i), x0 + uk(i)\X, fh - untenH - 4 + uk(i)\Y, uk(i)\Breite, knopfH)
   Next
   ; Griff und Seitenleiste nur neu zeichnen, wenn sich ihre Größe geändert hat (spart Zeit beim Ziehen)
   Static griffB, griffH, griff2B, griff2Thema, leisteH, leisteB, leisteThema
@@ -806,9 +865,9 @@ Procedure SeitenNachladen()
 EndProcedure
 
 Procedure Anordnen()
-  CocoaMessage(0, 0, "CATransaction begin")
+  MacGemeinsam(#True)
   AnordnenInnen()
-  CocoaMessage(0, 0, "CATransaction commit")
+  MacGemeinsam(#False)
   SeitenNachladen()
   VsAnpassen()
 EndProcedure
@@ -833,6 +892,7 @@ EndProcedure
 
 ; --- Thema / Einstellungen -------------------------------------------------------------------------------------------
 Procedure ThemaAnwenden()
+  Protected g
   ThemaDeutlich = Bool(Einst\FensterDeutlich) : ThemaSetzen(Einst\Thema)
   ThemaSchriften(Einst\SchriftName, Einst\SchriftGroesse)
   GrenzSchrift = 0
@@ -846,6 +906,8 @@ Procedure ThemaAnwenden()
   SetGadgetColor(#G_Frei, #PB_Gadget_BackColor, Farbe\Leiste)
   EinstUebernehmenListe()
   AuftraegeFensterThema()
+  For g = #G_Stop To #G_Auspacken : MacGadgetFaerben(g, Farbe\Fenster) : Next
+  KnoepfeMalen()
   VsThema()
   TitelPilleZeichnen(#True)
 EndProcedure
@@ -1018,6 +1080,7 @@ Procedure KontextMenue()
   DisplayPopupMenu(#M_Kontext, WindowID(#Fenster))
 EndProcedure
 
+XIncludeFile "src/ui/hintergrund.pbi"
 XIncludeFile "src/ui/kontext.pbi"
 
 Procedure MenueEreignis(m.i)
@@ -1030,6 +1093,8 @@ Procedure MenueEreignis(m.i)
       Else
         p = *l\Pfad
       EndIf
+      Protected arc.String, innen.String
+      If ArcTeilen(p, @arc, @innen) : p = arc\s : EndIf        ; im Archiv: das Archiv selbst zeigen
       CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
         RunProgram("/usr/bin/open", "-R " + PfadArg(p), "")
       CompilerElse
@@ -1045,7 +1110,9 @@ Procedure MenueEreignis(m.i)
       For i = 0 To *l\Anzahl - 1 : ListeMarkSetzen(*l, i, #True) : Next
       ListeZeichnen(*l)
     Case #MP_MarkAufheben : ClearMap(*l\Korb()) : ListeZeichnen(*l)
-    Case #MP_Aktualisieren : AlleAktualisieren() : OrteNeu()
+    Case #MP_Aktualisieren
+      For i = 0 To 2 : If SeiteSichtbar(i) : GroeVergessen(Seite(i)\Pfad) : EndIf : Next
+      AlleAktualisieren() : OrteNeu()
     Case #MP_Versteckte
       Einst\ZeigeVersteckte = Bool(Not Einst\ZeigeVersteckte)
       AlleAktualisieren() : Speichern()
@@ -1066,7 +1133,7 @@ Procedure MenueEreignis(m.i)
     Case #MP_Packen : AktionPacken()
     Case #MP_Auspacken : AktionAuspacken()
     Case #MP_Auftraege : AuftraegeFensterOeffnen()
-    Case #MP_Terminal : RunProgram("/usr/bin/open", "-a Terminal " + PfadArg(*l\Pfad), "")
+    Case #MP_Terminal : SysTerminal(ArcEchterOrdner(*l\Pfad))
     Case #MP_PfadEingabeOeffnen : PfadEingabeOeffnen(Aktiv)
     Case #MP_PfadDirektKopieren
       SetClipboardText(Seite(PfadKontextSeite)\Pfad)
@@ -1137,6 +1204,7 @@ Procedure MenueEreignis(m.i)
         EndIf
       EndIf
     Case #MP_LeisteAktualisieren : OrteNeu() : MeldungZeigen("Laufwerke aktualisiert", 2500)
+    Case #MP_GitInfo To #MP_GitTerminal : GitMenueEreignis(m)
     Case #MP_ServerVerbinden : ServerVerbindenDialog()
     Case #PB_Menu_Preferences, #MP_Einstellungen : EinstFensterOeffnen()
     Case #PB_Menu_About
@@ -1161,8 +1229,10 @@ EndProcedure
 ; Intern zwischen den Seiten: Verschieben, mit Option-Taste Kopieren. Von außen: immer Kopieren.
 Global DragQuelle.i = -1, DragText.s, DragEnde.q
 
+Declare AblegeRuecksetzen()
 Procedure DragBeendet(op.i)
   DragEnde = ElapsedMilliseconds()
+  AblegeRuecksetzen()
   Seite(0)\ZiehKandidat = -1 : Seite(1)\ZiehKandidat = -1 : Seite(2)\ZiehKandidat = -1
   If EreignisProtokoll : PrintN("DragSession beendet op=" + Str(op)) : EndIf
 EndProcedure
@@ -1240,6 +1310,10 @@ Procedure ZiehenStarten(s.i)
   If text = "" : ProcedureReturn : EndIf
   DragQuelle = s : DragText = text
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    MacDragNurIntern = #False
+    ForEach pfade() : If ArcIst(PfadEltern(pfade())) : MacDragNurIntern = #True : Break : EndIf : Next
+  CompilerEndIf
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
     Protected kb.i, kh.i, bild = DragVorschauBild(pfade(), *l\S, @kb, @kh)
     Protected ok = MacDragDateienStarten(*l\Gadget, pfade(), bild, kb, kh)
     If Not ok
@@ -1304,13 +1378,130 @@ Procedure.i OptionGedrueckt()
   CompilerEndIf
 EndProcedure
 
+; --- Ziehen: Wohin würde abgelegt? ---
+; EINE Stelle entscheidet, für die Anzeige beim Ziehen und für das Ablegen selbst: Was der Rahmen zeigt, passiert auch.
+Structure AblegeZiel
+  Ok.i
+  Seite.i
+  Zeile.i                 ; -1 = Ordner des Fensters
+  Ordner.s
+  Art.i
+EndStructure
+
+; y in Punkten ab Oberkante des Gadgets. q() leer = Dateien von außen (Namen beim Ziehen noch unbekannt)
+Procedure AblegeBestimmen(ziel.i, y.i, intern.i, List q.s(), *z.AblegeZiel)
+  Protected *zl.Liste = @Seite(ziel), zeile, ordner.s, alleDort = #True
+  *z\Ok = #False : *z\Seite = ziel : *z\Zeile = -1 : *z\Ordner = ""
+  ; Zeile unter dem Mauszeiger (Ordner oder „..“) – Regeln wie Original P-85/P-86
+  zeile = ListeZeileBei(*zl, Int(y * *zl\S))
+  If zeile >= 0 And zeile < *zl\Anzahl
+    If *zl\Zeile(zeile)\Typ = #Typ_Hoch And Not ListeIstWurzel(*zl) And Not *zl\Laedt
+      ordner = PfadEltern(*zl\Pfad)
+    ElseIf *zl\Zeile(zeile)\Typ = #Typ_Ordner
+      ordner = ListeEintragPfad(*zl, @*zl\Zeile(zeile))
+    EndIf
+  EndIf
+  If ordner <> ""
+    ForEach q()
+      If PfadNormal(ordner) = q() Or StartsWith(PfadNormal(ordner), q() + "/") : ordner = "" : Break : EndIf
+      If PfadNormal(PfadEltern(q())) <> PfadNormal(ordner) : alleDort = #False : EndIf
+    Next
+    If ordner <> "" And alleDort : ordner = "" : EndIf
+  EndIf
+  If intern And ziel = DragQuelle
+    If ordner = "" : ProcedureReturn : EndIf                ; im selben Fenster nur auf einen Ordner bzw. „..“
+  ElseIf Not (intern And Einst\AufOrdnerAblegen)
+    ordner = ""                                             ; zwischen Fenstern: in den Ordner des Fensters
+  EndIf
+  If ordner = "" : ordner = *zl\Pfad : Else : *z\Zeile = zeile : EndIf
+  *z\Ordner = ordner
+  *z\Art = #Art_Kopieren
+  If intern And Not OptionGedrueckt() : *z\Art = #Art_Verschieben : EndIf
+  If *z\Art = #Art_Verschieben And FirstElement(q()) And ArcIst(PfadEltern(q())) : *z\Art = #Art_Kopieren : EndIf    ; aus Archiven immer kopieren
+  *z\Ok = #True
+EndProcedure
+
+Global AblSeite.i = -1, AblSeit.q, AblX.i, AblY.i, AblRuhe.i   ; AblRuhe: nach dem Aufspringen erst wieder nach einer Mausbewegung
+
+Procedure AblegeZeigen(s.i, ziel.i, text.s)
+  Protected i, z, t.s
+  For i = 0 To 2
+    z = 0 : t = "" : If i = s : z = ziel : t = text : EndIf
+    If Seite(i)\AblZiel <> z Or Seite(i)\AblText <> t
+      Seite(i)\AblZiel = z : Seite(i)\AblText = t
+      ListeZeichnen(@Seite(i))
+      CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+        MacJetztAnzeigen(#Fenster)
+      CompilerEndIf
+    EndIf
+  Next
+EndProcedure
+
+Declare OrdnerGelesen(*a.LeseAuftrag)
+
+; Rückruf von PureBasic, solange über einem unserer Fenster gezogen wird. #False = hier nicht ablegbar (Verbotszeichen).
+; Die Ereignisschleife ruht dabei, darum zeichnet und liest der Rückruf selbst.
+Procedure.i AblegeRueckruf(handle.i, status.i, format.i, aktion.i, x.i, y.i)
+  Protected s = -1, i, intern, z.AblegeZiel, neu, *a, NewList q.s()
+  For i = 0 To 2
+    If IsGadget(Seite(i)\Gadget) And GadgetID(Seite(i)\Gadget) = handle : s = i : EndIf
+  Next
+  If status = #PB_Drag_Leave Or s < 0
+    AblegeRuecksetzen()
+    ProcedureReturn #True
+  EndIf
+  LeserDirekt = #True
+  *a = LeserAbholen(s)
+  If *a
+    OrdnerGelesen(*a)
+    CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+      MacJetztAnzeigen(#Fenster)
+    CompilerEndIf
+  EndIf
+  intern = Bool(DragQuelle >= 0)
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    intern = Bool(intern And MacDragAktiv)
+  CompilerEndIf
+  If intern
+    For i = 1 To CountString(DragText, Chr(10)) + 1 : AddElement(q()) : q() = StringField(DragText, i, Chr(10)) : Next
+  EndIf
+  AblegeBestimmen(s, y, intern, q(), @z)
+  If status = #PB_Drag_Finish : AblegeRuecksetzen() : ProcedureReturn z\Ok : EndIf
+  If Not z\Ok
+    AblegeZeigen(-1, 0, "") : AblSeite = -1
+  ElseIf ArcIst(z\Ordner)
+    AblegeZeigen(s, 1, "In ein Archiv lässt sich nichts hineinlegen") : AblSeite = -1
+    z\Ok = #False
+  Else
+    neu = z\Zeile + 2                                       ; -1 → 1 = ganzes Fenster
+    If AblRuhe And Abs(x - AblX) + Abs(y - AblY) > 4 : AblRuhe = #False : AblSeite = -1 : EndIf
+    If neu <> Seite(s)\AblZiel Or AblSeite <> s : AblSeite = s : AblSeit = ElapsedMilliseconds() : EndIf
+    AblegeZeigen(s, neu, IIfS(Bool(z\Art = #Art_Verschieben), "Verschieben nach „", "Kopieren nach „") + IIfS(Bool(PfadName(z\Ordner) = ""), z\Ordner, PfadName(z\Ordner)) + "“")
+    ; Eine Sekunde auf einem Ordner verweilen öffnet ihn (Einstellung „auf Ordner ablegen“)
+    If z\Zeile >= 0 And Einst\AufOrdnerAblegen And Not AblRuhe And ElapsedMilliseconds() - AblSeit >= 1000
+      AblRuhe = #True : AblX = x : AblY = y
+      AblegeZeigen(-1, 0, "")
+      Gehe(s, z\Ordner)
+    EndIf
+  EndIf
+  ProcedureReturn z\Ok
+EndProcedure
+
+Procedure AblegeRuecksetzen()
+  Protected i, *a
+  AblegeZeigen(-1, 0, "")
+  AblSeite = -1 : AblRuhe = #False
+  LockMutex(LeserMutex) : LeserDirekt = #False : UnlockMutex(LeserMutex)
+  For i = 0 To 2 : *a = LeserAbholen(i) : If *a : OrdnerGelesen(*a) : EndIf : Next
+EndProcedure
+
 Procedure AblegenVerarbeiten()
-  Protected g = EventGadget(), text.s = EventDropFiles(), normText.s, ziel, intern, i, n, p.s, art, st.SysStat
+  Protected g = EventGadget(), text.s = EventDropFiles(), normText.s, ziel, intern, i, n, p.s, st.SysStat
   Protected NewList q.s()
   n = CountString(text, Chr(10)) + 1
   For i = 1 To n
     p = PfadNormal(Trim(StringField(text, i, Chr(10))))
-    If p <> "" And (FileSize(p) <> -1 Or SysInfo(p, @st))
+    If p <> "" And (FileSize(p) <> -1 Or SysInfo(p, @st) Or ArcIst(p))
       AddElement(q()) : q() = p
       If normText <> "" : normText + Chr(10) : EndIf
       normText + p
@@ -1333,38 +1524,11 @@ Procedure AblegenVerarbeiten()
     Case #G_ListeL, #G_ListeR, #G_ListeM
       ziel = SeiteVonGadget(g)
       If ListSize(q()) = 0 : ProcedureReturn : EndIf
-      ; Zeile unter dem Mauszeiger (Ordner oder „..“) – Regeln wie Original P-85/P-86
-      Protected *zl.Liste = @Seite(ziel), ey = EventDropY(), my, zeile, zielOrdner.s = "", alleDort = #True
-      If ey >= 0
-        my = Int(ey * *zl\S)
-      Else
-        my = Int((WindowMouseY(#Fenster) - GadgetY(*zl\Gadget, #PB_Gadget_WindowCoordinate)) * *zl\S)
-      EndIf
-      zeile = ListeZeileBei(*zl, my)
-      If zeile >= 0 And zeile < *zl\Anzahl
-        If *zl\Zeile(zeile)\Typ = #Typ_Hoch And Not ListeIstWurzel(*zl) And Not *zl\Laedt
-          zielOrdner = PfadEltern(*zl\Pfad)
-        ElseIf *zl\Zeile(zeile)\Typ = #Typ_Ordner
-          zielOrdner = ListeEintragPfad(*zl, @*zl\Zeile(zeile))
-        EndIf
-      EndIf
-      If zielOrdner <> ""
-        ForEach q()
-          If PfadNormal(zielOrdner) = q() Or StartsWith(PfadNormal(zielOrdner), q() + "/") : zielOrdner = "" : Break : EndIf
-          If PfadNormal(PfadEltern(q())) <> PfadNormal(zielOrdner) : alleDort = #False : EndIf
-        Next
-        If zielOrdner <> "" And alleDort : zielOrdner = "" : EndIf
-      EndIf
-      If intern And ziel = DragQuelle
-        ; im selben Fenster nur auf einen Ordner bzw. „..“
-        If zielOrdner = "" : DragQuelle = -1 : ProcedureReturn : EndIf
-      ElseIf Not (intern And Einst\AufOrdnerAblegen)
-        zielOrdner = ""                                  ; zwischen Fenstern: in den Ordner des Fensters
-      EndIf
-      If zielOrdner = "" : zielOrdner = *zl\Pfad : EndIf
-      art = #Art_Kopieren
-      If intern And Not OptionGedrueckt() : art = #Art_Verschieben : EndIf
-      AuftragNeu(art, zielOrdner, q())
+      Protected z.AblegeZiel, ey = EventDropY()
+      If ey < 0 : ey = WindowMouseY(#Fenster) - GadgetY(Seite(ziel)\Gadget, #PB_Gadget_WindowCoordinate) : EndIf
+      AblegeBestimmen(ziel, ey, intern, q(), @z)
+      If Not z\Ok : DragQuelle = -1 : ProcedureReturn : EndIf
+      If Not AuftragPlanen(z\Art, z\Ordner, q()) : DragQuelle = -1 : ProcedureReturn : EndIf
       If intern : ClearMap(Seite(DragQuelle)\Korb()) : ListeZeichnen(@Seite(DragQuelle)) : EndIf
       AuftraegeStarten(#True)
   EndSelect
@@ -1399,6 +1563,7 @@ Procedure ListenEreignis(s.i, typ.i)
     Case #LA_PfadSprung
       SeiteAktivieren(s)
       If Seite(s)\PfadKlickZiel <> "" : Gehe(s, Seite(s)\PfadKlickZiel) : EndIf
+    Case #LA_GitMenue : SeiteAktivieren(s) : GitMenue(s)
     Case #LA_PfadEingabe : PfadEingabeOeffnen(s)
     Case #LA_PfadKontext : SeiteAktivieren(s) : PfadKontextMenue(s)
   EndSelect
@@ -1419,7 +1584,7 @@ EndProcedure
 
 Procedure GriffTakt()
   Protected mx, my
-  If CocoaMessage(0, 0, "NSEvent pressedMouseButtons") & 1
+  If MacMausGedrueckt()
     mx = WindowMouseX(#Fenster) : my = WindowMouseY(#Fenster)
     If mx <> GriffAltX Or my <> GriffAltY       ; nur bei echter Bewegung neu anordnen
       GriffAltX = mx : GriffAltY = my
@@ -1506,7 +1671,7 @@ EndProcedure
 
 Procedure LeisteGriffTakt()
   Protected mx
-  If CocoaMessage(0, 0, "NSEvent pressedMouseButtons") & 1
+  If MacMausGedrueckt()
     mx = WindowMouseX(#Fenster)
     If mx <> LeisteGriffAltX
       LeisteGriffAltX = mx
@@ -1529,12 +1694,13 @@ Procedure OrdnerGelesen(*a.LeseAuftrag)
     Ausstehend(s) = ""
     ListeZeichnen(@Seite(s))
     StapelhoehenNachziehen()
+    GitAbfragen(s)
   EndIf
   LeserFreigeben(*a)
 EndProcedure
 
 Procedure FreiGelesen(*f.FreiAuftrag)
-  If *f\Ok And PfadNormal(*f\Pfad) = PfadNormal(Seite(Aktiv)\Pfad)
+  If *f\Ok And PfadNormal(*f\Pfad) = PfadNormal(ArcEchterOrdner(Seite(Aktiv)\Pfad))
     FreiText = "Frei " + FmtGroesse(*f\Frei) + "/" + FmtGroesse(*f\Gesamt)
     LFreiText = FreiText
     If *f\Gesamt > 0
@@ -1562,7 +1728,12 @@ Procedure.i RadGerollt(view.i, delta.d, genau.i)
   If VsOffen()
     If view = GadgetID(#G_VCanvas)
       If genau : px = delta * VsS : Else : px = Sign(delta) * MaxD(1.0, Abs(delta)) * 3 * MaxI(20, VsZeileH) : EndIf
-      If Not DialogOffen : VsRollen(0, -Int(Round(px, #PB_Round_Nearest))) : EndIf
+      If DialogOffen : ProcedureReturn #True : EndIf
+      If MacRadCmd                                         ; Cmd/Strg + Rad vergrößert
+        If delta <> 0 : VsZoomenMaus(IIfD(genau, Pow(1.01, delta), Pow(1.25, Sign(delta)))) : EndIf
+      Else
+        VsRollen(-Int(Round(IIfD(genau, MacRadX * VsS, 0), #PB_Round_Nearest)), -Int(Round(px, #PB_Round_Nearest)))
+      EndIf
       ProcedureReturn #True
     EndIf
   EndIf
@@ -1591,6 +1762,7 @@ EndProcedure
 ; --- Monitorwechsel (Mike 22.12.2026): Auf dem Hochkant-Monitor links anlegen und bis zum rechten Rand ----------------
 ; Gehandelt wird nur beim Wechsel des Bildschirms und erst nach dem Loslassen der Maus; wer das Fenster dort danach von
 ; Hand ändert, behält seine Größe.
+Global FotoTakte.i
 Global SchirmKennung.s, SchirmHoch.i
 Procedure SchirmPruefen()
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
@@ -1610,7 +1782,7 @@ Procedure SchirmPruefen()
 EndProcedure
 
 Procedure SchirmTakt()
-  If CocoaMessage(0, 0, "NSEvent pressedMouseButtons") & 1 : ProcedureReturn : EndIf
+  If MacMausGedrueckt() : ProcedureReturn : EndIf
   RemoveWindowTimer(#Fenster, 9)
   SchirmPruefen()
 EndProcedure
@@ -1830,6 +2002,63 @@ Procedure.i SelbsttestPixel(g.i, x.d, y.i)
   ProcedureReturn f
 EndProcedure
 
+Global GroeWarten.q, SymWartet.i, ArchivZuletzt.s
+CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+; Selbsttest „Ziehen“: ein nachgemachtes NSDraggingInfo geht an die echten Methoden des Canvas. So laufen Rückruf,
+; Koordinaten und Ablegen wie bei einer echten Maus, ohne die Maus des Benutzers anzufassen.
+HeaderSection
+  typedef struct { double x, y; } sp_zpunkt;
+  static sp_zpunkt sp_zort; static void *sp_zbrett;
+  static sp_zpunkt sp_zfn_ort(void *s, void *c) { return sp_zort; }
+  static void *sp_zfn_brett(void *s, void *c) { return sp_zbrett; }
+  static long sp_zfn_eins(void *s, void *c) { return 1; }
+  static void *sp_zfn_null(void *s, void *c) { return 0; }
+EndHeaderSection
+Procedure.i SelbsttestZiehInfo(brett.i, x.d, y.d)
+  Static obj
+  Protected cls, a, b, c, n
+  ! sp_zort.x = v_x; sp_zort.y = v_y; sp_zbrett = (void*)v_brett;
+  ! v_a = (integer)sp_zfn_ort; v_b = (integer)sp_zfn_brett; v_c = (integer)sp_zfn_eins; v_n = (integer)sp_zfn_null;
+  If obj = 0
+    cls = MacObjcAllocateClassPair(MacObjcGetClass("NSObject"), "SimpliNCTestZiehInfo", 0)
+    MacClassAddMethod(cls, MacSelRegister("draggingLocation"), a, "{CGPoint=dd}@:")
+    MacClassAddMethod(cls, MacSelRegister("draggingPasteboard"), b, "@@:")
+    MacClassAddMethod(cls, MacSelRegister("draggingSourceOperationMask"), c, "Q@:")
+    MacClassAddMethod(cls, MacSelRegister("draggingSequenceNumber"), c, "q@:")
+    MacClassAddMethod(cls, MacSelRegister("numberOfValidItemsForDrop"), c, "q@:")
+    MacClassAddMethod(cls, MacSelRegister("draggingSource"), n, "@@:")
+    MacClassAddMethod(cls, MacSelRegister("draggingDestinationWindow"), n, "@@:")
+    MacObjcRegisterClassPair(cls)
+    obj = CocoaMessage(0, CocoaMessage(0, cls, "alloc"), "init")
+  EndIf
+  ProcedureReturn obj
+EndProcedure
+
+; phase: 0 hinein, 1 bewegen, 2 hinaus, 3 loslassen. zeile = Zeile der Liste, -1 = freie Fläche unten. Rückgabe: Antwort des Canvas
+Procedure.i SelbsttestZiehen(s.i, zeile.i, pfad.s, phase.i)
+  Protected *l.Liste = @Seite(s), view = GadgetID(*l\Gadget), p.NSPoint, brett, url, info, y.d
+  y = *l\Hoehe - *l\FussH - 6 * *l\S
+  If zeile >= 0 : y = *l\PfadH + *l\KopfH + (zeile - *l\Oben + 0.5) * *l\ZeileH : EndIf
+  p\x = 80 : p\y = y / *l\S
+  If CocoaMessage(0, view, "isFlipped") = 0 : p\y = GadgetHeight(*l\Gadget) - p\y : EndIf
+  CocoaMessage(@p, view, "convertPoint:@", @p, "toView:", 0)
+  brett = CocoaMessage(0, 0, "NSPasteboard pasteboardWithName:$", @"simplinc-pb-selbsttest")
+  CocoaMessage(0, brett, "clearContents")
+  url = CocoaMessage(0, 0, "NSURL fileURLWithPath:$", @pfad)
+  CocoaMessage(0, brett, "writeObjects:", CocoaMessage(0, 0, "NSArray arrayWithObject:", url))
+  info = SelbsttestZiehInfo(brett, p\x, p\y)
+  Select phase
+    Case 0 : ProcedureReturn CocoaMessage(0, view, "draggingEntered:", info)
+    Case 1 : ProcedureReturn CocoaMessage(0, view, "draggingUpdated:", info)
+    Case 2 : CocoaMessage(0, view, "draggingExited:", info)
+    Case 3 : ProcedureReturn CocoaMessage(0, view, "performDragOperation:", info) & $FF
+  EndSelect
+EndProcedure
+CompilerEndIf
+Procedure.i FarbAbstand(a.i, b.i)
+  ProcedureReturn Abs(Red(a) - Red(b)) + Abs(Green(a) - Green(b)) + Abs(Blue(a) - Blue(b))
+EndProcedure
+
 Procedure SelbsttestVsFoto(nr.i)
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
     If GetEnvironmentVariable("SIMPLINC_PB_VORSCHAU_FOTO") <> ""
@@ -1839,7 +2068,29 @@ Procedure SelbsttestVsFoto(nr.i)
   CompilerEndIf
 EndProcedure
 
+; Zwei Finger spreizen: nachgemachtes Ereignis an die echte Methode des Canvas
+CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+ProcedureC.d SelbsttestSpreizen(self.i, cmd.i) : ProcedureReturn 0.5 : EndProcedure
+CompilerEndIf
+Procedure SelbsttestLupe()
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    Protected cls = MacObjcAllocateClassPair(MacObjcGetClass("NSObject"), "SpTestLupe", 0), e, z.d = VsZoom
+    MacClassAddMethod(cls, MacSelRegister("magnification"), @SelbsttestSpreizen(), "d@:")
+    MacObjcRegisterClassPair(cls)
+    e = CocoaMessage(0, cls, "new")
+    CocoaMessage(0, GadgetID(#G_VCanvas), "magnifyWithEvent:", e)
+    CocoaMessage(0, e, "release")
+    Pruefe(Bool(Abs(VsZoom - z * 1.5) < 0.001), "Trackpad: Spreizen vergrößert die Vorschau")
+    z = VsZoom : MacRadCmd = #True : RadGerollt(GadgetID(#G_VCanvas), 1.0, #False) : MacRadCmd = #False
+    Pruefe(Bool(Abs(VsZoom - z * 1.25) < 0.001), "Cmd + Mausrad vergrößert die Vorschau")
+    z = VsX : MacRadX = -20 : RadGerollt(GadgetID(#G_VCanvas), 0.0, #True) : MacRadX = 0
+    Pruefe(Bool(VsX > z Or VsInhaltB - VsFlB <= VsX), "Trackpad: vergrößerte Seite rollt auch seitlich")
+  CompilerEndIf
+EndProcedure
+
 Procedure SelbsttestVorschau(schritt.i, d.s)
+  Protected ga.String, gf.String
+  Protected kf, kr, ki
   Protected v.s = d + "/vorschau", f, i, b, t.s
   Select schritt
     Case 1
@@ -1854,7 +2105,8 @@ Procedure SelbsttestVorschau(schritt.i, d.s)
       b = CreateImage(#PB_Any, 1600, 800, 24, RGB(200, 60, 40)) : If b : SaveImage(b, v + "/bild.png", #PB_ImagePlugin_PNG) : FreeImage(b) : EndIf
       CopyFile(d + "/u.zip", v + "/pack.zip")
       t = "%PDF-1.4" + #LF$ + "1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj" + #LF$ + "2 0 obj<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2>>endobj" + #LF$
-      t + "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 300]>>endobj" + #LF$ + "4 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]>>endobj" + #LF$ + "trailer<</Root 1 0 R>>" + #LF$ + "%%EOF"
+      t + "5 0 obj<</Length 44>>stream" + #LF$ + "BT /F1 18 Tf 20 260 Td (Seite 1 gross) Tj ET" + #LF$ + "endstream endobj" + #LF$ + "6 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj" + #LF$
+      t + "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 300]/Contents 5 0 R/Resources<</Font<</F1 6 0 R>>>>>>endobj" + #LF$ + "4 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]>>endobj" + #LF$ + "trailer<</Root 1 0 R>>" + #LF$ + "%%EOF"
       f = CreateFile(#PB_Any, v + "/zwei.pdf") : If f : WriteString(f, t, #PB_Ascii) : CloseFile(f) : EndIf
       SeiteAktivieren(0) : Gehe(0, v)
     Case 2
@@ -1875,10 +2127,23 @@ Procedure SelbsttestVorschau(schritt.i, d.s)
     Case 5
       Pruefe(Bool(VsArt = #Vor_Pdf And VsBild And VsSeiten = 2 And VsSeite = 1 And VsOrigH > VsOrigB), "Vorschau PDF: Seite 1 von 2, hochkant")
       SelbsttestVsFoto(3)
+      b = VsInhaltB : VsKnopfDruecken(#VsK_Groesser) : VsKnopfDruecken(#VsK_Groesser)
+      Pruefe(Bool(Abs(VsInhaltB - b * 1.5625) <= 2 And VsKnopfB(#VsK_Groesser) > 0), "Vorschau PDF: Knopf + vergrößert (" + Str(b) + " → " + Str(VsInhaltB) + ")")
+      SelbsttestLupe()
+      VsKnopfDruecken(#VsK_Einpassen) : Pruefe(Bool(VsInhaltB = b And VsZoom = 1.0 And Not VsKnopfAn(#VsK_Einpassen)), "Vorschau PDF: Einpassen")
+      VsKnopfDruecken(#VsK_Breite)
+      Pruefe(Bool(Abs(VsInhaltB - VsFlB) <= 2 And VsInhaltH > VsFlH And VsY = 0 And Not VsKnopfAn(#VsK_Breite)), "Vorschau PDF: ganze Breite, Seitenanfang oben")
+      SelbsttestVsFoto(20)
       VsTaste(#PB_Shortcut_Right)
     Case 6
       Pruefe(Bool(VsSeite = 2 And VsBild And VsOrigB > VsOrigH), "Vorschau PDF: Pfeil rechts zeigt Seite 2, quer")
       VsBlaettern(1) : Pruefe(Bool(VsSeite = 2 And VsFertig), "Vorschau PDF: nach der letzten Seite ist Schluss")
+      Pruefe(Bool(VsZoom > 1 And Abs(ImageWidth(VsBild) - VsInhaltB) <= 2), "Vorschau PDF: vergrößert scharf gezeichnet, Zoom bleibt beim Blättern (" + Str(ImageWidth(VsBild)) + " Pixel)")
+      SelbsttestVsFoto(21)
+      VsKnopfDruecken(#VsK_Fenster)
+      Pruefe(Bool(VsAlle() And Einst\VorschauFenster = 0 And Not IsWindow(#Fenster_Vorschau) And VsName = "zwei.pdf" And VsSeite = 2), "Knopf „Ins Hauptfenster“: gleiche Datei, gleiche Seite")
+      VsKnopfDruecken(#VsK_Fenster)
+      Pruefe(Bool(VsEigen And Einst\VorschauFenster = 1 And IsWindow(#Fenster_Vorschau) And VsSeite = 2), "Knopf „Eigenes Fenster“: und wieder zurück")
       SelbsttestCursor("b.bin")
     Case 7
       Pruefe(Bool(VsArt = #Vor_Hex And VsSeite = 1 And Left(VsText, 8) = "00000000"), "Vorschau Hex")
@@ -1968,10 +2233,143 @@ Procedure SelbsttestVorschau(schritt.i, d.s)
         Einst\FensterDeutlich = Bool(i < 5) : Einst\Thema = StringField("tokyo-night|light|dark|gruvbox|dracula|tokyo-night", i + 1, "|")
         ThemaAnwenden() : Anordnen() : LeisteZeichnen(@Leiste)
         Pruefe(Bool(GadgetHeight(#G_Griff2) = IIfI(Bool(i < 5), 12, 7) And GadgetY(#G_Griff2) + GadgetHeight(#G_Griff2) = GadgetY(#G_ListeR) And SelbsttestPixel(#G_ListeL, 0.75, 8) = IIfI(Bool(i < 5), Farbe\BandAktiv, ThemaMischen(Farbe\PfadAktiv, Farbe\Akzent, 0.18))), "Fenster abheben " + IIfS(Bool(i < 5), "an", "aus") + ", " + Einst\Thema + ": Abstand und Kopfzeile")
+        KnopfFarben(@Farbe, FindMapElement(Knoepfe(), Str(#G_Zahnrad)), @kf, @kr, @ki)
+        Pruefe(Bool(FarbAbstand(SelbsttestPixel(#G_Zahnrad, 0.5, 5), kf) <= 3 And FarbAbstand(SelbsttestPixel(#G_Info, 0.5, 4), kf) <= 3), "Knöpfe im Farbschema " + Einst\Thema + " gezeichnet")
         SelbsttestVsFoto(10 + i)
       Next
+      ; Knopf: Sperren verhindert den Klick, Drücken ohne Loslassen ist noch keiner
+      KnopfSperren(#G_Stop, #True)
+      Pruefe(Bool(KnopfEreignis(#G_Stop, #PB_EventType_LeftButtonDown) = #False And Knoepfe(Str(#G_Stop))\Unten = #False), "gesperrter Knopf lässt sich nicht drücken")
+      Pruefe(Bool(KnopfEreignis(#G_Info, #PB_EventType_LeftButtonDown) = #False And Knoepfe(Str(#G_Info))\Unten), "Drücken zählt erst beim Loslassen")
+      KnopfRuhe(#G_Info) : KnopfRuhe(#G_Stop)
+      Pruefe(Bool(Knoepfe(Str(#G_Info))\Unten = #False And Knoepfe(Str(#G_Info))\Hover = #False), "Knopf wieder in Ruhe")
       Einst\FensterDeutlich = #True : Einst\ZeigeSpaltenkoepfe = #True : Einst\FensterAnzahl = 2
-      ThemaAnwenden() : Anordnen()
+      Einst\Thema = "tokyo-night" : ThemaAnwenden() : Anordnen()
+      CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+        DsBild("a.pdf", #False, "", 32) : DsBild("a.txt", #False, "", 32) : DsNachholen()
+        i = DsBild("a.pdf", #False, "", 32) : b = DsBild("a.txt", #False, "", 32)
+        Pruefe(Bool(i And b And i <> b And ImageWidth(i) = 32 And DsBild("zweite.PDF", #False, "", 32) = i), "echte Symbole: je Endung eins, aus dem Speicher")
+        t = "/System/Applications/Calculator.app"
+        SymWartet = Bool(FileSize(t) = -2) : If SymWartet : DsBild(t, #True, t, 32) : DsNachholen() : EndIf
+      CompilerEndIf
+      Gehe(0, d + "/vorschau") : If FileSize("/System/Applications") = -2 : Gehe(1, "/System/Applications") : EndIf
+    Case 22
+      ; der Selbsttest läuft weiter, wenn das Programmsymbol da ist (siehe SelbsttestWeiter)
+      CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+        If SymWartet
+          t = "/System/Applications/Calculator.app"
+          Pruefe(Bool(DsBild(t, #True, t, 32) <> DsBild("x.app", #False, "", 32)), "Programmsymbol aus dem Bündel kam im Hintergrund")
+        EndIf
+      CompilerEndIf
+      ListenZeichnen() : SelbsttestVsFoto(16)
+      CopyFile(d + "/u.zip", d + "/vorschau/pack.zip")
+      CreateDirectory(d + "/ausarchiv")
+      Gehe(0, d + "/vorschau") : Gehe(1, d + "/ausarchiv")
+    Case 23                                                 ; ZIP wie ein Ordner
+      SeiteAktivieren(0) : SelbsttestCursor("pack.zip") : Oeffnen(0)
+    Case 24
+      Pruefe(Bool(Seite(0)\Pfad = d + "/vorschau/pack.zip" And Seite(0)\Fehler = "" And Seite(0)\Anzahl = 2 And Seite(0)\Zeile(1)\Name = "unter" And Seite(0)\Zeile(1)\Typ = #Typ_Ordner), "ZIP mit Enter betreten, Ordner darin sichtbar")
+      Gehe(0, d + "/vorschau/pack.zip/unter")
+    Case 25
+      Pruefe(Bool(Seite(0)\Anzahl > 1), "Unterordner im ZIP gelesen (" + Str(Seite(0)\Anzahl - 1) + " Einträge)")
+      SelbsttestVsFoto(17)
+      SelbsttestCursor("drin.txt") : AktionAuftrag(#Art_Papierkorb)
+      Pruefe(Bool(AuftraegeAktiv() = 0 And FindString(Meldung, "Archiv")), "Löschen im Archiv abgelehnt")
+      AktionAuftrag(#Art_Verschieben)
+      Pruefe(Bool(AuftraegeAktiv() = 0), "Verschieben aus dem Archiv abgelehnt")
+      SelbsttestCursor("drin.txt") : AktionAuftrag(#Art_Kopieren)
+    Case 26
+      Pruefe(Bool(FileSize(d + "/ausarchiv/drin.txt") = 1 And FileSize(d + "/ausarchiv/unter") = -1), "Herauskopieren: genau die gewählte Datei, direkt im Ziel")
+      SelbsttestCursor("drin.txt") : VsOeffnen()
+    Case 27
+      Pruefe(Bool(VsArt = #Vor_Text And VsFehler = "" And VsEcht <> VsPfad And FileSize(VsEcht) = 1), "Vorschau einer Datei im Archiv")
+      VsSchliessen()
+      SeiteAktivieren(1) : SelbsttestCursor("drin.txt") : AktionAuftrag(#Art_Kopieren)
+      Pruefe(Bool(AuftraegeAktiv() = 0 And FileSize(d + "/vorschau/pack.zip") > 0), "in das Archiv hinein wird nichts gelegt")
+      SeiteAktivieren(0) : ArchivZuletzt = "" : SelbsttestCursor("drin.txt") : Oeffnen(0)
+      Hoch(0)
+    Case 28
+      Pruefe(Bool(Seite(0)\Pfad = d + "/vorschau/pack.zip" And Seite(0)\Zeile(Seite(0)\Cursor)\Name = "unter"), "Hoch im Archiv, Cursor auf dem verlassenen Ordner")
+      Hoch(0)
+    Case 29
+      Pruefe(Bool(Seite(0)\Pfad = d + "/vorschau" And Seite(0)\Zeile(Seite(0)\Cursor)\Name = "pack.zip"), "aus dem Archiv heraus, Cursor auf dem ZIP")
+      Pruefe(Bool(FileSize(ArchivZuletzt) = 1), "Datei aus dem Archiv zum Öffnen ausgepackt")
+      CreateDirectory(d + "/ziehen") : CreateDirectory(d + "/ziehen/innen")
+      If CreateFile(0, d + "/ziehen.txt") : CloseFile(0) : EndIf
+      Gehe(0, d) : Gehe(1, d + "/ziehen")
+    Case 30                                                 ; Ziehen
+      CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+        t = d + "/ziehen.txt" : DragQuelle = -1 : Einst\AufOrdnerAblegen = #True
+        i = SelbsttestZiehen(1, 1, t, 0) : i = SelbsttestZiehen(1, 1, t, 1)
+        Pruefe(Bool(i = 1 And Seite(1)\AblZiel = 1 And Seite(1)\AblText = "Kopieren nach „ziehen“"), "Ziehen von außen: ganzes Fenster als Ziel (" + Str(i) + ", " + Str(Seite(1)\AblZiel) + ", " + Seite(1)\AblText + ")")
+        SelbsttestZiehen(1, 1, t, 2)
+        Pruefe(Bool(Seite(1)\AblZiel = 0), "Ziehen hinaus: Rahmen weg")
+        DragQuelle = 0 : DragText = t : MacDragAktiv = #True
+        i = SelbsttestZiehen(1, 1, t, 0) : i = SelbsttestZiehen(1, 1, t, 1)
+        Pruefe(Bool(i = 1 And Seite(1)\AblZiel = 3 And Seite(1)\AblText = "Verschieben nach „innen“"), "Ziehen auf einen Ordner: Rahmen um die Zeile (" + Str(i) + ", " + Str(Seite(1)\AblZiel) + ", " + Seite(1)\AblText + ")")
+        SelbsttestVsFoto(18)
+        i = SelbsttestZiehen(0, -1, t, 1)
+        Pruefe(Bool(i = 0 And Seite(0)\AblZiel = 0 And Seite(1)\AblZiel = 0), "im eigenen Fenster ohne Ordner: nicht ablegbar (" + Str(i) + ")")
+        SelbsttestZiehen(1, 1, t, 1) : Delay(1050) : SelbsttestZiehen(1, 1, t, 1)
+        Pruefe(Bool(Seite(1)\Pfad = d + "/ziehen/innen"), "eine Sekunde verweilen öffnet den Ordner")
+        For i = 1 To 100                                    ; ohne Ereignisschleife, wie beim echten Ziehen
+          If Not Seite(1)\Laedt : Break : EndIf
+          Delay(10) : SelbsttestZiehen(1, -1, t, 1)
+        Next
+        Pruefe(Bool(Not Seite(1)\Laedt And Seite(1)\Anzahl = 1), "sein Inhalt erscheint noch während des Ziehens")
+        i = SelbsttestZiehen(1, -1, t, 1)
+        Pruefe(Bool(i = 1 And Seite(1)\AblText = "Verschieben nach „innen“"), "danach ist er selbst das Ziel")
+        SelbsttestZiehen(1, -1, t, 3)
+        MacDragAktiv = #False : DragBeendet(1)
+        Pruefe(Bool(Seite(1)\AblZiel = 0 And LeserDirekt = #False), "Loslassen räumt auf")
+      CompilerEndIf
+    Case 31 : Delay(50)                                     ; das Ablege-Ereignis kommt über die Ereignisschleife
+    Case 32
+      CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+        Pruefe(Bool(FileSize(d + "/ziehen/innen/ziehen.txt") = 0 And FileSize(d + "/ziehen.txt") = -1), "Loslassen verschiebt in den aufgesprungenen Ordner")
+      CompilerEndIf
+      Einst\OrdnerGroessen = #True : Einst\GitAnzeige = #True : LOrdnerGroessen = #True
+      If GitProgramm() <> ""                                ; ein kleines Projekt mit „Server“ daneben
+        CreateDirectory(d + "/projekt")
+        GitLaufen(d, "init -q --bare fern.git", 10000, @ga, @gf)
+        GitLaufen(d + "/projekt", "init -q -b main", 10000, @ga, @gf)
+        If CreateFile(0, d + "/projekt/a.txt") : WriteString(0, "eins") : CloseFile(0) : EndIf
+        t = "-c user.name=Test -c user.email=test@example.invalid -c commit.gpgsign=false "
+        GitLaufen(d + "/projekt", "add a.txt", 10000, @ga, @gf)
+        GitLaufen(d + "/projekt", t + "commit -q -m eins", 10000, @ga, @gf)
+        GitLaufen(d + "/projekt", "remote add origin ../fern.git", 10000, @ga, @gf)
+        GitLaufen(d + "/projekt", "push -q -u origin main", 10000, @ga, @gf)
+        GitLaufen(d + "/projekt", "config user.name Test", 10000, @ga, @gf)
+        GitLaufen(d + "/projekt", "config user.email test@example.invalid", 10000, @ga, @gf)
+        If CreateFile(0, d + "/projekt/a.txt") : WriteString(0, "zwei") : CloseFile(0) : EndIf
+        If CreateFile(0, d + "/projekt/neu.txt") : CloseFile(0) : EndIf
+        CreateDirectory(d + "/projekt/leer")
+      EndIf
+      Gehe(0, d + "/projekt/leer") : Gehe(1, d)
+    Case 33
+      If GitProgramm() <> ""
+        Pruefe(Bool(Seite(0)\GitText = "main ●2" And GitSeite(0)\Fern = "origin/main"), "Git-Stand im Unterordner: „" + Seite(0)\GitText + "“, Fern „" + GitSeite(0)\Fern + "“")
+        Pruefe(Bool(Seite(1)\GitText = ""), "kein Git-Stand außerhalb des Projekts")
+        ListeZeichnen(@Seite(0))
+        Pruefe(Bool(Seite(0)\GitX2 > Seite(0)\GitX1 And ListeAufGit(@Seite(0), Seite(0)\GitX1 + 3, Seite(0)\Hoehe - 4) And Not ListeAufGit(@Seite(0), 4, Seite(0)\Hoehe - 4)), "Klickbereich in der Fußzeile")
+        GitMenueSeite = 0 : GitMenueEreignis(#MP_GitBeiseite)
+      EndIf
+    Case 34
+      If GitProgramm() <> ""
+        GitLaufen(d + "/projekt", "stash list", 10000, @ga, @gf)
+        Pruefe(Bool(Seite(0)\GitText = "main" And FileSize(d + "/projekt/neu.txt") = -1 And FindString(ga\s, "SimpliNC PB")), "Beiseitelegen: Ordner sauber, alles im Stash (" + Seite(0)\GitText + ")")
+        GitLaufen(d + "/projekt", "stash pop -q", 10000, @ga, @gf)
+        Pruefe(Bool(FileSize(d + "/projekt/neu.txt") = 0), "und wieder zurückholbar")
+        GitMenueSeite = 0 : GitMenueEreignis(#MP_GitHolen)
+      EndIf
+    Case 35
+      If GitProgramm() <> "" : Pruefe(Bool(Seite(0)\GitText = "main ●2" And GitAktion = #False), "Holen vom Server lief durch (" + Seite(0)\GitText + ")") : EndIf
+      GroeWarten = ElapsedMilliseconds() + 9000
+    Case 36
+      Pruefe(Bool(GroeLesen(d + "/unter", @i) = 1 And i = 0), "Ordnergröße im Hintergrund gezählt (unter: " + Str(GroeLesen(d + "/unter", @i)) + " Bytes)")
+      ListenZeichnen() : SelbsttestVsFoto(19)
+      Einst\OrdnerGroessen = #False : LOrdnerGroessen = #False
+      Gehe(0, d) : Gehe(1, d + "/unter")
   EndSelect
 EndProcedure
 
@@ -1980,7 +2378,8 @@ Procedure SelbsttestWeiter()
   Protected NewList q.s()
   ; Jeder Schritt wartet, bis beide Seiten gelesen und alle Aufträge fertig sind
   If Seite(0)\Laedt Or Seite(1)\Laedt Or Seite(2)\Laedt Or AuftraegeAktiv() > 0 : ProcedureReturn : EndIf
-  If VsKopien : ProcedureReturn : EndIf
+  If VsKopien Or DsLaeuft Or GitWartet(0) Or GitWartet(1) Or GitWartet(2) Or GitAktion : ProcedureReturn : EndIf
+  If GroeWarten > ElapsedMilliseconds() And GroeFehlt(d + "/unter") : ProcedureReturn : EndIf
   If VsOffen() And VsPfad <> "" And (Not VsFertig Or VsWunsch Or VsLaufend) : ProcedureReturn : EndIf
   SelbsttestSchritt + 1
   Select SelbsttestSchritt
@@ -2152,7 +2551,7 @@ Procedure SelbsttestWeiter()
       If ProgramParameter(2) <> "--zeigen" : SelbsttestDrei(SelbsttestSchritt - 122, d) : EndIf
     Case 130
       If ProgramParameter(3) = "--dialoge" : AuftraegeFensterOeffnen() : EndIf
-    Case 131 To 144, 146 To 151
+    Case 131 To 144, 146 To 166
       If ProgramParameter(2) <> "--zeigen" : SelbsttestVorschau(SelbsttestSchritt - 130, d) : EndIf
     Case 145
       If ProgramParameter(3) = "--dialoge"
@@ -2168,7 +2567,7 @@ Procedure SelbsttestWeiter()
         ResizeWindow(#Fenster, #PB_Ignore, #PB_Ignore, 760, 820) : Anordnen()
       EndIf
     Default
-      If SelbsttestSchritt >= IIfI(Bool(ProgramParameter(2) = "--zeigen"), 400, 152)
+      If SelbsttestSchritt >= IIfI(Bool(ProgramParameter(2) = "--zeigen"), 400, 167)
         PrintN(IIfS(Bool(SelbsttestFehler = 0), "SELBSTTEST BESTANDEN", "SELBSTTEST: " + Str(SelbsttestFehler) + " Fehler"))
         Beenden = #True
       EndIf
@@ -2233,22 +2632,22 @@ Procedure Starten()
   CanvasGadget(#G_ListeM, 0, 0, 10, 10, #PB_Canvas_Keyboard)
   CanvasGadget(#G_Griff, 0, 0, 10, 10)
   CanvasGadget(#G_Griff2, 0, 0, 10, 10)
-  ButtonGadget(#G_Stop, 0, 0, 10, 10, "✕")        
-  ButtonGadget(#G_Kopieren, 0, 0, 10, 10, "⧉")    
-  ButtonGadget(#G_Verschieben, 0, 0, 10, 10, "✥") 
-  ButtonGadget(#G_Anfang, 0, 0, 10, 10, "⤒")       : GadgetToolTip(#G_Anfang, "Zum Anfang der aktiven Dateiseite")
-  ButtonGadget(#G_Ende, 0, 0, 10, 10, "⤓")         : GadgetToolTip(#G_Ende, "Zum Ende der aktiven Dateiseite")
-  ButtonGadget(#G_Stern, 0, 0, 10, 10, "☆")        : GadgetToolTip(#G_Stern, "Lesezeichen / Orte")
-  ButtonGadget(#G_Auftraege, 0, 0, 10, 10, "☰")   
-  ButtonGadget(#G_Papierkorb, 0, 0, 10, 10, "🗑") 
-  ButtonGadget(#G_Zahnrad, 0, 0, 10, 10, "⚙")      : GadgetToolTip(#G_Zahnrad, "Einstellungen")
-  ButtonGadget(#G_Ansicht, 0, 0, 10, 10, "↕")
-  ButtonGadget(#G_Info, 0, 0, 10, 10, "Info")
-  ButtonGadget(#G_Editor, 0, 0, 10, 10, "Editor")
-  ButtonGadget(#G_NeuOrdner, 0, 0, 10, 10, "Neuer Ordner")
-  ButtonGadget(#G_NeuDatei, 0, 0, 10, 10, "Neue Datei")
-  ButtonGadget(#G_Packen, 0, 0, 10, 10, "Packen")
-  ButtonGadget(#G_Auspacken, 0, 0, 10, 10, "Auspacken")
+  KnopfNeu(#G_Stop, #Sym_Stopp, "Abbrechen", "Kopieren / Verschieben abbrechen · mit Rückfrage")
+  KnopfNeu(#G_Kopieren, #Sym_Kopieren, "Kopieren", "Kopieren")
+  KnopfNeu(#G_Verschieben, #Sym_Verschieben, "Verschieben", "Verschieben")
+  KnopfNeu(#G_Anfang, #Sym_Anfang, "Zum Anfang", "Zum Anfang der aktiven Dateiseite")
+  KnopfNeu(#G_Ende, #Sym_Ende, "Zum Ende", "Zum Ende der aktiven Dateiseite")
+  KnopfNeu(#G_Stern, #Sym_Stern, "Lesezeichen", "Lesezeichen / Orte")
+  KnopfNeu(#G_Auftraege, #Sym_Liste, "Aufträge", "Aufträge und letzte Ergebnisse")
+  KnopfNeu(#G_Papierkorb, #Sym_Papierkorb, "Papierkorb", "In den Papierkorb")
+  KnopfNeu(#G_Zahnrad, #Sym_Zahnrad, "Einstellungen", "Einstellungen")
+  KnopfNeu(#G_Ansicht, #Sym_Unter, "Anordnung wechseln")
+  KnopfNeu(#G_Info, #Sym_Keins, "Info", "Eigenschaften")
+  KnopfNeu(#G_Editor, #Sym_Keins, "Editor", "Im Texteditor öffnen (ohne Datei: neuer Text)")
+  KnopfNeu(#G_NeuOrdner, #Sym_Keins, "Neuer Ordner", "Neuer Ordner im aktiven Ordner")
+  KnopfNeu(#G_NeuDatei, #Sym_Keins, "Neue Datei", "Neue leere Datei im aktiven Ordner")
+  KnopfNeu(#G_Packen, #Sym_Keins, "Packen", "Auswahl als ZIP packen")
+  KnopfNeu(#G_Auspacken, #Sym_Keins, "Auspacken", "Archiv in einen neuen Ordner auspacken")
   CanvasGadget(#G_TitelFortschritt, 0, 0, 260, 22)
   GadgetToolTip(#G_TitelFortschritt, "Aufträge & Fortschritt anzeigen (klicken)")
   StringGadget(#G_PfadEingabe, 0, 0, 100, 22, "")
@@ -2258,15 +2657,7 @@ Procedure Starten()
   CompilerElse
     HideGadget(#G_TitelFortschritt, #True)
   CompilerEndIf
-  Global SchriftSymbole = LoadFont(#PB_Any, "Apple Symbols", 20)
-  For n = #G_Stop To #G_Ansicht : SetGadgetFont(n, FontID(SchriftSymbole)) : Next
-  GadgetToolTip(#G_Info, "Eigenschaften") : GadgetToolTip(#G_Editor, "Im Texteditor öffnen (ohne Datei: neuer Text)")
-  GadgetToolTip(#G_NeuOrdner, "Neuer Ordner im aktiven Ordner") : GadgetToolTip(#G_NeuDatei, "Neue leere Datei im aktiven Ordner")
-  GadgetToolTip(#G_Packen, "Auswahl als ZIP packen") : GadgetToolTip(#G_Auspacken, "Archiv in einen neuen Ordner auspacken")
-  GadgetToolTip(#G_Stop, "Kopieren / Verschieben abbrechen · mit Rückfrage")
-  GadgetToolTip(#G_Kopieren, "Kopieren") : GadgetToolTip(#G_Verschieben, "Verschieben")
-  GadgetToolTip(#G_Auftraege, "Aufträge und letzte Ergebnisse") : GadgetToolTip(#G_Papierkorb, "In den Papierkorb")
-  DisableGadget(#G_Stop, #True)
+  KnopfSperren(#G_Stop, #True)
 
   ; Menüleiste (macOS: App-Menü mit Über / Einstellungen / Beenden)
   If CreateMenu(#M_Haupt, WindowID(#Fenster))
@@ -2313,13 +2704,21 @@ Procedure Starten()
   CompilerEndIf
   ; Ablegen ebenfalls gebunden: findet es während eines Drag-Vorgangs statt, erreicht es die Hauptschleife ggf. erst später
   BindEvent(#PB_Event_GadgetDrop, @AblegenGebunden(), #Fenster)
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    MacZiehRueckruf(#G_ListeL, @AblegeRueckruf())
+  CompilerElse
+    SetDropCallback(@AblegeRueckruf())
+  CompilerEndIf
   EnableGadgetDrop(#G_ListeL, #PB_Drop_Files, #PB_Drag_Copy | #PB_Drag_Move)
   EnableGadgetDrop(#G_ListeR, #PB_Drop_Files, #PB_Drag_Copy | #PB_Drag_Move)
   EnableGadgetDrop(#G_ListeM, #PB_Drop_Files, #PB_Drag_Copy | #PB_Drag_Move)
   EnableGadgetDrop(#G_Leiste, #PB_Drop_Files, #PB_Drag_Copy | #PB_Drag_Link)
   CacheOeffnen()
   LeserSignatur = @SignaturBilden()
+  SetEnvironmentVariable("GIT_TERMINAL_PROMPT", "0")          ; git fragt nie unsichtbar nach einem Passwort
+  LeserArchiv = @ArcLesen() : SigArchiv = @ArcSignatur()
   LeserCacheText = @CacheTextFuerLeser() : LeserCacheSchreiben = @CacheSchreiben()
+  MacLupeEinhaengen(#G_ListeL, @VsLupe())      ; Vorschau: zwei Finger spreizen vergrößert
   MacRadEinhaengen(#G_ListeL, @RadGerollt())   ; pixelgenaues Rollen für Listen und Seitenleiste
   MacErsterKlickZulassen(#G_ListeL)            ; erster Klick ins inaktive Fenster wirkt sofort (Original P-54)
   AddWindowTimer(#Fenster, 4, 2000)            ; Ordner-Abgleich alle 2 s (Original H-01)
@@ -2341,7 +2740,7 @@ Procedure Starten()
   If Not Selbsttest
     Gehe(0, Einst\PfadLinks)
     Gehe(1, Einst\PfadRechts)
-    If GetEnvironmentVariable("SIMPLINC_PB_FOTO") <> "" And GetEnvironmentVariable("SIMPLINC_PB_CONFIG_DIR") <> ""
+    If FotoModus()
       AddWindowTimer(#Fenster, 7, 600)
     EndIf
   Else
@@ -2356,6 +2755,7 @@ Procedure Ende()
   VsMerken()
   Speichern()
   LeserAnhalten(2000)
+  ArcAufraeumen()
   CacheSchliessen()
   If Selbsttest : End IIfI(Bool(SelbsttestFehler = 0), 0, 1) : EndIf
   End 0
@@ -2420,7 +2820,20 @@ Procedure Verarbeite(ev.i)
         RemoveWindowTimer(#Fenster, 6)
         TitelPilleZeichnen(#True)
       ElseIf EventTimer() = 7
-        If Not Seite(0)\Laedt And Not Seite(1)\Laedt And Not Seite(2)\Laedt
+        If VsOffen()
+          If VsFertig And Not VsWunsch And VsLaufend = 0
+            FotoTakte + 1
+            If FotoTakte = 1 : VsKnopfDruecken(#VsK_Breite) : EndIf
+            If FotoTakte = 3                                ; beim zweiten Mal ist die Seite schon scharf nachgezeichnet
+              CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+                MacJetztAnzeigen(#Fenster) : MacFensterFoto(#Fenster, GetEnvironmentVariable("SIMPLINC_PB_FOTO"))
+              CompilerEndIf
+              Beenden = #True
+            EndIf
+          EndIf
+        ElseIf Not Seite(0)\Laedt And Not Seite(1)\Laedt And Not Seite(2)\Laedt And Not GitWartet(0) And Not DsLaeuft And GetEnvironmentVariable("SIMPLINC_PB_FOTO_VORSCHAU") <> ""
+          VsOeffnen() : VsDateiZeigen(GetEnvironmentVariable("SIMPLINC_PB_FOTO_VORSCHAU"))
+        ElseIf Not Seite(0)\Laedt And Not Seite(1)\Laedt And Not Seite(2)\Laedt And Not GitWartet(0) And Not DsLaeuft
           RemoveWindowTimer(#Fenster, 7)
           ListeMarkSetzen(@Seite(0), 2, #True) : ListeMarkSetzen(@Seite(0), 3, #True)
           If GetEnvironmentVariable("SIMPLINC_PB_FOTO_DIALOG") = "1"
@@ -2428,13 +2841,13 @@ Procedure Verarbeite(ev.i)
             Protected NewList dq1.s(), NewList dq2.s(), *da1.Auftrag, *da2.Auftrag
             AddElement(dq1()) : dq1() = "/tmp/SimpliNC-Demo/Projekte/Bericht_2026.pdf"
             AddElement(dq1()) : dq1() = "/tmp/SimpliNC-Demo/Projekte/Praesentation.key"
-            AddElement(dq1()) : dq1() = "/tmp/SimpliNC-Demo/Projekte/Release_v0.4.zip"
+            AddElement(dq1()) : dq1() = "/tmp/SimpliNC-Demo/Projekte/Release_v0.5.zip"
             AddElement(dq1()) : dq1() = "/tmp/SimpliNC-Demo/Projekte/Handbuch.md"
             *da1 = AuftragNeu(#Art_Kopieren, "/tmp/SimpliNC-Demo/Backup", dq1())
             *da1\Status = #St_Laeuft : *da1\DateienGesamt = 8 : *da1\DateienFertig = 5
             *da1\BytesGesamt = 12800000000 : *da1\BytesFertig = 8192000000
             *da1\StartMs = ElapsedMilliseconds() - 28000
-            AuftragAktuell(*da1, "/tmp/SimpliNC-Demo/Projekte/Release_v0.4.zip")
+            AuftragAktuell(*da1, "/tmp/SimpliNC-Demo/Projekte/Release_v0.5.zip")
             AddElement(dq2()) : dq2() = "/tmp/SimpliNC-Demo/Projekte/Archiv"
             AddElement(dq2()) : dq2() = "/tmp/SimpliNC-Demo/Projekte/Bilder"
             *da2 = AuftragNeu(#Art_Kopieren, "/tmp/SimpliNC-Demo/Backup/Archiv_2026", dq2())
@@ -2477,6 +2890,9 @@ Procedure Verarbeite(ev.i)
             Seite(g)\LaedtStill = #False : ListeZeichnen(@Seite(g))
           EndIf
         Next
+        If GetWindowState(#Fenster) <> #PB_Window_Minimize And Not DialogOffen
+          GroeTakt() : If GetActiveWindow() >= 0 : GitTakt() : EndIf
+        EndIf
         If GetWindowState(#Fenster) <> #PB_Window_Minimize And AuftraegeAktiv() = 0 And Not DialogOffen
           SignaturTakt(IIfS(SeiteSichtbar(0), Seite(0)\Pfad, ""), IIfS(SeiteSichtbar(1), Seite(1)\Pfad, ""), IIfS(SeiteSichtbar(2), Seite(2)\Pfad, ""), Bool(GetActiveWindow() >= 0), Seite(0)\Laedt, Seite(1)\Laedt, Seite(2)\Laedt)
         EndIf
@@ -2489,9 +2905,25 @@ Procedure Verarbeite(ev.i)
         OrteNeu()
       EndIf
     Case #Ereignis_OrdnerGelesen
-      OrdnerGelesen(EventData())
+      If EventData()
+        OrdnerGelesen(EventData())
+      Else                                                 ; lag in der Ablage (Ziehen), vielleicht schon abgeholt
+        Protected ab, *ab
+        For ab = 0 To 2 : *ab = LeserAbholen(ab) : If *ab : OrdnerGelesen(*ab) : EndIf : Next
+      EndIf
     Case #Ereignis_FreiGelesen
       FreiGelesen(EventData())
+    Case #Ereignis_ArchivDatei
+      Protected *ad.ArchivDatei = EventData()
+      ArchivZuletzt = *ad\Echt
+      If *ad\Fehler <> "" : MeldungZeigen("„" + PfadName(*ad\Pfad) + "“: " + ReplaceString(*ad\Fehler, #LF$, " "), 6000) : AktionTitel()
+      ElseIf Not Selbsttest : MitStandardprogrammOeffnen(*ad\Echt) : EndIf
+      FreeStructure(*ad)
+    Case #Ereignis_Git : GitErgebnis(EventData())
+    Case #Ereignis_Groesse
+      If GroeFertig(EventData()) : ListenZeichnen() : EndIf
+    Case #Ereignis_Dateisymbol
+      If DsFertig(EventData()) : ListenZeichnen() : EndIf
     Case #Ereignis_Vorschau
       VsErgebnis(EventData())
     Case #Ereignis_VorschauKopie
@@ -2535,6 +2967,9 @@ Procedure Verarbeite(ev.i)
         Case #Fenster_Vorschau
           If g = #G_VCanvas : VsEreignis(typ) : EndIf
         Default
+          If g >= #G_Stop And g <= #G_Auspacken
+            If Not KnopfEreignis(g, typ) : ProcedureReturn : EndIf
+          EndIf
           Select g
             Case #G_ListeL : ListenEreignis(0, typ)
             Case #G_ListeR : ListenEreignis(1, typ)
@@ -2581,7 +3016,7 @@ Procedure Verarbeite(ev.i)
             Case #G_PfadEingabe
               If typ = #PB_EventType_LostFocus : PfadEingabeSchliessen() : EndIf
           EndSelect
-          If g >= #G_Stop And g <= #G_Auspacken : FokusListe() : EndIf
+          If g >= #G_Stop And g <= #G_Auspacken : KnopfRuhe(g) : FokusListe() : EndIf
       EndSelect
   EndSelect
 EndProcedure

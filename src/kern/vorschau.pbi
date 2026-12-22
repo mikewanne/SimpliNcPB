@@ -443,14 +443,16 @@ EndProcedure
 
 ; Kopfzeile "3 Einträge, 1,2 KB" (Anzahl und Summe über alle), darunter höchstens maxEintraege Zeilen:
 ; Größe rechtsbündig (Ordner "DIR"), zwei Leerzeichen, Name. Fehler → "" und *fehler gefüllt.
-Procedure.s VorArchivListe(pfad.s, maxEintraege.i, *fehler.String)
-  Protected *p, n.i, groesse.q, plugin, pack, name.s, klein.s, endung.s, zeile.s, spalte.s, kopf.s, text.s
-  Protected *puffer, *neu, platz.i, belegt.i, anzahl.i, summe.q, gross.q, ordner.i, voll.i, soll.i
+; Welcher Packer passt? Prüft die Kennung am Anfang und bei ZIP das Verzeichnis am Ende. Rückgabe 0 = geht nicht (*fehler).
+; *soll: Zahl der Einträge laut ZIP-Verzeichnis (0 = unbekannt)
+Procedure.i VorArchivPlugin(pfad.s, *soll.Integer, *fehler.String)
+  Protected *p, n.i, groesse.q, plugin, klein.s, endung.s, soll.i
+  *soll\i = 0
   *fehler\s = ""
   *p = VorLesen(pfad, 512, @n, @groesse)
   If *p = 0
     *fehler\s = "Archiv lässt sich nicht lesen"
-    ProcedureReturn ""
+    ProcedureReturn 0
   EndIf
   klein = LCase(GetFilePart(pfad))
   endung = LCase(GetExtensionPart(pfad))
@@ -477,15 +479,24 @@ Procedure.s VorArchivListe(pfad.s, maxEintraege.i, *fehler.String)
     EndSelect
   EndIf
   FreeMemory(*p)
-  If plugin = 0 : ProcedureReturn "" : EndIf
+  If plugin = 0 : ProcedureReturn 0 : EndIf
   If plugin = #PB_PackerPlugin_Zip
     soll = VorZipAnzahl(pfad)
     If soll < 0
       *fehler\s = "Archiv nicht lesbar (beschädigt oder unvollständig)"
-      ProcedureReturn ""
+      ProcedureReturn 0
     EndIf
     If soll = $FFFF : soll = 0 : EndIf
   EndIf
+  *soll\i = soll
+  ProcedureReturn plugin
+EndProcedure
+
+Procedure.s VorArchivListe(pfad.s, maxEintraege.i, *fehler.String)
+  Protected plugin, pack, name.s, zeile.s, spalte.s, kopf.s, text.s
+  Protected *puffer, *neu, platz.i, belegt.i, anzahl.i, summe.q, gross.q, ordner.i, voll.i, soll.i
+  plugin = VorArchivPlugin(pfad, @soll, *fehler)
+  If plugin = 0 : ProcedureReturn "" : EndIf
 
   pack = OpenPack(#PB_Any, pfad, plugin)
   If pack = 0

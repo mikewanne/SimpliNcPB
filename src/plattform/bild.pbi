@@ -98,9 +98,21 @@ CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
       sb_weg(c);
       return 1;
     }
+    /* mit Durchsicht (vormultipliziert, BGRA) – für Dateisymbole */
+    int sp_bild_malen_klar(void *i, long b, long h, void *p) {
+      sb_rahmen r = {0, 0, 0, 0}; void *f = sb_rgb(), *c;
+      c = sb_bild(p, b, h, 8, b * 4, f, 2 | (2 << 12));     /* PremultipliedFirst | ByteOrder32Little */
+      sb_weg(f);
+      if (!c) return 0;
+      r.w = b; r.h = h;
+      sb_malen(c, r, i);
+      sb_weg(c);
+      return 1;
+    }
   EndHeaderSection
 
   ImportC "-framework ImageIO"
+    SpBildMalenKlar.l(*i, b.i, h.i, *p) As "_sp_bild_malen_klar"
     SpBildAuf.i(*pfad, laenge.i, *b, *h) As "_sp_bild_auf"
     SpBildZu(*o) As "_sp_bild_zu"
     SpBildKlein.i(*q, max.i, *b, *h) As "_sp_bild_klein"

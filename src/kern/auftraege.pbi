@@ -87,6 +87,7 @@ Structure Auftrag
   LetzteMeldung.q
   Uebersprungen.i
   KopiertStattVerschoben.i   ; Verschieben auf ein anderes Laufwerk wurde zum Kopieren (wie Original K-31)
+  Map Auswahl.i()            ; Auspacken: nur diese Einträge (bereinigte Namen im Archiv, NFC), jeder landet direkt im Ziel; leer = alles
   List Rueck.s()             ; erfolgreich verschobene Einträge für „Rückgängig“ (ziel, dev:ino, ursprung)
 EndStructure
 
@@ -722,9 +723,9 @@ EndProcedure
 
 ; ZIP-Zentralverzeichnis lesen und Einträge finden, die Symlinks sind (PureBasic zeigt sie als normale Datei).
 ; Ohne ZIP64. Rückgabe: Anzahl gefundener Links (Namen in links()).
-Procedure.i AuftragZipLinks(archiv.s, Map links.i())
+Procedure.i AuftragZipLesen(archiv.s, Map links.i(), Map datum.q(), mitDatum.i)
   Protected f, groesse.q, lesen, *p, i, ende = -1, anzahl, cdStart, pos, n, nameLen, extraLen, kommLen, attr.l, name.s
-  Protected rest.q
+  Protected rest.q, zeit, tag, wann.q
   f = ReadFile(#PB_Any, archiv)
   If f = 0 : ProcedureReturn 0 : EndIf
   groesse = Lof(f)
@@ -756,6 +757,11 @@ Procedure.i AuftragZipLinks(archiv.s, Map links.i())
           attr = PeekL(*p + pos + 38)
           name = PeekS(*p + pos + 46, nameLen, #PB_UTF8 | #PB_ByteLength)
           If ((attr >> 16) & $F000) = $A000 : links(name) = 1 : n + 1 : EndIf
+          If mitDatum
+            zeit = PeekU(*p + pos + 12) : tag = PeekU(*p + pos + 14)
+            wann = Date(1980 + (tag >> 9), (tag >> 5) & 15, tag & 31, zeit >> 11, (zeit >> 5) & 63, MinI(59, (zeit & 31) * 2))
+            If wann > 0 : datum(name) = wann : EndIf
+          EndIf
           pos + 46 + nameLen + extraLen + kommLen
         Next
       EndIf
@@ -764,6 +770,36 @@ Procedure.i AuftragZipLinks(archiv.s, Map links.i())
   If *p : FreeMemory(*p) : EndIf
   CloseFile(f)
   ProcedureReturn n
+EndProcedure
+
+Procedure.i AuftragZipLinks(archiv.s, Map links.i())
+  Protected NewMap leer.q()
+  ProcedureReturn AuftragZipLesen(archiv, links(), leer(), #False)
+EndProcedure
+
+; Umlaute in TAR und 7z stehen oft zerlegt darin (A + Punkte). Zum Vergleichen zusammensetzen; reines ASCII bleibt, wie es ist.
+Procedure.s AuftragNfc(t.s)
+  Protected *c.Character = @t
+  If *c = 0 : ProcedureReturn t : EndIf
+  While *c\c
+    If *c\c > 127 : ProcedureReturn SysNFC(t) : EndIf
+    *c + SizeOf(Character)
+  Wend
+  ProcedureReturn t
+EndProcedure
+
+; Auswahl beim Auspacken: rel = bereinigter Name im Archiv. Rückgabe: Name am Ziel (ab dem gewählten Eintrag gerechnet),
+; "" = nicht gewählt. Ohne Auswahl bleibt rel, wie es ist.
+Procedure.s AuftragAuswahlName(*a.Auftrag, rel.s)
+  Protected pos, start = 1, teil.s
+  If MapSize(*a\Auswahl()) = 0 Or rel = "" : ProcedureReturn rel : EndIf
+  Repeat
+    pos = FindString(rel, "/", start)
+    If pos : teil = Left(rel, pos - 1) : Else : teil = rel : EndIf
+    If FindMapElement(*a\Auswahl(), AuftragNfc(teil)) : ProcedureReturn Mid(rel, start) : EndIf
+    start = pos + 1
+  Until pos = 0
+  ProcedureReturn ""
 EndProcedure
 
 Procedure AuftragAuspacken(*a.Auftrag)
@@ -804,6 +840,7 @@ Procedure AuftragAuspacken(*a.Auftrag)
   If zaehl
     If ExaminePack(zaehl)
       While NextPackEntry(zaehl)
+        If MapSize(*a\Auswahl()) And AuftragAuswahlName(*a, AuftragEintragSicher(PackEntryName(zaehl))) = "" : Continue : EndIf
         If PackEntryType(zaehl) <> #PB_Packer_Directory : *a\DateienGesamt + 1 : *a\BytesGesamt + PackEntrySize(zaehl) : EndIf
       Wend
     EndIf
@@ -814,11 +851,15 @@ Procedure AuftragAuspacken(*a.Auftrag)
   If pack = 0 : AuftragProblem(*a, "Archiv nicht lesbar: " + archiv) : ProcedureReturn : EndIf
   If ExaminePack(pack)
     While NextPackEntry(pack) And Not *a\Abbrechen
+      rel = AuftragEintragSicher(PackEntryName(pack))
+      If MapSize(*a\Auswahl())
+        rel = AuftragAuswahlName(*a, rel)
+        If rel = "" : Continue : EndIf
+      EndIf
       If FindMapElement(links(), PackEntryName(pack))
         AuftragProblem(*a, "Link-Eintrag im Archiv übersprungen (wird nie angelegt): " + PackEntryName(pack))
         *a\DateienFertig + 1 : Continue
       EndIf
-      rel = AuftragEintragSicher(PackEntryName(pack))
       If rel = ""
         AuftragProblem(*a, "Unsicherer Eintrag übersprungen: " + PackEntryName(pack)) : Continue
       EndIf
