@@ -37,9 +37,12 @@ Enumeration KontextPunkte 3000
   #K_SortAbsteigend
   #K_AndererOrdnerVerschieben
   #K_AndererOrdnerKopieren
+  #K_Vorschau
 EndEnumeration
 #K_ZielVerschieben = 3200     ; + Index in KontextZiele()
 #K_ZielKopieren = 3400
+#K_FensterKopieren = 3600     ; + Seite (nur wenn es mehr als ein mögliches Ziel gibt)
+#K_FensterVerschieben = 3610
 
 Global NewList KontextZiele.s()            ; Ziele der Untermenüs (Index = Menüpunkt - Basis)
 Global NewList KontextQuellen.s()          ; Auswahl zum Zeitpunkt des Menüs
@@ -123,7 +126,7 @@ EndProcedure
 
 ; Untermenü „Verschieben nach“ / „Kopieren nach“ (Original _fill_target_menu)
 Procedure KontextZielMenue(*l.Liste, basis.i, andererOrdner.i)
-  Protected i, n = 0, eltern.s, andere.s, NewList ordner.s()
+  Protected i, n = 0, eltern.s, NewList ordner.s()
   For i = 0 To *l\Anzahl - 1
     If *l\Zeile(i)\Typ = #Typ_Ordner : AddElement(ordner()) : ordner() = *l\Zeile(i)\Name : EndIf
   Next
@@ -140,8 +143,10 @@ Procedure KontextZielMenue(*l.Liste, basis.i, andererOrdner.i)
   eltern = PfadEltern(*l\Pfad)
   If eltern <> "" And PfadNormal(eltern) <> PfadNormal(*l\Pfad) : KontextZielHinzu(basis, ".. (übergeordneter Ordner)", eltern) : EndIf
   MenuBar()
-  andere = Seite(1 - *l\Seite)\Pfad
-  KontextZielHinzu(basis, "Fenster " + Str(2 - *l\Seite) + ": " + IIfS(Bool(PfadName(andere) = ""), andere, PfadName(andere)), andere)
+  For i = 1 To 3                                          ; alle anderen Fenster einzeln, von oben nach unten
+    n = SeiteAnPlatz(i)
+    If n <> *l\Seite And SeiteIstZiel(n) : KontextZielHinzu(basis, FensterName(n) + ": " + SeiteOrdnerName(n), Seite(n)\Pfad) : EndIf
+  Next
   If ListSize(Einst\Lesezeichen())
     MenuBar()
     n = 0
@@ -152,6 +157,16 @@ Procedure KontextZielMenue(*l.Liste, basis.i, andererOrdner.i)
   EndIf
   MenuBar()
   MenuItem(andererOrdner, "Anderer Ordner …")
+EndProcedure
+
+Procedure KontextFensterPunkte(s.i, basis.i, text.s)
+  Protected i, z
+  For i = 1 To 3
+    z = SeiteAnPlatz(i)
+    If z = s Or Not SeiteIstZiel(z) : Continue : EndIf
+    MenuItem(basis + z, text + FensterName(z) + ": " + SeiteOrdnerName(z))
+    DisableMenuItem(#M_Kontext, basis + z, Bool(ListSize(KontextQuellen()) = 0 Or PfadNormal(Seite(z)\Pfad) = PfadNormal(Seite(s)\Pfad)))
+  Next
 EndProcedure
 
 Procedure KontextMenueZeigen(s.i, zeile.i)
@@ -175,6 +190,7 @@ Procedure KontextMenueZeigen(s.i, zeile.i)
   If IsMenu(#M_Kontext) : FreeMenu(#M_Kontext) : EndIf
   CreatePopupMenu(#M_Kontext)
   MenuItem(#K_Oeffnen, "Öffnen")
+  MenuItem(#K_Vorschau, IIfS(VsOffen(), "Vorschau schließen", "Vorschau (Leertaste)"))
   MenuItem(#K_Info, "Anzeigen / Eigenschaften")
   MenuItem(#K_Bearbeiten, "Bearbeiten")
   MenuItem(#K_Umbenennen, "Umbenennen …")
@@ -188,10 +204,16 @@ Procedure KontextMenueZeigen(s.i, zeile.i)
     MenuItem(#K_NurVerschieben, "Nur „" + kurz + "“ verschieben")
     MenuBar()
   EndIf
-  MenuItem(#K_Kopieren, IIfS(Bool(anzahl > 0), Str(anzahl) + " markierte Einträge kopieren", "Kopieren"))
-  MenuItem(#K_Verschieben, IIfS(Bool(anzahl > 0), Str(anzahl) + " markierte Einträge verschieben", "Verschieben"))
-  DisableMenuItem(#M_Kontext, #K_Kopieren, Bool(ListSize(KontextQuellen()) = 0))
-  DisableMenuItem(#M_Kontext, #K_Verschieben, Bool(ListSize(KontextQuellen()) = 0))
+  If Not ZielUnklar()
+    MenuItem(#K_Kopieren, IIfS(Bool(anzahl > 0), Str(anzahl) + " markierte Einträge kopieren", "Kopieren"))
+    MenuItem(#K_Verschieben, IIfS(Bool(anzahl > 0), Str(anzahl) + " markierte Einträge verschieben", "Verschieben"))
+    DisableMenuItem(#M_Kontext, #K_Kopieren, Bool(ListSize(KontextQuellen()) = 0))
+    DisableMenuItem(#M_Kontext, #K_Verschieben, Bool(ListSize(KontextQuellen()) = 0))
+  Else
+    ; Mehrere mögliche Ziele: jedes Fenster direkt zur Wahl (Mike 22.12.2026), nie eins stillschweigend bestimmen
+    KontextFensterPunkte(s, #K_FensterKopieren, IIfS(Bool(anzahl > 0), Str(anzahl) + " markierte kopieren nach ", "Kopieren nach "))
+    KontextFensterPunkte(s, #K_FensterVerschieben, IIfS(Bool(anzahl > 0), Str(anzahl) + " markierte verschieben nach ", "Verschieben nach "))
+  EndIf
   If ListSize(KontextQuellen())
     OpenSubMenu("Verschieben nach")
     KontextZielMenue(*l, #K_ZielVerschieben, #K_AndererOrdnerVerschieben)
@@ -281,16 +303,17 @@ Procedure KontextNeuerOrdnerMitAuswahl()
 EndProcedure
 
 Procedure KontextSymlink()
-  Protected ziel.s, name.s, e
+  Protected ziel.s, name.s, e, zs = ZielSeite(KontextSeite)
   If KontextGeklickt = "" : ProcedureReturn : EndIf
+  If ZielFragen(#K_Symlink, "Link anlegen in ", KontextSeite) : ProcedureReturn : EndIf
   name = PfadName(KontextGeklickt)
-  ziel = PfadVerbinden(Seite(1 - KontextSeite)\Pfad, name)
-  If FileSize(ziel) <> -1 Or SysEchterPfad(ziel) <> "" : name = AuftragFreierName(Seite(1 - KontextSeite)\Pfad, name) : ziel = PfadVerbinden(Seite(1 - KontextSeite)\Pfad, name) : EndIf
+  ziel = PfadVerbinden(Seite(zs)\Pfad, name)
+  If FileSize(ziel) <> -1 Or SysEchterPfad(ziel) <> "" : name = AuftragFreierName(Seite(zs)\Pfad, name) : ziel = PfadVerbinden(Seite(zs)\Pfad, name) : EndIf
   If SysSymlink(KontextGeklickt, ziel) <> 0
     e = SysErrno()
     DialogOffen = #True : DialogWahl("Symbolischen Link erstellen", SysFehlerText(e) + ": " + ziel, "OK") : DialogOffen = #False
   EndIf
-  Aktualisieren(1 - KontextSeite)
+  Aktualisieren(zs)
 EndProcedure
 
 Procedure KontextRueckgaengig()
@@ -315,6 +338,7 @@ Procedure.i KontextEreignis(m.i)
   Protected *l.Liste = @Seite(KontextSeite), NewList q.s(), p.s, z.s
   Select m
     Case #K_Oeffnen : Oeffnen(KontextSeite)
+    Case #K_Vorschau : If VsOffen() : VsSchliessen() : Else : VsOeffnen() : EndIf
     Case #K_Info : AktionInfo()
     Case #K_Bearbeiten
       If Einst\Editor <> ""
@@ -324,10 +348,15 @@ Procedure.i KontextEreignis(m.i)
       EndIf
     Case #K_Umbenennen : AktionUmbenennen()
     Case #K_NurKopieren, #K_NurVerschieben
+      If ZielFragen(m, "„" + PfadName(KontextGeklickt) + "“ " + IIfS(Bool(m = #K_NurVerschieben), "verschieben nach ", "kopieren nach "), KontextSeite) : ProcedureReturn #True : EndIf
       AddElement(q()) : q() = KontextGeklickt
-      KontextUebertragen(q(), Seite(1 - KontextSeite)\Pfad, Bool(m = #K_NurVerschieben))
+      KontextUebertragen(q(), Seite(ZielSeite(KontextSeite))\Pfad, Bool(m = #K_NurVerschieben))
     Case #K_Kopieren, #K_Verschieben
-      KontextUebertragen(KontextQuellen(), Seite(1 - KontextSeite)\Pfad, Bool(m = #K_Verschieben))
+      KontextUebertragen(KontextQuellen(), Seite(ZielSeite(KontextSeite))\Pfad, Bool(m = #K_Verschieben))
+    Case #K_FensterKopieren To #K_FensterKopieren + 2
+      KontextUebertragen(KontextQuellen(), Seite(m - #K_FensterKopieren)\Pfad, #False)
+    Case #K_FensterVerschieben To #K_FensterVerschieben + 2
+      KontextUebertragen(KontextQuellen(), Seite(m - #K_FensterVerschieben)\Pfad, #True)
     Case #K_NeuerOrdnerAuswahl : KontextNeuerOrdnerMitAuswahl()
     Case #K_Rueckgaengig : KontextRueckgaengig()
     Case #K_NurLoeschen

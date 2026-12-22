@@ -1,0 +1,793 @@
+﻿; vorschau.pbi – eigenes Vorschaufenster (Leertaste/F3): Bild, PDF, Text, Hex, Archiv, Ordner (Claude, 22.12.2026)
+; Drei Arten (Einst\VorschauFenster): 0 über alle Dateifenster und Knopfleisten (Standard, hat dann selbst den Fokus),
+; 1 eigenes Fenster, 2 an der Stelle eines Dateifensters (VsPlatz, im Hauptprogramm).
+; Folgt dem Cursor der aktiven Liste, nimmt ihr bei 1 und 2 den Fokus nicht weg und zeichnet alles selbst (auch unter Linux).
+; Laden im Thread (VsThread), Buchführung nur im Hauptthread: normal läuft ein Auftrag; hängt er über 3 s (NAS), darf ein
+; weiterer starten, höchstens 3. Ergebnisse mit alter Nummer werden verworfen. Inhalte liefern kern/vorschau.pbi,
+; plattform/bild.pbi und plattform/pdf.pbi.
+EnableExplicit
+
+#Fenster_Vorschau = 3
+#G_VCanvas = 650
+#Ereignis_Vorschau = #PB_Event_FirstCustomValue + 50
+#Ereignis_VorschauKopie = #PB_Event_FirstCustomValue + 51
+#Vs_Knoepfe$ = "Öffnen …|Speichern …|Drucken …|✕"
+#Vs_MaxPixel = 5000                  ; längste Bildkante im Speicher (5000 × 5000 = 100 MB)
+#Vs_MaxText = 1048576
+#Vs_MaxHaenger = 3
+
+Structure VsAuftrag
+  Nr.i
+  Pfad.s
+  Seite.i
+  MaxB.i
+  MaxH.i
+  Hell.i
+  Dunkel.i
+  ; Ergebnis
+  Art.i
+  Bild.i
+  OrigB.i
+  OrigH.i
+  Seiten.i
+  Gekuerzt.i
+  Text.s
+  Kodierung.s
+  Fehler.s
+EndStructure
+
+Structure VsZeile
+  Start.i
+  Laenge.i
+  Nr.i                               ; Zeilennummer, 0 = Fortsetzung einer umgebrochenen Zeile
+EndStructure
+
+Global VsMono.Schrift
+Global VsNr.i, VsLaufend.i, VsStartMs.q, VsWunsch.i        ; Threads
+Global VsSchluessel.s, VsPfad.s, VsName.s, VsTyp.i, VsGroesse.q, VsDatum.q      ; was gezeigt werden soll
+Global VsFertig.i, VsLeer.i, VsSeit.q                     ; Ergebnis da? · schon „lädt …“ gezeigt? · seit wann
+Global VsArt.i, VsBild.i, VsOrigB.i, VsOrigH.i, VsText.s, VsKodierung.s, VsGekuerzt.i, VsFehler.s
+Global VsSeite.i = 1, VsSeiten.i, VsZoom.d = 1.0
+Global VsS.d = 1.0, VsFlB.i, VsFlH.i                      ; Maßstab und Inhaltsfläche in Pixeln
+Global VsX.i, VsY.i, VsInhaltB.i, VsInhaltH.i, VsZeileH.i ; Rollstand und Inhaltsgröße in Pixeln
+Global Dim VsZeilen.VsZeile(0)
+Global VsZeilenZahl.i, VsUmbruch.i = -1                   ; Spalten, für die umgebrochen wurde (-1 = neu)
+Global VsGefragt.s                                        ; letzte angeforderte Größe (gegen Endlosschleifen)
+Global VsZieh.i, VsZiehX.i, VsZiehY.i
+Global VsModus.i                                          ; Art, in der die offene Vorschau gerade steht (0/1/2)
+Global VsEigen.i                                          ; #True = eigenes Fenster, sonst im Hauptfenster
+Global VsFest.i, VsFestListe.s                            ; über „Öffnen“ geladen: gilt, bis der Listencursor weitergeht
+Global VsKopien.i                                         ; laufende „Speichern unter“
+Global Dim VsKnopfX.i(3), Dim VsKnopfB.i(3), VsKnopfY.i, VsKnopfH.i, VsKnopfHover.i = -1, VsKnopfUnten.i = -1
+
+Procedure.i VsOffen()
+  ProcedureReturn Bool(IsGadget(#G_VCanvas) <> 0)
+EndProcedure
+
+Procedure.i VsFenster()
+  If VsEigen : ProcedureReturn #Fenster_Vorschau : EndIf
+  ProcedureReturn #Fenster
+EndProcedure
+
+Procedure.i VsAlle()                                      ; verdeckt sie gerade alle Dateifenster?
+  ProcedureReturn Bool(VsModus = 0 And VsOffen())
+EndProcedure
+
+; Tasten an die aktive Liste – oder an die Vorschau, wenn sie gerade alle Listen verdeckt
+Procedure FokusListe()
+  If VsAlle() : SetActiveGadget(#G_VCanvas) : Else : SetActiveGadget(Seite(Aktiv)\Gadget) : EndIf
+EndProcedure
+
+; Bei nur einem Dateifenster gibt es kein anderes zu ersetzen → alles überdecken.
+Procedure.i VsModusGewuenscht()
+  If Einst\VorschauFenster = 1 : ProcedureReturn 1 : EndIf
+  ProcedureReturn IIfI(Bool(Einst\VorschauFenster = 2 And FensterZahl() > 1), 2, 0)
+EndProcedure
+
+; Knöpfe im Kopf: 0 öffnen, 1 Kopie speichern, 2 drucken, 3 schließen
+Procedure.i VsKnopfAn(i.i)
+  Select i
+    Case 1 : ProcedureReturn Bool(VsPfad <> "" And VsTyp <> #Typ_Ordner And VsFertig And VsArt <> #Vor_Nichts And VsArt <> #Vor_Ordner And VsArt <> #Vor_Cloud)
+    Case 2 : ProcedureReturn Bool(VsPfad <> "" And VsFertig And (VsBild <> 0 Or VsText <> ""))
+  EndSelect
+  ProcedureReturn #True
+EndProcedure
+
+Declare VsZeichnen()
+Declare VsStarten()
+Declare VsOeffnen()
+Declare VsSchliessen()
+
+; --- Laden (Thread) --------------------------------------------------------------------------------------------------
+Procedure.s VsOrdnerListe(pfad.s, *fehler.String)
+  Protected d, n, ordner, dateien, bytes.q, t.s, name.s, NewList o.s(), NewList f.s()
+  d = ExamineDirectory(#PB_Any, pfad, "*")
+  If d = 0 : *fehler\s = "Der Ordner lässt sich nicht lesen." : ProcedureReturn "" : EndIf
+  While NextDirectoryEntry(d)
+    If LeserHalt : Break : EndIf
+    name = DirectoryEntryName(d)
+    If name = "." Or name = ".." : Continue : EndIf
+    n + 1
+    If DirectoryEntryType(d) = #PB_DirectoryEntry_Directory
+      ordner + 1 : If ordner <= 1000 : AddElement(o()) : o() = name : EndIf
+    Else
+      dateien + 1 : bytes + DirectoryEntrySize(d)
+      If dateien <= 1000 : AddElement(f()) : f() = name + Chr(9) + FmtGroesse(DirectoryEntrySize(d)) : EndIf
+    EndIf
+    If n >= 100000 : Break : EndIf
+  Wend
+  FinishDirectory(d)
+  SortList(o(), #PB_Sort_Ascending | #PB_Sort_NoCase) : SortList(f(), #PB_Sort_Ascending | #PB_Sort_NoCase)
+  t = Str(ordner) + " Ordner, " + Str(dateien) + " Dateien, " + FmtGroesse(bytes) + " (ohne Unterordner)" + #LF$ + #LF$
+  ForEach o() : t + LSet("", 10) + "  " + o() + "/" + #LF$ : Next
+  ForEach f() : t + RSet(StringField(f(), 2, Chr(9)), 10) + "  " + StringField(f(), 1, Chr(9)) + #LF$ : Next
+  If ordner > 1000 Or dateien > 1000 : t + #LF$ + "… (je höchstens 1000 gezeigt)" : EndIf
+  ProcedureReturn t
+EndProcedure
+
+Procedure VsThread(*a.VsAuftrag)
+  Protected kod.String, f.String
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    Protected pool = CocoaMessage(0, 0, "NSAutoreleasePool new")
+  CompilerEndIf
+  *a\Art = VorArtErkennen(*a\Pfad)
+  If Not LeserHalt
+    Select *a\Art
+      Case #Vor_Bild
+        *a\Bild = BildLaden(*a\Pfad, *a\MaxB, *a\MaxH, *a\Hell, *a\Dunkel, @*a\OrigB, @*a\OrigH, @f)
+      Case #Vor_Pdf
+        *a\Bild = PdfSeite(*a\Pfad, *a\Seite, *a\MaxB, *a\MaxH, @*a\Seiten, @f)
+      Case #Vor_Text
+        *a\Text = ReplaceString(VorTextLaden(*a\Pfad, #Vs_MaxText, @*a\Gekuerzt, @kod), Chr(9), "    ")
+        *a\Kodierung = kod\s
+        If kod\s = "" : f\s = "Die Datei lässt sich nicht lesen." : ElseIf *a\Text = "" : f\s = "Die Datei ist leer." : EndIf
+      Case #Vor_Hex
+        *a\Text = VorHexLaden(*a\Pfad, 65536)
+        If *a\Text = "" : f\s = "Die Datei lässt sich nicht lesen." : EndIf
+      Case #Vor_Archiv
+        *a\Text = VorArchivListe(*a\Pfad, 5000, @f)
+      Case #Vor_Ordner
+        *a\Text = VsOrdnerListe(*a\Pfad, @f)
+      Case #Vor_Medien
+        f\s = "Ton und Video werden hier nicht abgespielt." + #LF$ + "Enter öffnet die Datei im Standardprogramm."
+      Case #Vor_Cloud
+        f\s = "Die Datei liegt nur in der Cloud." + #LF$ + "Enter lädt und öffnet sie."
+      Default
+        f\s = "Für diesen Eintrag gibt es keine Vorschau."
+    EndSelect
+  EndIf
+  *a\Fehler = f\s
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    CocoaMessage(0, pool, "drain")
+  CompilerEndIf
+  If LeserHalt
+    If *a\Bild : FreeImage(*a\Bild) : EndIf
+    FreeStructure(*a)
+  Else
+    PostEvent(#Ereignis_Vorschau, LeserFenster, 0, 0, *a)
+  EndIf
+  LeserZaehlen(-1)
+EndProcedure
+
+; Größe, in der Bild oder PDF-Seite gebraucht wird
+Procedure VsSollMass(*b.Integer, *h.Integer)
+  *b\i = ClampI(Int(VsFlB * VsZoom), 16, #Vs_MaxPixel) : *h\i = ClampI(Int(VsFlH * VsZoom), 16, #Vs_MaxPixel)
+EndProcedure
+
+Procedure VsWuenschen()
+  VsNr + 1 : VsWunsch = #True
+  VsStarten()
+EndProcedure
+
+Procedure VsStarten()
+  Protected *a.VsAuftrag, b, h
+  If Not VsWunsch Or LeserHalt Or Not VsOffen() : ProcedureReturn : EndIf
+  If VsLaufend > 0 And (VsLaufend >= #Vs_MaxHaenger Or ElapsedMilliseconds() - VsStartMs < 3000) : ProcedureReturn : EndIf
+  VsWunsch = #False
+  VsSollMass(@b, @h)
+  *a = AllocateStructure(VsAuftrag)
+  *a\Nr = VsNr : *a\Pfad = VsPfad : *a\Seite = VsSeite : *a\MaxB = b : *a\MaxH = h
+  *a\Hell = ThemaMischen(Farbe\Liste, Farbe\Text, 0.10) : *a\Dunkel = ThemaMischen(Farbe\Liste, Farbe\Text, 0.20)
+  VsGefragt = Str(b) + "x" + Str(h)
+  VsLaufend + 1 : VsStartMs = ElapsedMilliseconds()
+  LeserZaehlen(1)
+  If CreateThread(@VsThread(), *a) = 0
+    LeserZaehlen(-1) : VsLaufend - 1
+    FreeStructure(*a)
+    VsFehler = "Interner Fehler: kein Thread" : VsFertig = #True
+    VsZeichnen()
+  EndIf
+EndProcedure
+
+Procedure VsInhaltWeg()
+  If VsBild : FreeImage(VsBild) : VsBild = 0 : EndIf
+  VsText = "" : VsFehler = "" : VsKodierung = "" : VsGekuerzt = #False : VsArt = #Vor_Nichts
+  VsOrigB = 0 : VsOrigH = 0 : VsZeilenZahl = 0 : VsUmbruch = -1 : VsInhaltB = 0 : VsInhaltH = 0
+EndProcedure
+
+; Hauptthread, nach #Ereignis_Vorschau
+Procedure VsErgebnis(*a.VsAuftrag)
+  If *a = 0 : ProcedureReturn : EndIf
+  VsLaufend - 1
+  If *a\Nr <> VsNr Or Not VsOffen()
+    If *a\Bild : FreeImage(*a\Bild) : EndIf
+  Else
+    VsInhaltWeg()
+    VsArt = *a\Art : VsBild = *a\Bild : VsText = *a\Text : VsFehler = *a\Fehler : VsKodierung = *a\Kodierung
+    VsGekuerzt = *a\Gekuerzt : VsSeiten = *a\Seiten : VsOrigB = *a\OrigB : VsOrigH = *a\OrigH
+    If VsBild And (VsArt = #Vor_Pdf Or VsOrigB <= 0 Or VsOrigH <= 0) : VsOrigB = ImageWidth(VsBild) : VsOrigH = ImageHeight(VsBild) : EndIf
+    VsFertig = #True : VsLeer = #False
+    VsZeichnen()
+  EndIf
+  FreeStructure(*a)
+  VsStarten()
+EndProcedure
+
+; --- Umbruch ---------------------------------------------------------------------------------------------------------
+Procedure VsZeileAn(start.i, laenge.i, nr.i)
+  If VsZeilenZahl > ArraySize(VsZeilen()) : ReDim VsZeilen(VsZeilenZahl * 2 + 256) : EndIf
+  VsZeilen(VsZeilenZahl)\Start = start : VsZeilen(VsZeilenZahl)\Laenge = laenge : VsZeilen(VsZeilenZahl)\Nr = nr
+  VsZeilenZahl + 1
+EndProcedure
+
+; Zerlegt VsText in Bildschirmzeilen zu höchstens spalten Zeichen (0 = nicht umbrechen), möglichst an Leerzeichen.
+Procedure VsUmbrechen(spalten.i)
+  Protected *p.Unicode = @VsText, i, start, nr = 1, zeigNr = 1, leer = -1, e
+  VsZeilenZahl = 0
+  If VsText = "" : ProcedureReturn : EndIf
+  Repeat
+    If *p\u = 0
+      If i > start Or VsZeilenZahl = 0 : VsZeileAn(start, i - start, zeigNr) : EndIf
+      Break
+    ElseIf *p\u = 10
+      VsZeileAn(start, i - start, zeigNr)
+      nr + 1 : zeigNr = nr : start = i + 1 : leer = -1
+    Else
+      If spalten > 0 And i - start >= spalten
+        e = i
+        If leer > start + spalten / 2 : e = leer + 1 : ElseIf *p\u >= $DC00 And *p\u <= $DFFF : e = i - 1 : EndIf
+        VsZeileAn(start, e - start, zeigNr)
+        zeigNr = 0 : start = e : leer = -1
+      EndIf
+      If *p\u = 32 : leer = i : EndIf
+    EndIf
+    i + 1 : *p + 2
+  ForEver
+EndProcedure
+
+; --- Zeichnen --------------------------------------------------------------------------------------------------------
+Procedure.s VsKurz(t.s, maxB.i)                     ; in der Mitte kürzen, die Endung bleibt lesbar
+  Protected n = Len(t)
+  If TextWidth(t) <= maxB : ProcedureReturn t : EndIf
+  While n > 4 And TextWidth(Left(t, n / 2) + "…" + Right(t, n - n / 2)) > maxB : n - 1 : Wend
+  ProcedureReturn Left(t, n / 2) + "…" + Right(t, n - n / 2)
+EndProcedure
+
+Procedure.s VsArtName()
+  Select VsArt
+    Case #Vor_Bild : ProcedureReturn "Bild"
+    Case #Vor_Pdf : ProcedureReturn "PDF"
+    Case #Vor_Text : ProcedureReturn "Text"
+    Case #Vor_Hex : ProcedureReturn "Binärdatei"
+    Case #Vor_Archiv : ProcedureReturn "Archiv"
+    Case #Vor_Ordner : ProcedureReturn "Ordner"
+    Case #Vor_Medien : ProcedureReturn "Ton/Video"
+    Case #Vor_Cloud : ProcedureReturn "nur in der Cloud"
+  EndSelect
+  ProcedureReturn ""
+EndProcedure
+
+Procedure.s VsInfo()
+  Protected t.s = VsArtName()
+  If VsPfad = "" : ProcedureReturn "" : EndIf
+  If VsArt = #Vor_Bild And VsOrigB : t + " · " + Str(VsOrigB) + " × " + Str(VsOrigH) : EndIf
+  If VsArt = #Vor_Pdf And VsSeiten : t + " · Seite " + Str(VsSeite) + " von " + Str(VsSeiten) : EndIf
+  If VsArt = #Vor_Text And VsKodierung <> "" : t + " · " + VsKodierung : EndIf
+  If VsArt = #Vor_Text And VsGekuerzt : t + " · nur das erste MB" : EndIf
+  If VsArt = #Vor_Hex And VsGroesse > 65536 : t + " · nur die ersten 64 KB" : EndIf
+  If VsTyp <> #Typ_Ordner And VsGroesse >= 0 : t + " · " + FmtGroesse(VsGroesse) : EndIf
+  If VsDatum > 0 : t + " · " + FmtDatum(VsDatum, Date()) : EndIf
+  If Left(t, 3) = " · " : t = Mid(t, 4) : EndIf
+  ProcedureReturn t
+EndProcedure
+
+Procedure VsGrenzen()
+  VsX = ClampI(VsX, 0, MaxI(0, VsInhaltB - VsFlB)) : VsY = ClampI(VsY, 0, MaxI(0, VsInhaltH - VsFlH))
+EndProcedure
+
+Procedure VsZeichnen()
+  Protected knB, reihe, w, h, kopf, fuss, rand, zb, i, y, x, nrB, spalten, f.d, t.s, n, m, bh, rb
+  If Not VsOffen() : ProcedureReturn : EndIf
+  If Not StartDrawing(CanvasOutput(#G_VCanvas)) : ProcedureReturn : EndIf
+  w = OutputWidth() : h = OutputHeight()
+  VsS = MaxD(1, w / MaxD(1, GadgetWidth(#G_VCanvas)))
+  rand = Int(12 * VsS)
+  DrawingFont(SchriftKlein\Id) : n = TextHeight("Äg") : fuss = n + Int(10 * VsS)
+  For i = 0 To 3 : VsKnopfB(i) = TextWidth(StringField(#Vs_Knoepfe$, i + 1, "|")) + Int(14 * VsS) : knB + VsKnopfB(i) + Int(5 * VsS) : Next
+  VsKnopfH = n + Int(6 * VsS) : reihe = Bool(w - knB - 2 * rand < 200 * VsS)       ; schmal: Knöpfe in eigener Reihe
+  DrawingFont(SchriftFett\Id) : m = TextHeight("Äg") : kopf = m + n + Int(14 * VsS)
+  If reihe : VsKnopfY = kopf - Int(2 * VsS) : kopf + VsKnopfH + Int(5 * VsS) : Else : VsKnopfY = (kopf - VsKnopfH) / 2 : EndIf
+  VsFlB = MaxI(16, w - 2 * rand) : VsFlH = MaxI(16, h - kopf - fuss - 2 * rand)
+  Box(0, 0, w, h, Farbe\Liste)
+  DrawingMode(#PB_2DDrawing_Transparent)
+
+  If VsFertig And VsBild
+    ; eingepasst; kleine Bilder höchstens in Originalgröße (ein Bildpunkt = ein Punkt), dann mal Zoom
+    f = MinD(VsFlB / VsOrigB, VsFlH / VsOrigH)
+    If VsArt = #Vor_Bild And f > VsS : f = VsS : EndIf
+    VsInhaltB = MaxI(1, Int(VsOrigB * f * VsZoom)) : VsInhaltH = MaxI(1, Int(VsOrigH * f * VsZoom))
+    VsGrenzen()
+    x = rand + MaxI(0, (VsFlB - VsInhaltB) / 2) - VsX : y = kopf + rand + MaxI(0, (VsFlH - VsInhaltH) / 2) - VsY
+    DrawImage(ImageID(VsBild), x, y, VsInhaltB, VsInhaltH)
+  ElseIf VsFertig And VsText <> ""
+    DrawingFont(VsMono\Id)
+    VsZeileH = TextHeight("Äg") + Int(2 * VsS) : zb = MaxI(1, TextWidth("0000000000")) 
+    If VsArt = #Vor_Text : nrB = (Len(Str(CountString(VsText, #LF$) + 1)) + 2) * zb / 10 : EndIf
+    spalten = MaxI(8, (VsFlB - nrB) * 10 / zb)
+    If VsArt <> #Vor_Text : spalten = 0 : EndIf                    ; Hex und Listen nicht umbrechen
+    If spalten <> VsUmbruch : VsUmbrechen(spalten) : VsUmbruch = spalten : EndIf
+    VsInhaltB = 0 : VsInhaltH = VsZeilenZahl * VsZeileH
+    VsGrenzen()
+    ClipOutput(0, kopf, w, MaxI(1, h - kopf - fuss))
+    For i = VsY / VsZeileH To VsZeilenZahl - 1
+      y = kopf + rand + i * VsZeileH - VsY
+      If y > h - fuss : Break : EndIf
+      If nrB And VsZeilen(i)\Nr
+        t = Str(VsZeilen(i)\Nr)
+        DrawText(rand + nrB - Int(1.5 * zb / 10) - TextWidth(t), y, t, ThemaMischen(Farbe\Liste, Farbe\TextGedimmt, 0.6))
+      EndIf
+      If VsZeilen(i)\Laenge : DrawText(rand + nrB, y, PeekS(@VsText + VsZeilen(i)\Start * 2, VsZeilen(i)\Laenge), Farbe\Datei) : EndIf
+    Next
+    UnclipOutput()
+  Else
+    t = VsFehler
+    If VsPfad = "" : t = "Kein Eintrag ausgewählt." : ElseIf Not VsFertig : t = "lädt …" : EndIf
+    DrawingFont(SchriftNormal\Id)
+    n = CountString(t, #LF$) + 1 : y = kopf + (h - kopf - fuss - n * TextHeight("Äg")) / 2
+    For i = 1 To n
+      DrawText((w - TextWidth(StringField(t, i, #LF$))) / 2, y, StringField(t, i, #LF$), Farbe\TextGedimmt) : y + TextHeight("Äg")
+    Next
+  EndIf
+
+  ; Rollbalken (nur Anzeige)
+  If VsInhaltH > VsFlH
+    m = h - kopf - fuss : bh = MaxI(Int(24 * VsS), Int(m * (VsFlH / VsInhaltH))) : rb = Int(5 * VsS)
+    y = kopf + Int((m - bh) * (VsY / MaxD(1, VsInhaltH - VsFlH)))
+    RoundBox(w - rb - Int(2 * VsS), y, rb, bh, rb / 2, rb / 2, Farbe\Rollbalken)
+  EndIf
+
+  ; Kopf und Fuß zuletzt: decken ab, was vom Bild darüber hinausragt
+  Box(0, 0, w, kopf, Farbe\PfadAktiv) : Box(0, kopf - MaxI(1, Int(VsS)), w, MaxI(1, Int(VsS)), Farbe\Linie)
+  DrawingFont(SchriftFett\Id) : m = TextHeight("Äg")
+  DrawText(rand, Int(5 * VsS), VsKurz(IIfS(Bool(VsName <> ""), VsName, "Vorschau"), w - 2 * rand - IIfI(reihe, 0, knB)), Farbe\Text)
+  DrawingFont(SchriftKlein\Id)
+  DrawText(rand, Int(7 * VsS) + m, VsKurz(VsInfo(), w - 2 * rand - IIfI(reihe, 0, knB)), Farbe\TextGedimmt)
+  x = IIfI(reihe, rand, w - rand - knB + Int(5 * VsS))
+  For i = 0 To 3
+    VsKnopfX(i) = x
+    RoundBox(x, VsKnopfY, VsKnopfB(i), VsKnopfH, Int(5 * VsS), Int(5 * VsS), IIfI(Bool(i = VsKnopfHover And VsKnopfAn(i)), Farbe\Cursor, ThemaMischen(Farbe\PfadAktiv, Farbe\Text, 0.12)))
+    n = IIfI(Bool(i = VsKnopfHover), Farbe\CursorText, Farbe\Text)
+    If Not VsKnopfAn(i) : n = ThemaMischen(Farbe\PfadAktiv, Farbe\TextGedimmt, 0.5) : EndIf
+    DrawText(x + Int(7 * VsS), VsKnopfY + Int(3 * VsS), StringField(#Vs_Knoepfe$, i + 1, "|"), n)
+    x + VsKnopfB(i) + Int(5 * VsS)
+  Next
+  Box(0, h - fuss, w, fuss, Farbe\Kopf) : Box(0, h - fuss, w, MaxI(1, Int(VsS)), Farbe\Linie)
+  t = "↑ ↓ Datei"
+  If VsText <> "" And VsInhaltH > VsFlH : t + "   ·   Bild ↑ ↓ rollen" : EndIf
+  If VsArt = #Vor_Pdf And VsSeiten > 1 : t + "   ·   ← → Seite" : EndIf
+  If VsBild : t + "   ·   + − Zoom " + Str(Int(Round(VsZoom * 100, #PB_Round_Nearest))) + " %, 0 einpassen" : EndIf
+  t + "   ·   Leertaste schließt"
+  DrawText(rand, h - fuss + Int(5 * VsS), VsKurz(t, w - 2 * rand), Farbe\TextGedimmt)
+  If Not VsEigen                                                    ; Rahmen wie bei den Dateifenstern
+    DrawingMode(#PB_2DDrawing_Outlined)
+    For i = 0 To MaxI(1, Int(VsS)) - 1 : Box(i, i, w - 2 * i, h - 2 * i, ThemaMischen(Farbe\Linie, Farbe\TextGedimmt, 0.25)) : Next
+  EndIf
+  StopDrawing()
+EndProcedure
+
+; --- Folgen ----------------------------------------------------------------------------------------------------------
+Procedure.s VsListenSchluessel()
+  Protected *l.Liste = @Seite(Aktiv)
+  If *l\Cursor < 0 Or *l\Cursor >= *l\Anzahl : ProcedureReturn "" : EndIf
+  ProcedureReturn ListeEintragPfad(*l, @*l\Zeile(*l\Cursor))
+EndProcedure
+
+; Zeigt die Cursorzeile der aktiven Liste; tut nichts, solange sich weder Eintrag noch Größe oder Datum ändern.
+Procedure VsFolgen()
+  Protected *l.Liste = @Seite(Aktiv), *e.Eintrag, pfad.s, schluessel.s
+  If Not VsOffen() Or (*l\Laedt And Not *l\LaedtStill) : ProcedureReturn : EndIf
+  If *l\Cursor >= 0 And *l\Cursor < *l\Anzahl
+    *e = @*l\Zeile(*l\Cursor)
+    If *e\Typ <> #Typ_Hoch : pfad = ListeEintragPfad(*l, *e) : EndIf
+  EndIf
+  If VsFest
+    If pfad = VsFestListe Or (pfad = "" And VsFestListe = VsListenSchluessel()) : ProcedureReturn : EndIf
+    VsFest = #False
+  EndIf
+  If pfad <> "" : schluessel = pfad + Chr(9) + Str(*e\Groesse) + Chr(9) + Str(*e\Datum) : EndIf
+  If schluessel = VsSchluessel And (VsFertig Or VsLeer Or VsSeit) : ProcedureReturn : EndIf
+  If pfad <> VsPfad : VsSeite = 1 : VsZoom = 1.0 : VsX = 0 : VsY = 0 : EndIf      ; nur neu gespeichert: Stelle behalten
+  VsSchluessel = schluessel : VsPfad = pfad
+  VsFertig = #False : VsLeer = #False : VsSeit = ElapsedMilliseconds()
+  If pfad = ""
+    VsName = "" : VsNr + 1 : VsWunsch = #False : VsLeer = #True
+    VsInhaltWeg() : VsZeichnen()
+  Else
+    VsName = *e\Name : VsTyp = *e\Typ : VsGroesse = *e\Groesse : VsDatum = *e\Datum
+    VsWuenschen()
+  EndIf
+EndProcedure
+
+; alle 100 ms
+Procedure VsTakt()
+  Protected b, h
+  If Not VsOffen() : ProcedureReturn : EndIf
+  If Not DialogOffen : VsFolgen() : EndIf
+  VsStarten()
+  If Not VsFertig And VsPfad <> ""
+    If Not VsLeer And ElapsedMilliseconds() - VsSeit > 200          ; alter Inhalt bleibt kurz stehen, sonst flackert es
+      VsInhaltWeg() : VsLeer = #True : VsZeichnen()
+    ElseIf VsWunsch And VsLaufend >= #Vs_MaxHaenger And ElapsedMilliseconds() - VsStartMs > 3000
+      VsFehler = "Die Vorschau hängt an einem Laufwerk, das nicht antwortet." : VsFertig = #True : VsZeichnen()
+    EndIf
+  ElseIf VsBild And Not VsWunsch And VsLaufend = 0
+    ; Fenster größer oder hineingezoomt: schärfer nachladen, bis dahin steht das alte Bild vergrößert da
+    VsSollMass(@b, @h)
+    If VsInhaltB > ImageWidth(VsBild) * 1.02 And VsGefragt <> Str(b) + "x" + Str(h) And (VsArt = #Vor_Pdf Or ImageWidth(VsBild) < VsOrigB)
+      VsWuenschen()
+    EndIf
+  EndIf
+EndProcedure
+
+; --- Bedienung -------------------------------------------------------------------------------------------------------
+Declare VsMausGebunden()
+Procedure VsMerken()
+  If VsOffen() And VsEigen
+    Einst\VorschauX = WindowX(#Fenster_Vorschau) : Einst\VorschauY = WindowY(#Fenster_Vorschau)
+    Einst\VorschauB = WindowWidth(#Fenster_Vorschau) : Einst\VorschauH = WindowHeight(#Fenster_Vorschau)
+  EndIf
+EndProcedure
+
+Procedure VsSchliessen()
+  If Not VsOffen() : ProcedureReturn : EndIf
+  VsMerken()
+  If VsEigen
+    CloseWindow(#Fenster_Vorschau)
+  Else
+    RemoveWindowTimer(#Fenster, 10)
+    UnbindGadgetEvent(#G_VCanvas, @VsMausGebunden(), #PB_EventType_MouseMove)
+    FreeGadget(#G_VCanvas)
+  EndIf
+  VsNr + 1 : VsWunsch = #False : VsZieh = #False
+  VsInhaltWeg() : VsSchluessel = "" : VsPfad = "" : VsName = "" : VsFertig = #False : VsLeer = #False : VsSeit = 0 : VsFest = #False
+  If Not VsEigen : VsPlatz = -1 : Anordnen() : EndIf               ; die Dateifenster kommen zurück
+  If Not DialogOffen : SetActiveWindow(#Fenster) : FokusListe() : EndIf
+EndProcedure
+
+Procedure VsRollen(dx.i, dy.i)
+  Protected x = VsX, y = VsY
+  VsX + dx : VsY + dy : VsGrenzen()
+  If x <> VsX Or y <> VsY : VsZeichnen() : EndIf
+EndProcedure
+
+Procedure VsZoomen(neu.d)
+  Protected alt.d = VsZoom
+  If VsBild = 0 : ProcedureReturn : EndIf
+  VsZoom = ClampD(neu, 0.25, 8.0)
+  If VsZoom = alt : ProcedureReturn : EndIf
+  VsX = Int((VsX + VsFlB / 2) * VsZoom / alt - VsFlB / 2)           ; Bildmitte bleibt in der Mitte
+  VsY = Int((VsY + VsFlH / 2) * VsZoom / alt - VsFlH / 2)
+  VsInhaltB = Int(VsInhaltB * VsZoom / alt) : VsInhaltH = Int(VsInhaltH * VsZoom / alt)
+  VsZeichnen()
+EndProcedure
+
+Procedure VsBlaettern(schritt.i)
+  Protected neu = ClampI(VsSeite + schritt, 1, MaxI(1, VsSeiten))
+  If VsArt <> #Vor_Pdf Or neu = VsSeite : ProcedureReturn : EndIf
+  VsSeite = neu : VsY = 0
+  VsWuenschen()
+EndProcedure
+
+Procedure VsZeichen(c.i)
+  Select c
+    Case '+', '=' : VsZoomen(VsZoom * 1.25)
+    Case '-' : VsZoomen(VsZoom / 1.25)
+    Case '0' : VsX = 0 : VsY = 0 : VsZoomen(1.0)
+  EndSelect
+EndProcedure
+
+; Tasten, die Liste und Vorschaufenster gemeinsam verstehen. #True = verarbeitet.
+Procedure.i VsTaste(taste.i)
+  Select taste
+    Case #PB_Shortcut_Space, #PB_Shortcut_F3, #PB_Shortcut_Escape : VsSchliessen()
+    Case #PB_Shortcut_Left : VsBlaettern(-1)
+    Case #PB_Shortcut_Right : VsBlaettern(1)
+    Default : ProcedureReturn #False
+  EndSelect
+  ProcedureReturn #True
+EndProcedure
+
+Procedure.i VsKnopfBei()                            ; Knopf unter der Maus, -1 = keiner
+  Protected i, x, y
+  x = Int((WindowMouseX(VsFenster()) - GadgetX(#G_VCanvas)) * VsS) : y = Int((WindowMouseY(VsFenster()) - GadgetY(#G_VCanvas)) * VsS)
+  If y >= VsKnopfY And y < VsKnopfY + VsKnopfH
+    For i = 0 To 3
+      If x >= VsKnopfX(i) And x < VsKnopfX(i) + VsKnopfB(i) : ProcedureReturn i : EndIf
+    Next
+  EndIf
+  ProcedureReturn -1
+EndProcedure
+
+Procedure VsMausGebunden()                          ; gebunden: beim Ziehen steht die Ereignisschleife
+  Protected mx, my, i
+  If Not VsZieh
+    i = VsKnopfBei()
+    If i <> VsKnopfHover : VsKnopfHover = i : VsZeichnen() : EndIf
+    ProcedureReturn
+  EndIf
+  mx = WindowMouseX(VsFenster()) : my = WindowMouseY(VsFenster())
+  If mx < 0 Or my < 0 : ProcedureReturn : EndIf
+  VsRollen(Int((VsZiehX - mx) * VsS), Int((VsZiehY - my) * VsS))
+  VsZiehX = mx : VsZiehY = my
+  MacJetztAnzeigen(VsFenster())
+EndProcedure
+
+Procedure VsGroesse_Geaendert()
+  If Not VsOffen() Or Not VsEigen : ProcedureReturn : EndIf
+  ResizeGadget(#G_VCanvas, 0, 0, WindowWidth(#Fenster_Vorschau), WindowHeight(#Fenster_Vorschau))
+  VsZeichnen()
+  MacJetztAnzeigen(VsFenster())
+EndProcedure
+
+; --- Datei öffnen, Kopie speichern, drucken ---------------------------------------------------------------------------
+; Zeigt eine beliebige Datei, bis der Cursor in der Liste weiterwandert.
+Procedure VsDateiZeigen(pfad.s)
+  VsFest = #True : VsFestListe = VsListenSchluessel()
+  VsPfad = pfad : VsName = GetFilePart(pfad) : VsSchluessel = "" : VsTyp = #Typ_Datei
+  VsGroesse = FileSize(pfad) : VsDatum = GetFileDate(pfad, #PB_Date_Modified)
+  VsSeite = 1 : VsZoom = 1.0 : VsX = 0 : VsY = 0
+  VsFertig = #False : VsLeer = #False : VsSeit = ElapsedMilliseconds()
+  VsWuenschen()
+EndProcedure
+
+Procedure VsOeffnenDialog()
+  Protected p.s
+  DialogOffen = #True
+  p = OpenFileRequester("Datei in der Vorschau öffnen", PfadVerbinden(Seite(Aktiv)\Pfad, ""), "Alle Dateien|*", 0)
+  DialogOffen = #False
+  If p = "" : ProcedureReturn : EndIf
+  If Not VsOffen() : VsOeffnen() : EndIf
+  VsDateiZeigen(p)
+EndProcedure
+
+Structure VsKopie
+  Quelle.s
+  Ziel.s
+  Ersetzen.i
+  Fehler.s
+EndStructure
+
+; Erst vollständig in eine Zwischendatei im Zielordner, dann umbenennen: Bricht etwas ab, bleibt das alte Ziel heil.
+Procedure VsKopieThread(*k.VsKopie)
+  Protected tmp.s = PfadVerbinden(PfadEltern(*k\Ziel), SysZwischenName()), ein = -1, aus = -1, *p, n, e
+  ein = SysOeffnenLesen(*k\Quelle)
+  If ein < 0
+    e = SysErrno()
+  Else
+    aus = SysAnlegenExklusiv(tmp)
+    If aus < 0 : e = SysErrno() : EndIf
+  EndIf
+  If e = 0
+    *p = AllocateMemory(1048576)
+    Repeat
+      n = SysRead(ein, *p, 1048576)
+      If n < 0 : e = SysErrno() : Break : EndIf
+      If n = 0 : Break : EndIf
+      If LeserHalt : e = -1 : Break : EndIf
+      If SysAllesSchreiben(aus, *p, n) = #False : e = SysErrno() : Break : EndIf
+    ForEver
+    FreeMemory(*p)
+    If e = 0 And SysFsync(aus) <> 0 : e = SysErrno() : EndIf
+  EndIf
+  If ein >= 0 : SysClose(ein) : EndIf
+  If aus >= 0
+    If SysClose(aus) <> 0 And e = 0 : e = SysErrno() : EndIf
+    If e = 0
+      SysCopyfile(*k\Quelle, tmp, 0, #SYS_COPYFILE_METADATA)          ; Datum, Rechte, Attribute; nicht jedes Ziel kann das
+      If *k\Ersetzen : e = SysUmbenennenErsetzen(tmp, *k\Ziel) : Else : e = SysUmbenennenOhneUeberschreiben(tmp, *k\Ziel) : EndIf
+    EndIf
+    If e : SysUnlink(tmp) : EndIf
+  EndIf
+  If e : *k\Fehler = SysFehlerText(e) : EndIf
+  If LeserHalt : FreeStructure(*k) : Else : PostEvent(#Ereignis_VorschauKopie, LeserFenster, 0, 0, *k) : EndIf
+  LeserZaehlen(-1)
+EndProcedure
+
+; ersetzen nur nach ausdrücklicher Zustimmung. Rückgabe: "" = läuft, sonst der Grund
+Procedure.s VsKopieStarten(quelle.s, ziel.s, ersetzen.i)
+  Protected *k.VsKopie, echt.s = SysEchterPfad(quelle), a.SysStat, b.SysStat
+  If echt = "" Or VorDateiTyp(echt) <> 2 : ProcedureReturn "Das ist keine normale, lokal vorhandene Datei." : EndIf
+  If SysEchterPfad(ziel) <> "" And SysInfo(echt, @a) And SysInfo(SysEchterPfad(ziel), @b) And a\Dev = b\Dev And a\Ino = b\Ino
+    ProcedureReturn "Quelle und Ziel sind dieselbe Datei."
+  EndIf
+  If FileSize(ziel) = -2 : ProcedureReturn "Das Ziel ist ein Ordner." : EndIf
+  *k = AllocateStructure(VsKopie)
+  *k\Quelle = echt : *k\Ziel = ziel : *k\Ersetzen = ersetzen
+  LeserZaehlen(1) : VsKopien + 1
+  If CreateThread(@VsKopieThread(), *k) = 0
+    LeserZaehlen(-1) : VsKopien - 1 : FreeStructure(*k)
+    ProcedureReturn "Interner Fehler: kein Thread"
+  EndIf
+  ProcedureReturn ""
+EndProcedure
+
+Procedure VsKopieFertig(*k.VsKopie)
+  If *k = 0 : ProcedureReturn : EndIf
+  VsKopien - 1
+  If *k\Fehler = ""
+    MeldungZeigen("Kopie gespeichert: " + *k\Ziel)
+    AlleAktualisieren()
+  Else
+    MeldungZeigen("Speichern fehlgeschlagen: " + *k\Fehler, 8000)
+  EndIf
+  AktionTitel()
+  FreeStructure(*k)
+EndProcedure
+
+Procedure VsSpeichernDialog()
+  Protected ziel.s, f.s, da, st.SysStat
+  If Not VsKnopfAn(1) : ProcedureReturn : EndIf
+  DialogOffen = #True
+  ziel = SaveFileRequester("Kopie speichern unter", PfadVerbinden(Seite(SeiteNaechste(Aktiv))\Pfad, VsName), "Alle Dateien|*", 0)
+  If ziel <> ""
+    da = SysInfo(ziel, @st)                          ; macOS hat das Ersetzen im Dialog schon bestätigen lassen
+    CompilerIf #PB_Compiler_OS <> #PB_OS_MacOS
+      If da And DialogWahl("Kopie speichern", "„" + GetFilePart(ziel) + "“ gibt es dort schon. Ersetzen?", "Abbrechen", "Ersetzen") <> 2 : ziel = "" : EndIf
+    CompilerEndIf
+  EndIf
+  DialogOffen = #False
+  If ziel = "" : ProcedureReturn : EndIf
+  f = VsKopieStarten(VsPfad, ziel, da)
+  MeldungZeigen(IIfS(Bool(f = ""), "Speichere „" + GetFilePart(ziel) + "“ …", "Nicht gespeichert: " + f), 8000) : AktionTitel()
+EndProcedure
+
+Procedure VsDruckenDialog()
+  Protected f.String, b, bb, hh
+  If Not VsKnopfAn(2) : ProcedureReturn : EndIf
+  If VsArt = #Vor_Bild
+    b = BildLaden(VsPfad, #Vs_MaxPixel, #Vs_MaxPixel, RGB(255, 255, 255), RGB(255, 255, 255), @bb, @hh, @f)
+    If b = 0 : MeldungZeigen("Drucken: " + f\s) : AktionTitel() : ProcedureReturn : EndIf
+  EndIf
+  DialogOffen = #True
+  CompilerIf #PB_Compiler_OS <> #PB_OS_MacOS
+    If DialogWahl("Drucken", "„" + VsName + "“ auf dem Standarddrucker drucken?", "Abbrechen", "Drucken") <> 2
+      DialogOffen = #False
+      If b : FreeImage(b) : EndIf
+      ProcedureReturn
+    EndIf
+  CompilerEndIf
+  DruckStarten(VsArt, VsPfad, b, VsText, VsName, @f)
+  DialogOffen = #False
+  If b : FreeImage(b) : EndIf
+  If f\s <> "" : MeldungZeigen("Drucken: " + f\s, 6000) : AktionTitel() : EndIf
+EndProcedure
+
+Procedure VsKnopfDruecken(i.i)
+  If i < 0 Or Not VsKnopfAn(i) : ProcedureReturn : EndIf
+  Select i
+    Case 0 : VsOeffnenDialog()
+    Case 1 : VsSpeichernDialog()
+    Case 2 : VsDruckenDialog()
+    Case 3 : VsSchliessen()
+  EndSelect
+EndProcedure
+
+Procedure VsEreignis(typ.i)
+  Protected taste, *l.Liste = @Seite(Aktiv), alt
+  Select typ
+    Case #PB_EventType_LeftButtonDown
+      SetActiveGadget(#G_VCanvas)
+      VsKnopfUnten = VsKnopfBei()
+      VsZieh = Bool(VsBild <> 0 And VsKnopfUnten < 0) : VsZiehX = WindowMouseX(VsFenster()) : VsZiehY = WindowMouseY(VsFenster())
+    Case #PB_EventType_LeftButtonUp
+      VsZieh = #False
+      If VsKnopfUnten >= 0 And VsKnopfBei() = VsKnopfUnten : VsKnopfDruecken(VsKnopfUnten) : EndIf
+      VsKnopfUnten = -1
+    Case #PB_EventType_LostFocus : VsZieh = #False
+    Case #PB_EventType_MouseLeave
+      If VsKnopfHover >= 0 : VsKnopfHover = -1 : VsZeichnen() : EndIf
+    Case #PB_EventType_MouseWheel
+      VsRollen(0, -GetGadgetAttribute(#G_VCanvas, #PB_Canvas_WheelDelta) * MaxI(20, VsZeileH) * 3)
+    Case #PB_EventType_Input
+      VsZeichen(GetGadgetAttribute(#G_VCanvas, #PB_Canvas_Input))
+    Case #PB_EventType_KeyDown
+      taste = GetGadgetAttribute(#G_VCanvas, #PB_Canvas_Key)
+      If VsTaste(taste) : ProcedureReturn : EndIf
+      Select taste
+        Case #PB_Shortcut_Up, #PB_Shortcut_Down
+          alt = *l\Cursor
+          *l\Cursor = ClampI(alt + IIfI(Bool(taste = #PB_Shortcut_Up), -1, 1), 0, MaxI(0, *l\Anzahl - 1))
+          If *l\Cursor <> alt : ListeCursorZeigen(*l) : ListeZeichnen(*l) : VsFolgen() : EndIf
+        Case #PB_Shortcut_PageUp : VsRollen(0, -VsFlH * 9 / 10)
+        Case #PB_Shortcut_PageDown : VsRollen(0, VsFlH * 9 / 10)
+        Case #PB_Shortcut_Home : VsRollen(0, -VsInhaltH)
+        Case #PB_Shortcut_End : VsRollen(0, VsInhaltH)
+        Case #PB_Shortcut_Return : If VsFest : MitStandardprogrammOeffnen(VsPfad) : Else : Oeffnen(Aktiv) : EndIf
+      EndSelect
+  EndSelect
+EndProcedure
+
+; Von der Liste aus. #True = Taste gehörte der Vorschau.
+Procedure.i VsListenTaste(gadget.i, typ.i)
+  Protected taste
+  If typ = #PB_EventType_Input And VsOffen()
+    VsZeichen(GetGadgetAttribute(gadget, #PB_Canvas_Input))
+  ElseIf typ = #PB_EventType_KeyDown
+    taste = GetGadgetAttribute(gadget, #PB_Canvas_Key)
+    If VsOffen() : ProcedureReturn VsTaste(taste) : EndIf
+    ProcedureReturn Bool(taste = #PB_Shortcut_Space Or taste = #PB_Shortcut_F3) * 2       ; 2 = öffnen
+  EndIf
+  ProcedureReturn #False
+EndProcedure
+
+Procedure VsThema()
+  Protected mono.s
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS : mono = "Menlo" : CompilerElse : mono = "Monospace" : CompilerEndIf
+  If Not VsOffen() : ProcedureReturn : EndIf
+  SchriftLaden(@VsMono, mono, MaxI(9, SchriftPunkte - 2))
+  VsUmbruch = -1
+  If VsEigen : SetWindowColor(#Fenster_Vorschau, Farbe\Liste) : MacFensterFaerben(#Fenster_Vorschau, Farbe\Liste) : EndIf
+  MacGadgetFaerben(#G_VCanvas, Farbe\Liste)
+  VsZeichnen()
+EndProcedure
+
+Procedure VsOeffnen()
+  Protected x, y, b, h, alt
+  If VsOffen() : ProcedureReturn : EndIf
+  VsModus = VsModusGewuenscht() : VsEigen = Bool(VsModus = 1) : VsKnopfHover = -1 : VsKnopfUnten = -1
+  VsSchluessel = "" : VsSeit = 0 : VsFertig = #False : VsLeer = #False : VsFest = #False
+  If Not VsEigen
+    alt = UseGadgetList(WindowID(#Fenster))
+    CanvasGadget(#G_VCanvas, 0, 0, 10, 10, #PB_Canvas_Keyboard)
+    If alt : UseGadgetList(alt) : EndIf
+    BindGadgetEvent(#G_VCanvas, @VsMausGebunden(), #PB_EventType_MouseMove)
+    AddWindowTimer(#Fenster, 10, 100)
+    Anordnen()                                                      ; wählt VsPlatz und setzt die Größe
+    VsThema()
+    If Not DialogOffen : FokusListe() : EndIf
+    VsFolgen()
+    ProcedureReturn
+  EndIf
+  b = Einst\VorschauB : h = Einst\VorschauH : x = Einst\VorschauX : y = Einst\VorschauY
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    If b > 0 And Not MacPunktAufSchirm(x + b / 2, y + 12) : b = 0 : EndIf          ; Monitor ist weg
+  CompilerEndIf
+  If b < 320 Or h < 240
+    b = 720 : h = ClampI(WindowHeight(#Fenster) - 80, 400, 860)
+    y = WindowY(#Fenster) + 40                                   ; neben der aktiven Liste statt darüber
+    x = WindowX(#Fenster) + IIfI(Bool(Aktiv = 1 And Anordnung = #Anordnung_Neben), 20, MaxI(20, WindowWidth(#Fenster) - b - 20))
+  EndIf
+  If OpenWindow(#Fenster_Vorschau, x, y, b, h, "Vorschau", #PB_Window_SystemMenu | #PB_Window_SizeGadget | #PB_Window_NoActivate, WindowID(#Fenster)) = 0
+    ProcedureReturn
+  EndIf
+  WindowBounds(#Fenster_Vorschau, 320, 240, #PB_Ignore, #PB_Ignore)
+  CanvasGadget(#G_VCanvas, 0, 0, b, h, #PB_Canvas_Keyboard)
+  BindGadgetEvent(#G_VCanvas, @VsMausGebunden(), #PB_EventType_MouseMove)
+  BindEvent(#PB_Event_SizeWindow, @VsGroesse_Geaendert(), #Fenster_Vorschau)
+  AddWindowTimer(#Fenster_Vorschau, 10, 100)
+  VsThema()
+  If Not DialogOffen : SetActiveWindow(#Fenster) : FokusListe() : EndIf     ; Tasten bleiben in der Liste
+  VsFolgen()
+EndProcedure
+
+; Nach jedem Anordnen: passt die Art (eigenes Fenster / im Hauptfenster) noch zur Einstellung?
+Procedure VsAnpassen()
+  Static laeuft
+  Protected fest.s
+  If laeuft Or Not VsOffen() Or VsModus = VsModusGewuenscht() : ProcedureReturn : EndIf
+  laeuft = #True
+  If VsFest : fest = VsPfad : EndIf
+  VsSchliessen() : VsOeffnen()
+  If fest <> "" : VsDateiZeigen(fest) : EndIf
+  laeuft = #False
+EndProcedure

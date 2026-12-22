@@ -102,11 +102,13 @@ Damit lässt sich der gesamte Commander mit überschaubarem Aufwand direkt als *
 ## Funktionsumfang im Überblick
 
 - **Sicherer Kopiermotor (`src/kern/auftraege.pbi`):** Exklusives Anlegen von Zwischendateien (`O_EXCL`), `RENAME_EXCL` (`renamex_np`), CRC32-Rückleseprüfung beim Verschieben, Absturz-Journal, Konflikt- und Fehlerdialoge – keine Datei wird still überschrieben.
+- **Eingebaute Vorschau (`Leertaste`/`F3`):** Bilder, PDF, Text/Code, Hex, Archiv- und Ordnerinhalt im Farbschema der App; folgt mit `↑`/`↓` dem Cursor, `←`/`→` blättert im PDF, `+`/`−`/`0` zoomt. Erscheint über allen Dateifenstern, an der Stelle eines Dateifensters oder als eigenes Fenster (Einstellungen) und kann Dateien öffnen, als Kopie speichern und drucken.
+- **Bis zu drei Dateifenster untereinander**, Höhe auf Wunsch nach Dateianzahl; von Hand gezogene Höhen gelten bis zum nächsten Ordnerwechsel.
 - **Natives macOS Drag & Drop:** Eigene `NSDraggingSession` direkt aus dem `CanvasGadget` mit Dateinamen-Vorschaukarte – zwischen den Fenstern (Verschieben, mit `Option` Kopieren), in Ordner/`..`, in die Seitenleiste oder nach außen in den Finder (nur Kopieren).
 - **Archive:** Packen (ZIP) und Auspacken (ZIP mit Zip-Slip- und Symlink-Schutz, 7z, TAR, RAR mit `7zz`).
 - **Seitenleiste & Filter:** Laufwerke (`/Volumes`), Orte, Favoriten, Speicherplatz-Anzeige, NFC-normalisierter Live-Filter (findet Umlaute zuverlässig auf APFS).
 - **Bedienung:** Maus (Umschalt+Klick/Ziehen-Markierungskorb, erster Klick in inaktives Fenster wirkt sofort), Tastatur (Pfeile, `Enter`, `Rücktaste`, `Tab`), Kontextmenü inkl. „Rückgängig“ für die letzte Verschiebung, Symlink, Paketinhalt und Terminal-/iTerm2-Start.
-- **Getestet:** **131 PureUnit-Unit-Tests** + automatischer **GUI-Selbsttest** (`./tests/selbsttest.sh`).
+- **Getestet:** **161 PureUnit-Unit-Tests** + automatischer **GUI-Selbsttest** (`./tests/selbsttest.sh`).
 
 ---
 
@@ -121,7 +123,7 @@ Voraussetzung: **PureBasic 6.50** (`/Applications/PureBasic.app`) und Xcode Comm
 # Starten
 open "./SimpliNC PB.app"
 
-# Alle 131 PureUnit-Tests ausführen (laufen isoliert in Wegwerf-Ordnern)
+# Alle 161 PureUnit-Tests ausführen (laufen isoliert in Wegwerf-Ordnern)
 for f in tests/test_*.pb; do pb test "$f"; done
 
 # Vollständiger GUI-Selbsttest
@@ -146,7 +148,7 @@ src/
                                 SQLite-Cache, Hintergrund-Leser, sicherer Kopiermotor
   plattform/                    POSIX-Systemschicht (posix.pbi) & macOS/Cocoa-Brücke (mac.pbi)
   ui/                           Themes, Dateiliste, Seitenleiste, Dialoge, Auftragsfenster, Kontextmenü
-tests/                          131 PureUnit-Tests + GUI-Selbsttest
+tests/                          161 PureUnit-Tests + GUI-Selbsttest
 ```
 
 ## Entstehung & Zusammenarbeit mit KI

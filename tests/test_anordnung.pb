@@ -143,3 +143,48 @@ ProcedureUnit Stapelhoehen_reichen_Ueberschuss_weiter()
   AnoHoehenPassen(500, 250, 250, 10, 800, 60, @o, @u)
   Assert(o = 60 And u = 440, "Mindesthöhe 60 eingehalten: " + Str(o) + "/" + Str(u))
 EndProcedureUnit
+
+ProcedureUnit Drei_Fenster_Hoehen()
+  Protected Dim b.i(2), Dim n.i(2), Dim z.i(2), i.i, lauf.i, gesamt.i, m.i
+  b(0) = 200 : b(1) = 200 : b(2) = 200 : n(0) = 900 : n(1) = 900 : n(2) = 900
+  AnoHoehenVerteilen(3, 601, 50, b(), n(), z())
+  Assert(z(0) = 200 And z(1) = 200 And z(2) = 201, "alle voll: Nutzerhöhen, Rest unten")
+  n(1) = 80
+  AnoHoehenVerteilen(3, 600, 50, b(), n(), z())
+  Assert(z(0) = 200 And z(1) = 80 And z(2) = 320, "kurze Mitte gibt nach unten ab")
+  n(0) = 900 : n(1) = 80 : n(2) = 100
+  AnoHoehenVerteilen(3, 600, 50, b(), n(), z())
+  Assert(z(0) = 420 And z(1) = 80 And z(2) = 100, "Mitte und unten kurz: oben bekommt alles")
+  n(0) = 60 : n(1) = 60 : n(2) = 60
+  AnoHoehenVerteilen(3, 600, 50, b(), n(), z())
+  Assert(z(0) = 60 And z(1) = 60 And z(2) = 480, "alle satt: Rest unten")
+  ; Zufall: Summe stimmt immer, keines unter der Mindesthöhe
+  RandomSeed(7)
+  For lauf = 1 To 3000
+    gesamt = Random(1500, 1)
+    For i = 0 To 2 : b(i) = Random(1000) : n(i) = Random(3000) : Next
+    m = 60 : If m * 3 > gesamt : m = gesamt / 3 : EndIf
+    AnoHoehenVerteilen(3, gesamt, 60, b(), n(), z())
+    If z(0) + z(1) + z(2) <> gesamt Or z(0) < m Or z(1) < m Or z(2) < m
+      Assert(#False, "Lauf " + Str(lauf) + ": " + Str(gesamt) + " → " + Str(z(0)) + "/" + Str(z(1)) + "/" + Str(z(2)))
+    EndIf
+  Next
+EndProcedureUnit
+
+ProcedureUnit Drei_Fenster_Teiler()
+  Protected o.d = 0.3, m.d = 0.3
+  AnoTeilungDrei(0, 0.4, @o, @m)
+  Assert(Abs(o - 0.4) < 0.0001 And Abs(m - 0.2) < 0.0001, "oberer Teiler: unten bleibt")
+  AnoTeilungDrei(1, 0.8, @o, @m)
+  Assert(Abs(o - 0.4) < 0.0001 And Abs(m - 0.4) < 0.0001, "unterer Teiler: oben bleibt")
+  AnoTeilungDrei(0, 5, @o, @m)
+  Assert(Abs(m - #ANO_MIN_ANTEIL) < 0.0001 And Abs(o + m - 0.8) < 0.0001, "Mitte behält ihr Minimum")
+  AnoTeilungDrei(1, 5, @o, @m)
+  Assert(Abs(o + m - (1 - #ANO_MIN_ANTEIL)) < 0.0001, "unten behält sein Minimum")
+  o = 0 : m = 0
+  AnoTeilungDrei(0, 0.4, @o, @m)
+  Assert(Abs(o - 0.4) < 0.0001 And Abs(o + m - 2.0 / 3) < 0.0001, "ungültige Werte: neu mit Dritteln")
+  o = 0.5 : m = 0.49
+  AnoAnteileDrei(@o, @m)
+  Assert(Abs(o - 0.45) < 0.0001 And Abs(m - 0.49) < 0.0001, "zu wenig für unten: das größte gibt ab")
+EndProcedureUnit

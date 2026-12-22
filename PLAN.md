@@ -145,3 +145,38 @@ Fehlerfälle wie volles Ziel, fehlende Rechte und Ziel im Quellordner.
   ist zu prüfen (FALLSTRICKE: `LoadFont` meldet auch bei fehlender Schrift Erfolg).
 - Retina: Die Canvas zeichnet mit `-da` in doppelter Auflösung (PRAXIS 3.7). Ob `-da` immer an sein soll, wird mit
   dem ersten Bildschirmfoto entschieden.
+
+## Vorschau (P8, erster Teil · umgesetzt in 0.4.20 · Mike 22.12.2026: eigene Vorschau, muss auch unter Linux laufen, PDF ja, kein Video)
+**Ziel:** Leertaste/F3 auf der Cursorzeile öffnet ein nichtmodales Vorschaufenster im Farbschema. ↑/↓ bewegt den Cursor der
+aktiven Liste, die Vorschau folgt. ←/→ PDF-Seite, +/−/0 Zoom, Leertaste/F3/Esc schließt. Nur lesen, nie schreiben.
+Virtuelles Öffnen von ZIP als Ordner ist ein späterer Teil.
+**So gebaut (`src/ui/vorschau.pbi`), abweichend vom Entwurf unten:** alles in einem Canvas statt EditorGadget; kein dauerhafter
+Arbeiter, sondern ein Thread je Auftrag (normal einer, bei Hängern über 3 s höchstens drei); Bilder auf dem Mac immer über ImageIO.
+
+| Art | Anzeige | macOS | Linux |
+|---|---|---|---|
+| Bild (jpg png gif bmp tif tga jp2) | Canvas, eingepasst, EXIF-Drehung | PB-Decoder | PB-Decoder |
+| Bild (heic webp avif) | wie oben | ImageIO | Hinweis „nicht unterstützt“ |
+| PDF | Canvas, eine Seite | CoreGraphics (C-Brücke) | `pdfinfo`/`pdftoppm` (Poppler), fehlt es: Hinweis |
+| Text/Code | EditorGadget nur lesen, erste 1 MB | gleich | gleich |
+| Hex (alles Unbekannte) | EditorGadget, erste 64 KB | gleich | gleich |
+| Archiv (zip 7z tar) | Liste der Einträge, höchstens 5000 | PB-Packer | PB-Packer |
+| Audio/Video, Ordner | nur Angaben | gleich | gleich |
+
+**Bausteine**
+- `src/kern/vorschau.pbi` (ohne GUI, Vorsilbe `Vor`, liest nur): Enumeration `#Vor_Nichts #Vor_Ordner #Vor_Bild #Vor_Pdf #Vor_Text
+  #Vor_Hex #Vor_Archiv #Vor_Medien`;
+  `VorArtErkennen.i(pfad.s)` (Endung, sonst Inhalt: %PDF, Bild-/ZIP-Kennung, Text ohne NUL-Byte → Text, sonst Hex);
+  `VorTextLaden.s(pfad.s, maxBytes.i, *gekuerzt.Integer, *kodierung.String)` (BOM UTF-8/16LE/16BE, gültiges UTF-8 – am
+  Schnittende darf ein Zeichen angeschnitten sein –, sonst Windows-1252; CRLF/CR → LF; NUL-Zeichen ersetzen);
+  `VorHexLaden.s(pfad.s, maxBytes.i)` (Zeile: 8-stelliger Versatz, 16 Bytes, Klartext);
+  `VorArchivListe.s(pfad.s, maxEintraege.i, *fehler.String)` (Größe rechtsbündig, Name; Kopfzeile mit Anzahl und Summe);
+  `VorExifDrehung.i(pfad.s)` (JPEG-Orientierung 1–8, 1 = keine/unlesbar, robust gegen kaputte Längenangaben).
+- `src/plattform/pdf.pbi`: `PdfSeite.i(pfad.s, seite.i, breitePx.i, hoehePx.i, *seiten.Integer, *fehler.String)` → PB-Bild, in den
+  Rahmen eingepasst. macOS CoreGraphics, sonst Poppler über stdout (keine Zwischendateien).
+- `src/ui/vorschau.pbi`: Fenster und **ein** Arbeits-Thread. Der Hauptthread legt nur den jeweils neuesten Wunsch ab (Mutex +
+  Semaphore, ältere werden ersetzt); Ergebnisse tragen eine Nummer, veraltete verwirft der Hauptthread. Der Thread fasst nie
+  Gadgets an und meldet per PostEvent. Hängt er länger als 3 s an einer Datei (Netzlaufwerk), wird er aufgegeben (Nummer
+  veraltet, er räumt sich selbst auf) und ein neuer gestartet, höchstens 3 gleichzeitig.
+**Schutz:** nur normale Dateien lesen (stat; FIFO/Gerät → nur Angaben), Bilder über 150 Megapixel oder 300 MB ablehnen,
+Bilder im Thread auf höchstens 4096 px verkleinern, Beenden wartet nicht auf einen hängenden Thread.

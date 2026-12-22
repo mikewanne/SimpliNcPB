@@ -16,8 +16,7 @@ Enumeration EinstDialogGadgets 700
   #EI_DateienFett
   #EI_SchriftReset
   #EI_Hervorheben
-  #EI_Kompakt
-  #EI_Komfort
+  #EI_Abstand
   ; Fenster
   #EI_Anzahl
   #EI_Untereinander
@@ -36,7 +35,6 @@ Enumeration EinstDialogGadgets 700
   #EI_LeisteSchrift
   #EI_Filter
   ; Programme
-  #EI_Scroll
   #EI_Schonend
   #EI_Ablegen
   #EI_Protokoll
@@ -49,8 +47,10 @@ Enumeration EinstDialogGadgets 700
   #EI_ArgsCodex
   #EI_ArgsClaude
   #EI_ArgsMuse
-  ; Entwickler
   #EI_HoehenAnpassen
+  #EI_HoehenHand
+  #EI_VorschauOrt
+  #EI_Deutlich
   ; Knöpfe
   #EI_Abbrechen
   #EI_Speichern
@@ -320,14 +320,15 @@ EndProcedure
 ; --- Vorschau (E-06) ----------------------------------------------------------------------------------------------------
 
 Procedure EinstVorschauZeichnen()
-  Protected f.Farben, name.s, pt, fN, fF, skala.d, w, h, pad, y, x, th, zh, tw, t.s, rand
+  Protected f.Farben, name.s, pt, fN.Schrift, fF.Schrift, skala.d, w, h, pad, y, x, th, zh, tw, t.s, rand
   If Not IsGadget(#EI_Vorschau) : ProcedureReturn : EndIf
   ThemaVorschauFarben(EinstThemaWert(GetGadgetState(#EI_Thema)), @f)
   name = EinstSchriftWahl()
+  If GetGadgetState(#EI_SystemSchrift) <> 0 : name = "" : EndIf      ; Systemschrift wie in den Listen
   pt = GetGadgetItemData(#EI_SchriftGroesse, GetGadgetState(#EI_SchriftGroesse))
   If pt <= 0 : pt = 13 : EndIf
-  fN = LoadFont(#PB_Any, name, pt)
-  fF = LoadFont(#PB_Any, name, pt, #PB_Font_Bold)
+  SchriftLaden(@fN, name, pt)
+  SchriftLaden(@fF, name, pt, #True)
   If StartDrawing(CanvasOutput(#EI_Vorschau))
     w = OutputWidth() : h = OutputHeight()
     skala = w / MaxD(1, GadgetWidth(#EI_Vorschau))
@@ -337,19 +338,19 @@ Procedure EinstVorschauZeichnen()
     Box(rand, rand, w - 2 * rand, h - 2 * rand, f\Flaeche)
     DrawingMode(#PB_2DDrawing_Transparent)
     pad = Int(8 * skala)
-    DrawingFont(FontID(fN))
+    DrawingFont(fN\Id)
     th = TextHeight("Ägy")
     zh = th + Int(4 * skala)
     ; Zeile 1: Ordner · Beispiel.txt · 12,4 MB
     y = pad : x = pad
-    DrawingFont(FontID(IIfI(Bool(GetGadgetState(#EI_OrdnerFett) <> 0), fF, fN)))
+    DrawingFont(IIfI(Bool(GetGadgetState(#EI_OrdnerFett) <> 0), fF\Id, fN\Id))
     DrawText(x, y, "Ordner", f\Ordner) : x + TextWidth("Ordner")
-    DrawingFont(FontID(fN))
+    DrawingFont(fN\Id)
     t = " " + Chr($A0) + "·" + Chr($A0) + " "
     DrawText(x, y, t, f\Text) : x + TextWidth(t)
-    DrawingFont(FontID(IIfI(Bool(GetGadgetState(#EI_DateienFett) <> 0), fF, fN)))
+    DrawingFont(IIfI(Bool(GetGadgetState(#EI_DateienFett) <> 0), fF\Id, fN\Id))
     DrawText(x, y, "Beispiel.txt", f\Datei) : x + TextWidth("Beispiel.txt")
-    DrawingFont(FontID(fN))
+    DrawingFont(fN\Id)
     DrawText(x, y, t, f\Text) : x + TextWidth(t)
     DrawText(x, y, "12,4 MB", f\Info)
     ; Zeile 2: Cursor (weiß auf select), markiert (#1a1206 auf #f59e0b, fest), Pfad (accent)
@@ -372,8 +373,8 @@ Procedure EinstVorschauZeichnen()
     DrawText(pad, y, "ÄÖÜ äöü ß  0123456789", f\Text)
     StopDrawing()
   EndIf
-  If fN : FreeFont(fN) : EndIf
-  If fF : FreeFont(fF) : EndIf
+  SchriftFreigeben(@fN)
+  SchriftFreigeben(@fF)
 EndProcedure
 
 Procedure EinstSchriftZuruecksetzen()
@@ -425,6 +426,10 @@ Procedure EinstSeiteDarstellung(*k.Einstellungen)
   ED_Y + 106
   EinstGruppeEnde()
 
+  EinstGruppe("Barrierefreiheit")
+  EinstKasten(#EI_Deutlich, "Dateifenster deutlich voneinander abheben", *k\FensterDeutlich, "Dunklerer Zwischenraum, hellere Fenster, mehr Abstand und eine kräftige Kopfzeile mit fettem Ordnernamen. Gilt in jedem Farbschema.")
+  EinstGruppeEnde()
+
   EinstGruppe("Schrift")
   EinstKasten(#EI_SystemSchrift, "Systemschrift verwenden", Bool(*k\SchriftName = ""))
   EinstAuswahl(#EI_SchriftName, "Schriftart")
@@ -444,48 +449,77 @@ Procedure EinstSeiteDarstellung(*k.Einstellungen)
   ButtonGadget(#EI_SchriftReset, ED_x + 14 + #ED_LabelB, ED_Y, 170, 28, "Schrift zurücksetzen")
   ED_Y + 38
   EinstGruppeEnde()
-
-  EinstGruppe("Dateiliste")
-  EinstKasten(#EI_Hervorheben, "Ordner farblich hervorheben", *k\OrdnerHervorheben, "Ordnersymbol und Name in der Ordnerfarbe des Farbschemas · gilt für alle Dateifenster.")
-  EinstKasten(#EI_Kompakt, "Kompakte Ansicht", *k\Kompakt, "Weniger Abstand zwischen Dateizeilen, gleiche Schriftgröße. Ein kleiner Abstand um Text und Symbole bleibt erhalten.")
-  EinstKasten(#EI_Komfort, "Komfortabler Zeilenabstand", Bool(*k\Bequem <> 0 And *k\Kompakt = 0))
-  EinstGruppeEnde()
 EndProcedure
 
 Procedure EinstSeiteFenster(*k.Einstellungen)
   EinstGruppe("Anordnung")
-  EinstAuswahl(#EI_Anzahl, "Dateifenster", "Anzahl der Dateifenster. 3 Fenster gibt es nur gestapelt (oben, Mitte, unten); nebeneinander bleibt es bei 2.")
+  EinstAuswahl(#EI_Anzahl, "Dateifenster", "3 Fenster gibt es nur untereinander (oben, Mitte, unten); nebeneinander bleibt es bei 2.")
   AddGadgetItem(#EI_Anzahl, -1, "1 Fenster")
   AddGadgetItem(#EI_Anzahl, -1, "2 Fenster")
-  AddGadgetItem(#EI_Anzahl, -1, "3 Fenster (nur gestapelt)")
+  AddGadgetItem(#EI_Anzahl, -1, "3 Fenster (nur untereinander)")
   If *k\FensterAnzahl >= 1 And *k\FensterAnzahl <= 3
     SetGadgetState(#EI_Anzahl, *k\FensterAnzahl - 1)
   Else
     SetGadgetState(#EI_Anzahl, 1)
   EndIf
-  EinstKasten(#EI_Untereinander, "Bei schmalem Fenster" + #LF$ + "Dateiseiten untereinander anzeigen", *k\AutoAnordnung, "Anordnung nach Fensterbreite und Schriftgröße. Aus: nebeneinander. Die äußere Fenstergröße bleibt unverändert; der Ansichtsknopf hat für die Sitzung Vorrang. Ändern dieser Option setzt die manuelle Anordnung zurück.", 2)
-  EinstKasten(#EI_Mittelsteg, "Mittelsteg anzeigen", *k\ZeigeMittelsteg, "Den Mittelsteg mit Kopieren, Verschieben, Papierkorb und den runden Funktionsknöpfen ein- oder ausblenden. Aus schafft mehr Dateifläche; alle Funktionen bleiben über das Rechtsklick-Menü erreichbar. Über das Zahnrad dort jederzeit wieder einschaltbar.")
-  EinstAuswahl(#EI_Knoepfe, "Mittlere Knöpfe")
+  EinstKasten(#EI_Untereinander, "Bei schmalem Fenster untereinander anordnen", *k\AutoAnordnung, "Entscheidet nach Fensterbreite und Schriftgröße. Aus: nebeneinander. Der Ansichtsknopf im Mittelsteg hat für die Sitzung Vorrang; Ändern dieser Option setzt ihn zurück.")
+  EinstGruppeEnde()
+
+  EinstGruppe("Höhe bei Fenstern untereinander")
+  EinstKasten(#EI_HoehenAnpassen, "Höhe an die Anzahl der Dateien anpassen", *k\HoehenAnpassen, "Jedes Fenster wird nur so hoch wie seine Einträge plus zwei Leerzeilen. Freier Platz geht zuerst ans Fenster darunter, der Rest nach oben.")
+  EinstKasten(#EI_HoehenHand, "Von Hand gezogene Höhe bis zum nächsten Ordnerwechsel behalten", *k\HoehenHandHalten, "An: Ziehst du einen Teiler, bleibt die Höhe, bis du in einem der Fenster den Ordner wechselst. Aus: Sie wird schon beim nächsten Aktualisieren wieder angepasst.")
+  DisableGadget(#EI_HoehenHand, Bool(*k\HoehenAnpassen = 0))
+  EinstGruppeEnde()
+
+  EinstGruppe("Dateivorschau (Leertaste)")
+  EinstAuswahl(#EI_VorschauOrt, "Anzeigen", "Über alle: füllt alles rechts der Seitenleiste, bis du sie schließt. An der Stelle eines Dateifensters: verdeckt nur das Fenster neben dem aktiven.")
+  AddGadgetItem(#EI_VorschauOrt, -1, "Über alle Dateifenster")
+  AddGadgetItem(#EI_VorschauOrt, -1, "In einem eigenen Fenster")
+  AddGadgetItem(#EI_VorschauOrt, -1, "An der Stelle eines Dateifensters")
+  SetGadgetState(#EI_VorschauOrt, ClampI(*k\VorschauFenster, 0, 2))
+  EinstGruppeEnde()
+
+  EinstGruppe("Mittelsteg")
+  EinstKasten(#EI_Mittelsteg, "Mittelsteg anzeigen", *k\ZeigeMittelsteg, "Die Knopfleiste zwischen den Fenstern (Kopieren, Verschieben, Papierkorb …). Ohne sie bleibt alles über das Rechtsklick-Menü erreichbar.")
+  EinstAuswahl(#EI_Knoepfe, "Knopfgröße")
   AddGadgetItem(#EI_Knoepfe, -1, "Klein")
   AddGadgetItem(#EI_Knoepfe, -1, "Groß")
   SetGadgetState(#EI_Knoepfe, IIfI(Bool(*k\KnopfGroesse = "small"), 0, 1))
   EinstGruppeEnde()
+EndProcedure
 
-  EinstGruppe("Kopf- und Fußzeilen")
-  EinstKasten(#EI_Pfadzeilen, "Pfadzeilen anzeigen", *k\ZeigePfadzeilen, "Die Pfadzeile über jeder Dateiseite ein- oder ausblenden. Aus schafft mehr Dateifläche; Verzeichnisse bleiben unverändert. Über das Zahnrad jederzeit wieder einschaltbar.")
-  EinstKasten(#EI_PfadTitel, "Pfad des aktiven Fensters in Titelleiste anzeigen", *k\PfadImTitel, "Der Ordnerpfad des aktiven Dateifensters steht hinter dem Programmnamen in der Titelleiste — aber nur, wenn dort nicht gerade die Frei-Anzeige steht. Schaltet zugleich die Pfadzeilen der Fenster aus (mehr Platz für Dateinamen).")
-  EinstKasten(#EI_Spaltenkoepfe, "Spaltenköpfe anzeigen", *k\ZeigeSpaltenkoepfe, "Die Kopfzeile mit Name, Art, Größe und Datum über jeder Dateiliste ein- oder ausblenden. Aus schafft mehr Platz für Dateien; Sortierung und Spaltenbreiten bleiben erhalten.")
-  EinstBeschriftung("Spalten", 22)
+Procedure EinstSeiteListe(*k.Einstellungen)
+  EinstGruppe("Zeilen")
+  EinstAuswahl(#EI_Abstand, "Zeilenabstand", "Nur der Abstand ändert sich, die Schriftgröße bleibt.")
+  AddGadgetItem(#EI_Abstand, -1, "Kompakt")
+  AddGadgetItem(#EI_Abstand, -1, "Normal")
+  AddGadgetItem(#EI_Abstand, -1, "Komfortabel")
+  If *k\Kompakt : SetGadgetState(#EI_Abstand, 0) : ElseIf *k\Bequem : SetGadgetState(#EI_Abstand, 2) : Else : SetGadgetState(#EI_Abstand, 1) : EndIf
+  EinstKasten(#EI_Hervorheben, "Ordner farblich hervorheben", *k\OrdnerHervorheben, "Ordnersymbol und Name in der Ordnerfarbe des Farbschemas.")
+  EinstGruppeEnde()
+
+  EinstGruppe("Spalten")
+  EinstKasten(#EI_Spaltenkoepfe, "Spaltenköpfe anzeigen", *k\ZeigeSpaltenkoepfe, "Die Kopfzeile mit Name, Art, Größe und Datum. Sortierung und Breiten bleiben beim Ausblenden erhalten.")
+  EinstBeschriftung("Zeigen", 22)
   CheckBoxGadget(#EI_Art, ED_x + 14 + #ED_LabelB, ED_Y, 70, 22, "Art") : SetGadgetState(#EI_Art, IIfI(Bool(*k\ZeigeArt <> 0), #PB_Checkbox_Checked, #PB_Checkbox_Unchecked))
   CheckBoxGadget(#EI_Groesse, ED_x + 14 + #ED_LabelB + 80, ED_Y, 80, 22, "Größe") : SetGadgetState(#EI_Groesse, IIfI(Bool(*k\ZeigeGroesse <> 0), #PB_Checkbox_Checked, #PB_Checkbox_Unchecked))
   CheckBoxGadget(#EI_Datum, ED_x + 14 + #ED_LabelB + 170, ED_Y, 80, 22, "Datum") : SetGadgetState(#EI_Datum, IIfI(Bool(*k\ZeigeDatum <> 0), #PB_Checkbox_Checked, #PB_Checkbox_Unchecked))
   ED_Y + 32
-  EinstHinweis("Name bleibt immer sichtbar. Gilt für beide Dateiseiten.")
-  EinstKasten(#EI_Fusszeilen, "Fußzeilen anzeigen", *k\ZeigeFusszeilen, "Die Fußzeile unter jeder Dateiliste (Ordner-/Dateienzähler und Frei-Anzeige) für alle Fenster ein- oder ausblenden. Aus schafft mehr Dateifläche; die Frei-Anzeige wandert dann in die Programm-Titelleiste.")
-  EinstAuswahl(#EI_Frei, "Frei-Anzeige", "Wo die Frei-Anzeige des aktiven Panels steht, wenn die Fußzeilen ausgeblendet sind: in der Programm-Titelleiste oder fest verankert unten in der Seitenleiste. Ist die Seitenleiste ausgeblendet, steht sie immer in der Titelleiste.")
-  AddGadgetItem(#EI_Frei, -1, "Titelleiste")
-  AddGadgetItem(#EI_Frei, -1, "Seitenleiste")
+  EinstGruppeEnde()
+
+  EinstGruppe("Pfad und Zähler")
+  EinstAuswahl(#EI_Pfadzeilen, "Pfadzeile", "Die Zeile mit dem Ordnerpfad über jedem Fenster. Bei 3 Fenstern steht davor die Nummer aus den Menüs.")
+  AddGadgetItem(#EI_Pfadzeilen, -1, "Immer anzeigen")
+  AddGadgetItem(#EI_Pfadzeilen, -1, "Nur bei 3 Fenstern")
+  AddGadgetItem(#EI_Pfadzeilen, -1, "Nie anzeigen")
+  If *k\ZeigePfadzeilen : SetGadgetState(#EI_Pfadzeilen, 0) : ElseIf *k\PfadBeiDrei : SetGadgetState(#EI_Pfadzeilen, 1) : Else : SetGadgetState(#EI_Pfadzeilen, 2) : EndIf
+  EinstKasten(#EI_PfadTitel, "Pfad des aktiven Fensters in der Titelleiste", *k\PfadImTitel)
+  EinstKasten(#EI_Fusszeilen, "Fußzeile mit Zähler und freiem Speicher", *k\ZeigeFusszeilen, "Ohne Fußzeile steht der freie Speicher an der Stelle, die du darunter wählst.")
+  EinstAuswahl(#EI_Frei, "Freier Speicher", "Wo der freie Speicher steht, wenn die Fußzeile aus ist. Ohne Seitenleiste immer in der Titelleiste.")
+  AddGadgetItem(#EI_Frei, -1, "in der Titelleiste")
+  AddGadgetItem(#EI_Frei, -1, "in der Seitenleiste")
   SetGadgetState(#EI_Frei, IIfI(Bool(*k\FreiAnzeige = "sidebar"), 1, 0))
+  DisableGadget(#EI_Frei, Bool(*k\ZeigeFusszeilen <> 0))
   EinstGruppeEnde()
 EndProcedure
 
@@ -505,17 +539,20 @@ Procedure EinstSeiteLeiste(*k.Einstellungen)
   EinstGruppeEnde()
 EndProcedure
 
-Procedure EinstSeiteProgramme(*k.Einstellungen)
-  Protected ordner.s, da.i
-  EinstGruppe("Dateioperationen")
-  EinstKasten(#EI_Schonend, "Schonende Dateioperationen" + #LF$ + "Geringe Systemlast", *k\Schonend, "", 2)
+Procedure EinstSeiteKopieren(*k.Einstellungen)
+  Protected ordner.s = EinstProtokollOrdner()
+  EinstGruppe("Kopieren und Verschieben")
+  EinstKasten(#EI_Schonend, "Schonend arbeiten (geringe Systemlast)", *k\Schonend)
   EinstKasten(#EI_Ablegen, "Beim Ziehen zwischen Fenstern auch auf Ordner ablegen" + #LF$ + "und Ordner nach 1 s Verweilen öffnen", *k\AufOrdnerAblegen, "", 2)
-  EinstKasten(#EI_Protokoll, "Fehlerprotokoll schreiben (maximal 5 Tage)", *k\Fehlerprotokoll)
-  EinstHinweis("Standard aus. Nur lokale Fehler, keine Dateiinhalte. Einträge bleiben maximal fünf Tage.")
-  ordner = EinstProtokollOrdner()
+  EinstGruppeEnde()
+  EinstGruppe("Fehlerprotokoll")
+  EinstKasten(#EI_Protokoll, "Fehlerprotokoll schreiben (höchstens 5 Tage)", *k\Fehlerprotokoll, "Nur lokale Fehler, keine Dateiinhalte.")
   EinstFeld(#EI_ProtokollOrdner, "Protokollordner", ordner, "", ordner, #True)
   EinstGruppeEnde()
+EndProcedure
 
+Procedure EinstSeiteProgramme(*k.Einstellungen)
+  Protected da.i
   EinstGruppe("Texteditor")
   EinstFeld(#EI_Editor, "Anwendung", *k\Editor, "Automatisch – Systemeditor")
   ButtonGadget(#EI_EditorWahl, ED_x + 14 + #ED_LabelB, ED_Y, 180, 28, "Anwendung auswählen …")
@@ -554,13 +591,6 @@ Procedure EinstSeiteProgramme(*k.Einstellungen)
   EinstGruppeEnde()
 EndProcedure
 
-Procedure EinstSeiteEntwickler(*k.Einstellungen)
-  EinstGruppe("Experimentell")
-  EinstKasten(#EI_HoehenAnpassen, "Fensterhöhen dynamisch an den Inhalt anpassen", *k\HoehenAnpassen)
-  EinstHinweis("Nur untereinander angeordnete Dateifenster: Jedes Fenster ist nur so hoch wie seine Einträge plus zwei Leerzeilen (damit das Listenende sichtbar bleibt). Frei werdender Platz geht zuerst ans Fenster darunter, was unten übrig ist, wandert nach oben. Angepasst wird nach Ordnerwechsel, Filter und Größenänderung — nie beim bloßen Klick ins Fenster. Von Hand gezogene Höhen gelten nur bis zur nächsten Anpassung; aus schaltet die gespeicherten Höhen zurück.")
-  EinstGruppeEnde()
-EndProcedure
-
 ; --- Werte zurückschreiben (E-30) ---------------------------------------------------------------------------------------
 
 Procedure EinstDialogLesen(*k.Einstellungen)
@@ -573,10 +603,12 @@ Procedure EinstDialogLesen(*k.Einstellungen)
   *k\SchriftGroesse = GetGadgetItemData(#EI_SchriftGroesse, GetGadgetState(#EI_SchriftGroesse))
   *k\OrdnerFett = Bool(GetGadgetState(#EI_OrdnerFett) <> 0)
   *k\DateienFett = Bool(GetGadgetState(#EI_DateienFett) <> 0)
-  *k\Bequem = Bool(GetGadgetState(#EI_Komfort) <> 0)
-  *k\Kompakt = Bool(GetGadgetState(#EI_Kompakt) <> 0)
+  *k\Bequem = Bool(GetGadgetState(#EI_Abstand) = 2)
+  *k\Kompakt = Bool(GetGadgetState(#EI_Abstand) = 0)
   *k\OrdnerHervorheben = Bool(GetGadgetState(#EI_Hervorheben) <> 0)
-  *k\ZeigePfadzeilen = Bool(GetGadgetState(#EI_Pfadzeilen) <> 0)
+  *k\ZeigePfadzeilen = Bool(GetGadgetState(#EI_Pfadzeilen) = 0)
+  *k\PfadBeiDrei = Bool(GetGadgetState(#EI_Pfadzeilen) <> 2)
+  *k\HoehenHandHalten = Bool(GetGadgetState(#EI_HoehenHand) <> 0)
   *k\Schonend = Bool(GetGadgetState(#EI_Schonend) <> 0)
   *k\AufOrdnerAblegen = Bool(GetGadgetState(#EI_Ablegen) <> 0)
   *k\Fehlerprotokoll = Bool(GetGadgetState(#EI_Protokoll) <> 0)
@@ -587,6 +619,8 @@ Procedure EinstDialogLesen(*k.Einstellungen)
   *k\ArgsCodex = Trim(GetGadgetText(#EI_ArgsCodex))
   *k\ArgsClaude = Trim(GetGadgetText(#EI_ArgsClaude))
   *k\ArgsMuse = Trim(GetGadgetText(#EI_ArgsMuse))
+  *k\FensterDeutlich = Bool(GetGadgetState(#EI_Deutlich) <> 0)
+  *k\VorschauFenster = ClampI(GetGadgetState(#EI_VorschauOrt), 0, 2)
   *k\KnopfGroesse = IIfS(Bool(GetGadgetState(#EI_Knoepfe) = 0), "small", "large")
   *k\ZeigeMittelsteg = Bool(GetGadgetState(#EI_Mittelsteg) <> 0)
   *k\FensterAnzahl = GetGadgetState(#EI_Anzahl) + 1
@@ -616,6 +650,8 @@ Procedure EinstDialogUebernehmen(*von.Einstellungen, *nach.Einstellungen)
   *nach\Kompakt = *von\Kompakt
   *nach\OrdnerHervorheben = *von\OrdnerHervorheben
   *nach\ZeigePfadzeilen = *von\ZeigePfadzeilen
+  *nach\PfadBeiDrei = *von\PfadBeiDrei
+  *nach\HoehenHandHalten = *von\HoehenHandHalten
   *nach\Schonend = *von\Schonend
   *nach\AufOrdnerAblegen = *von\AufOrdnerAblegen
   *nach\Fehlerprotokoll = *von\Fehlerprotokoll
@@ -624,6 +660,8 @@ Procedure EinstDialogUebernehmen(*von.Einstellungen, *nach.Einstellungen)
   *nach\ArgsCodex = *von\ArgsCodex
   *nach\ArgsClaude = *von\ArgsClaude
   *nach\ArgsMuse = *von\ArgsMuse
+  *nach\FensterDeutlich = *von\FensterDeutlich
+  *nach\VorschauFenster = *von\VorschauFenster
   *nach\KnopfGroesse = *von\KnopfGroesse
   *nach\ZeigeMittelsteg = *von\ZeigeMittelsteg
   *nach\FensterAnzahl = *von\FensterAnzahl
@@ -641,7 +679,7 @@ Procedure EinstDialogUebernehmen(*von.Einstellungen, *nach.Einstellungen)
   *nach\AutoAnordnung = *von\AutoAnordnung
 EndProcedure
 
-; Vergleicht genau die 31 Dialogfelder: #True, sobald sich mindestens ein Wert unterscheidet.
+; Vergleicht genau die Dialogfelder: #True, sobald sich mindestens ein Wert unterscheidet.
 Procedure.i EinstDialogGeaendert(*a.Einstellungen, *b.Einstellungen)
   If *a\Thema <> *b\Thema : ProcedureReturn #True : EndIf
   If *a\SchriftName <> *b\SchriftName : ProcedureReturn #True : EndIf
@@ -652,6 +690,8 @@ Procedure.i EinstDialogGeaendert(*a.Einstellungen, *b.Einstellungen)
   If Bool(*a\Kompakt <> 0) <> Bool(*b\Kompakt <> 0) : ProcedureReturn #True : EndIf
   If Bool(*a\OrdnerHervorheben <> 0) <> Bool(*b\OrdnerHervorheben <> 0) : ProcedureReturn #True : EndIf
   If Bool(*a\ZeigePfadzeilen <> 0) <> Bool(*b\ZeigePfadzeilen <> 0) : ProcedureReturn #True : EndIf
+  If Bool(*a\PfadBeiDrei <> 0) <> Bool(*b\PfadBeiDrei <> 0) : ProcedureReturn #True : EndIf
+  If Bool(*a\HoehenHandHalten <> 0) <> Bool(*b\HoehenHandHalten <> 0) : ProcedureReturn #True : EndIf
   If Bool(*a\Schonend <> 0) <> Bool(*b\Schonend <> 0) : ProcedureReturn #True : EndIf
   If Bool(*a\AufOrdnerAblegen <> 0) <> Bool(*b\AufOrdnerAblegen <> 0) : ProcedureReturn #True : EndIf
   If Bool(*a\Fehlerprotokoll <> 0) <> Bool(*b\Fehlerprotokoll <> 0) : ProcedureReturn #True : EndIf
@@ -660,6 +700,8 @@ Procedure.i EinstDialogGeaendert(*a.Einstellungen, *b.Einstellungen)
   If *a\ArgsCodex <> *b\ArgsCodex : ProcedureReturn #True : EndIf
   If *a\ArgsClaude <> *b\ArgsClaude : ProcedureReturn #True : EndIf
   If *a\ArgsMuse <> *b\ArgsMuse : ProcedureReturn #True : EndIf
+  If Bool(*a\FensterDeutlich <> 0) <> Bool(*b\FensterDeutlich <> 0) : ProcedureReturn #True : EndIf
+  If *a\VorschauFenster <> *b\VorschauFenster : ProcedureReturn #True : EndIf
   If *a\KnopfGroesse <> *b\KnopfGroesse : ProcedureReturn #True : EndIf
   If Bool(*a\ZeigeMittelsteg <> 0) <> Bool(*b\ZeigeMittelsteg <> 0) : ProcedureReturn #True : EndIf
   If *a\FensterAnzahl <> *b\FensterAnzahl : ProcedureReturn #True : EndIf
@@ -724,7 +766,7 @@ EndProcedure
 Procedure.i EinstDialog(*e.Einstellungen)
   Protected k.Einstellungen, altKopie.Einstellungen, startStand.Einstellungen, letzteVorschau.Einstellungen
   Protected datei.s, g, wahl, ergebnis = #False, seite, iw, ih, chrome, panelH, hoehenMax, winH, altH, y
-  Protected Dim seitenH.i(4)
+  Protected Dim seitenH.i(5)
   CopyStructure(*e, @altKopie, Einstellungen)
   CopyStructure(*e, @k, Einstellungen)
   ED_SchriftenGeladen = #False
@@ -735,42 +777,28 @@ Procedure.i EinstDialog(*e.Einstellungen)
   ED_Mess = TextGadget(#PB_Any, -3000, -3000, 20, 20, "")          ; Messgadget außerhalb des sichtbaren Bereichs
   PanelGadget(#EI_Reiter, 18, 16, 584, 640)
 
-  AddGadgetItem(#EI_Reiter, -1, "Darstellung")
-  iw = GetGadgetAttribute(#EI_Reiter, #PB_Panel_ItemWidth)
-  ih = GetGadgetAttribute(#EI_Reiter, #PB_Panel_ItemHeight)
+  For seite = 0 To 5
+    AddGadgetItem(#EI_Reiter, -1, StringField("Aussehen|Fenster|Dateiliste|Seitenleiste|Kopieren|Programme", seite + 1, "|"))
+    iw = GetGadgetAttribute(#EI_Reiter, #PB_Panel_ItemWidth)
+    ih = GetGadgetAttribute(#EI_Reiter, #PB_Panel_ItemHeight)
+    ED_x = 14 : ED_b = iw - 28 : ED_Y = 14
+    Select seite
+      Case 0 : EinstSeiteDarstellung(@k)
+      Case 1 : EinstSeiteFenster(@k)
+      Case 2 : EinstSeiteListe(@k)
+      Case 3 : EinstSeiteLeiste(@k)
+      Case 4 : EinstSeiteKopieren(@k)
+      Case 5 : EinstSeiteProgramme(@k)
+    EndSelect
+    seitenH(seite) = ED_Y + 2
+  Next
   chrome = 640 - ih
-  ED_x = 14 : ED_b = iw - 28 : ED_Y = 14
-  EinstSeiteDarstellung(@k)
-  seitenH(0) = ED_Y + 2
-
-  AddGadgetItem(#EI_Reiter, -1, "Fenster")
-  ED_x = 14 : ED_b = iw - 28 : ED_Y = 14
-  EinstSeiteFenster(@k)
-  seitenH(1) = ED_Y + 2
-
-  AddGadgetItem(#EI_Reiter, -1, "Seitenleiste")
-  ED_x = 14 : ED_b = iw - 28 : ED_Y = 14
-  EinstSeiteLeiste(@k)
-  seitenH(2) = ED_Y + 2
-
-  ; „Programme“ ist als einziger Reiter rollbar (E-01)
-  AddGadgetItem(#EI_Reiter, -1, "Programme")
-  ScrollAreaGadget(#EI_Scroll, 0, 0, iw, ih, iw - 22, 1200, 20, #PB_ScrollArea_BorderLess)
-  ED_x = 14 : ED_b = iw - 22 - 14 - 10 : ED_Y = 14
-  EinstSeiteProgramme(@k)
-  SetGadgetAttribute(#EI_Scroll, #PB_ScrollArea_InnerHeight, ED_Y + 2)
-  CloseGadgetList()
-
-  AddGadgetItem(#EI_Reiter, -1, "Entwickler")
-  ED_x = 14 : ED_b = iw - 28 : ED_Y = 14
-  EinstSeiteEntwickler(@k)
-  seitenH(4) = ED_Y + 2
   CloseGadgetList()
   FreeGadget(ED_Mess) : ED_Mess = 0
 
   ; Fensterhöhe = höchster fester Reiter (wie im Original, das keine feste Höhe hat), begrenzt auf den Bildschirm
   hoehenMax = 0
-  For seite = 0 To 4
+  For seite = 0 To 5
     If seitenH(seite) > hoehenMax : hoehenMax = seitenH(seite) : EndIf
   Next
   panelH = hoehenMax + chrome
@@ -779,7 +807,6 @@ Procedure.i EinstDialog(*e.Einstellungen)
     If winH > DesktopHeight(0) - 120 : winH = DesktopHeight(0) - 120 : panelH = winH - 16 - 12 - 28 - 16 : EndIf
   EndIf
   ResizeGadget(#EI_Reiter, #PB_Ignore, #PB_Ignore, #PB_Ignore, panelH)
-  ResizeGadget(#EI_Scroll, #PB_Ignore, #PB_Ignore, #PB_Ignore, panelH - chrome)
   altH = WindowHeight(#D_Fenster)
   y = MaxI(40, WindowY(#D_Fenster) - (winH - altH) / 2)
   ResizeWindow(#D_Fenster, #PB_Ignore, y, #PB_Ignore, winH)
@@ -819,17 +846,15 @@ Procedure.i EinstDialog(*e.Einstellungen)
       Case #EI_SchriftReset
         EinstSchriftZuruecksetzen()
         EinstVorschauZeichnen()
-      Case #EI_Kompakt                       ; Kompakt und Komfortabel schließen sich aus (E-12)
-        If GetGadgetState(#EI_Kompakt) <> 0 : SetGadgetState(#EI_Komfort, #PB_Checkbox_Unchecked) : EndIf
-      Case #EI_Komfort
-        If GetGadgetState(#EI_Komfort) <> 0 : SetGadgetState(#EI_Kompakt, #PB_Checkbox_Unchecked) : EndIf
+      Case #EI_HoehenAnpassen : DisableGadget(#EI_HoehenHand, Bool(GetGadgetState(#EI_HoehenAnpassen) = 0))
+      Case #EI_Fusszeilen : DisableGadget(#EI_Frei, Bool(GetGadgetState(#EI_Fusszeilen) <> 0))
       Case #EI_EditorWahl
         datei = OpenFileRequester("Texteditor auswählen", IIfS(Bool(#PB_Compiler_OS = #PB_OS_MacOS), "/Applications/", "/usr/bin/"), "", 0)
         If datei <> "" : SetGadgetText(#EI_Editor, datei) : EndIf
       Case #EI_EditorAuto
         SetGadgetText(#EI_Editor, "")
     EndSelect
-    If g >= #EI_Thema And g <> #EI_Vorschau And g <> #EI_Scroll And g <> #EI_Abbrechen And g <> #EI_Speichern And g <> #D_Ok
+    If g >= #EI_Thema And g <> #EI_Vorschau And g <> #EI_Abbrechen And g <> #EI_Speichern And g <> #D_Ok
       EinstDialogLesen(@k)
       If EinstDialogGeaendert(@letzteVorschau, @k)
         CopyStructure(@k, @letzteVorschau, Einstellungen)

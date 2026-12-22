@@ -11,6 +11,7 @@ ImportC ""
   MacClassAddMethod.i(cls.i, sel.i, *imp, typen.p-ascii) As "_class_addMethod"
   MacClassGetInstanceVariable.i(cls.i, name.p-ascii) As "_class_getInstanceVariable"
   MacIvarGetOffset.i(ivar.i) As "_ivar_getOffset"
+  MacClassGetImplementation.i(cls.i, sel.i) As "_class_getMethodImplementation"
 EndImport
 
 ProcedureC.i MacJaErsterKlick(self.i, cmd.i, ereignis.i)
@@ -24,6 +25,68 @@ Procedure MacErsterKlickZulassen(gadget.i)
   If cls
     MacClassReplaceMethod(cls, MacSelRegister("acceptsFirstMouse:"), @MacJaErsterKlick(), "c@:@")
   EndIf
+EndProcedure
+
+; --- Pixelgenaues Rollen (22.12.2026) --------------------------------------------------------------------------------
+; PureBasic meldet am CanvasGadget nur ganze Rad-Schritte (#PB_Canvas_WheelDelta). Das Trackpad liefert Bruchteile von
+; Punkten: dafür wird scrollWheel: der Canvas-Klasse ersetzt. handler(view, delta, genau) → #True = erledigt; sonst läuft
+; die bisherige Behandlung weiter (andere Canvas-Gadgets, z. B. Auftragsfenster).
+Prototype.i MacRadProto(view.i, delta.d, genau.i)
+PrototypeC MacRadImp(self.i, cmd.i, ereignis.i)
+Global MacRadHandler.MacRadProto
+Global MacRadOriginal.MacRadImp
+
+ProcedureC MacRadEreignis(self.i, cmd.i, ereignis.i)
+  Protected delta.d, genau
+  If MacRadHandler
+    CocoaMessage(@delta, ereignis, "scrollingDeltaY")
+    genau = Bool(CocoaMessage(0, ereignis, "hasPreciseScrollingDeltas") & $FF)
+    If MacRadHandler(self, delta, genau) : ProcedureReturn : EndIf
+  EndIf
+  If MacRadOriginal : MacRadOriginal(self, cmd, ereignis) : EndIf
+EndProcedure
+
+Procedure MacRadEinhaengen(gadget.i, handler.i)
+  Protected cls = MacObjectGetClass(GadgetID(gadget)), sel = MacSelRegister("scrollWheel:")
+  If cls = 0 Or MacRadHandler : ProcedureReturn : EndIf
+  MacRadOriginal = MacClassGetImplementation(cls, sel)       ; auch geerbt; vor dem Ersetzen holen
+  MacRadHandler = handler
+  MacClassReplaceMethod(cls, sel, @MacRadEreignis(), "v@:@")
+EndProcedure
+
+; --- Bildschirme (22.12.2026) ----------------------------------------------------------------------------------------
+; Nutzbare Fläche (ohne Menüleiste/Dock) des Bildschirms, auf dem das Fenster überwiegend liegt, in PureBasic-Koordinaten
+; (Punkte, y nach unten, Nullpunkt oben links am Hauptbildschirm). H ist um die Titelleiste vermindert (Innenhöhe).
+; Rückgabe: Kennung des Bildschirms ("" = keiner, z. B. minimiert); *hoch\i = Hochkant?
+Procedure.s MacSchirm(fenster.i, *sicht.AnoRahmen, *hoch.Integer)
+  Protected schirm, haupt, r.NSRect, v.NSRect, h.NSRect, fr.NSRect, titel
+  schirm = CocoaMessage(0, WindowID(fenster), "screen")
+  If schirm = 0 : ProcedureReturn "" : EndIf
+  haupt = CocoaMessage(0, CocoaMessage(0, 0, "NSScreen screens"), "objectAtIndex:", 0)
+  CocoaMessage(@h, haupt, "frame")
+  CocoaMessage(@r, schirm, "frame")
+  CocoaMessage(@v, schirm, "visibleFrame")
+  CocoaMessage(@fr, WindowID(fenster), "frame")
+  titel = MaxI(0, Int(fr\size\height) - WindowHeight(fenster))
+  *sicht\X = Int(v\origin\x)
+  *sicht\Y = Int(h\size\height - v\origin\y - v\size\height)
+  *sicht\B = Int(v\size\width)
+  *sicht\H = Int(v\size\height) - titel
+  *hoch\i = Bool(r\size\height > r\size\width)
+  ProcedureReturn Str(Int(r\origin\x)) + "," + Str(Int(r\origin\y)) + "," + Str(Int(r\size\width)) + "x" + Str(Int(r\size\height))
+EndProcedure
+
+; Liegt der Punkt (PureBasic-Koordinaten, auch negativ) auf irgendeinem Bildschirm?
+Procedure.i MacPunktAufSchirm(x.i, y.i)
+  Protected alle = CocoaMessage(0, 0, "NSScreen screens"), i, n, r.NSRect, h.NSRect, oben.d
+  n = CocoaMessage(0, alle, "count")
+  For i = 0 To n - 1
+    CocoaMessage(@r, CocoaMessage(0, alle, "objectAtIndex:", i), "frame")
+    If i = 0 : CopyStructure(@r, @h, NSRect) : EndIf
+    oben = h\size\height - r\origin\y - r\size\height
+    If x >= r\origin\x And x < r\origin\x + r\size\width And y >= oben And y < oben + r\size\height : ProcedureReturn #True : EndIf
+  Next
+  ProcedureReturn #False
 EndProcedure
 
 ; Hintergrundfarbe auf Systemebene (CALayer) für ein Gadget bzw. die Fensterfläche: Beim Vergrößern aufgedeckte

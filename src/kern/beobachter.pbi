@@ -12,12 +12,30 @@ EndEnumeration
 Structure SigAuftrag
   Seite.i
   Pfad.s
+  DauerMs.i                   ; wie lange das Bilden dauerte (bestimmt die Pause bis zur nächsten Prüfung)
   Signatur.s                  ; "" = kein Ergebnis (Fehler), "WEG" = Ordner nicht mehr da
 EndStructure
 
-Global Dim SigBasis.s(1)      ; Basis je Seite ("" = noch keine)
-Global Dim SigWartet.i(1)     ; läuft gerade eine Prüfung?
+Global Dim SigBasis.s(2)      ; Basis je Seite ("" = noch keine)
+Global Dim SigWartet.i(2)     ; läuft gerade eine Prüfung?
 Global SigTakt.i
+Global Dim SigNaechste.q(2)   ; frühestens dann wieder prüfen (ElapsedMilliseconds), gilt nur für SigPfad()
+Global Dim SigPfad.s(2)
+#SIG_PAUSE_MAX = 30000
+
+; Pause nach einer Prüfung: das 50-Fache ihrer Dauer (höchstens 2 % Dauerlast), höchstens 30 s. Bis 40 ms bleibt es beim
+; 2-s-Takt (0). Entlastet große Ordner und Netzlaufwerke, wo jede Datei einzeln abgefragt wird (22.12.2026).
+Procedure.i SigPause(dauerMs.i)
+  If dauerMs <= 40 : ProcedureReturn 0 : EndIf
+  If dauerMs >= #SIG_PAUSE_MAX / 50 : ProcedureReturn #SIG_PAUSE_MAX : EndIf
+  ProcedureReturn dauerMs * 50
+EndProcedure
+
+; Nach einem Ergebnis (Hauptthread): nächste Prüfung einplanen.
+Procedure SigEinplanen(seite.i, pfad.s, dauerMs.i)
+  SigPfad(seite) = pfad
+  SigNaechste(seite) = ElapsedMilliseconds() + SigPause(dauerMs)
+EndProcedure
 
 Procedure.s SignaturBilden(pfad.s)
   Protected verz, name.s, st.SysStat, fp, NewList z.s()
@@ -41,7 +59,9 @@ Procedure.s SignaturBilden(pfad.s)
 EndProcedure
 
 Procedure SignaturThread(*s.SigAuftrag)
+  Protected start.q = ElapsedMilliseconds()
   *s\Signatur = SignaturBilden(*s\Pfad)
+  *s\DauerMs = ElapsedMilliseconds() - start
   If LeserHalt
     FreeStructure(*s)
   Else
@@ -51,13 +71,19 @@ Procedure SignaturThread(*s.SigAuftrag)
 EndProcedure
 
 ; Aus dem 2-s-Takt des Hauptprogramms. appAktiv: Vordergrund? Rückgabe: nichts.
-Procedure SignaturTakt(pfadLinks.s, pfadRechts.s, appAktiv.i, ladenL.i, ladenR.i)
+; Leerer Pfad = Seite gerade nicht zu sehen. Mitte = Seite 2.
+Procedure SignaturTakt(pfadLinks.s, pfadRechts.s, pfadMitte.s, appAktiv.i, ladenL.i, ladenR.i, ladenM.i)
   Protected s, *s.SigAuftrag, pfad.s, laden
   SigTakt + 1
   If Not appAktiv And SigTakt % 5 <> 0 : ProcedureReturn : EndIf
-  For s = 0 To 1
-    If s = 0 : pfad = pfadLinks : laden = ladenL : Else : pfad = pfadRechts : laden = ladenR : EndIf
+  For s = 0 To 2
+    Select s
+      Case 0 : pfad = pfadLinks : laden = ladenL
+      Case 1 : pfad = pfadRechts : laden = ladenR
+      Default : pfad = pfadMitte : laden = ladenM
+    EndSelect
     If SigWartet(s) Or laden Or pfad = "" : Continue : EndIf
+    If SigPfad(s) = pfad And ElapsedMilliseconds() < SigNaechste(s) : Continue : EndIf
     *s = AllocateStructure(SigAuftrag)
     *s\Seite = s : *s\Pfad = pfad
     SigWartet(s) = #True

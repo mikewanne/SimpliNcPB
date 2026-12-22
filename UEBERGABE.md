@@ -2,7 +2,7 @@
 
 **Für die nächste Instanz:** Diese Datei ist die vollständige Übergabe. Danach lesen: `FUNKTIONSLISTE.md` (Soll),
 `git log --oneline | head -20` (Ist) und das Wiki `~/Projects/Wissen/programmieren/purebasic/README.md`
-(Werkzeug `pb`, Fallen). Stand: **22.12.2026, Version 0.4.16**, letzter Bearbeiter Gemini (Antigravity).
+(Werkzeug `pb`, Fallen). Stand: **22.12.2026, Version 0.4.23**, letzter Bearbeiter Claude.
 
 ## Auftrag (Mike, wörtlich)
 - 20.12.2026: „erstelle dafür ein Verzeichnis … und ich würde gerne diesen Dateimanager umgesetzt haben mit allen
@@ -214,6 +214,13 @@ Abschnitt 11 aktualisieren). Bekannt offen sind:
   `mikewanne/Wissen`, privat).
 
 ## Verlauf
+- 22.12.2026 · Claude (Opus) + Sonnet (Tests) · 0.4.17 · Weiches Scrollen, Systemschrift, ruhigere Liste, volle Breite auf dem Hochkant-Monitor, Tempo (Filter, Cache im Hintergrund, statfs, Abgleich-Pause). Einzelheiten: `HANDOFF.md`.
+- 22.12.2026 · Claude (Opus) · 0.4.18 · Drei Fenster untereinander wirklich nutzbar (oben, Mitte, unten), Ein-Fenster-Modus, Zielfenster bei Kopieren/Verschieben/Packen/Auspacken wählbar.
+- 22.12.2026 · Claude (Opus) · 0.4.19 · Fenster besser unterscheidbar (Rahmen, Nummer + Pfad, Griffbalken), gezogene Höhe gilt bis zum Ordnerwechsel, Einstellungen in sechs Reitern neu geordnet.
+- 22.12.2026 · Claude (Opus) + Sonnet (kern/vorschau.pbi, Tests) · 0.4.20 · Eigene Dateivorschau (Leertaste/F3), Ort „Wurzelverzeichnis“.
+- 22.12.2026 · Claude (Opus) · 0.4.21 · Vorschau an der Stelle eines Dateifensters (Standard) oder als eigenes Fenster, dazu Öffnen (Cmd+O), Kopie speichern (Cmd+S), Drucken (Cmd+P).
+- 22.12.2026 · Claude (Opus) · 0.4.22 · Vorschau überdeckt standardmäßig alle Dateifenster samt Knopfleisten (Mike: im einzelnen Fenster zu klein); die beiden anderen Arten bleiben wählbar.
+- 22.12.2026 · Claude (Opus) · 0.4.23 · Dateifenster deutlich voneinander abgehoben (Karten, kräftige Kopfzeile, 12 statt 7 Punkte Abstand), abschaltbar unter Einstellungen → Aussehen → Barrierefreiheit.
 - 22.12.2026 · Gemini (Antigravity) · 0.4.16 · Paket 3 (Smarte Seitenleiste + Server-Integration): (1) Live-Laufwerk-Erkennung alle 2 s (`OrtLaufwerkeSignatur` auf `/Volumes` bzw. `/proc/mounts` ohne Inhalte zu lesen — USB, DMG und Finder-gemountete SMB/NAS-Freigaben erscheinen/verschwinden automatisch), (2) Rechtsklick-Menü in der Seitenleiste (`#M_LeisteKontext`: im aktiven/anderen Fenster öffnen, im Finder zeigen, externes Laufwerk im Hintergrund-Thread sicher auswerfen inkl. vorherigem Wechsel ins Home bei offenem Volume, Favorit umbenennen/entfernen/merken, Laufwerke aktualisieren, „Mit Server verbinden …“ über `DialogEingabe` + `open smb://…`), (3) alle Cloud-Ordner aus `~/Library/CloudStorage/*` mit sauberen Namen (`OrtCloudName`: Google Drive, OneDrive, Dropbox, Nextcloud, pCloud, Box), (4) ziehbarer Seitenleisten-Trenner (`#G_LeisteGriff`, 120–420 px, flüssig per 10-ms-Takt + `CATransaction`, gespeichert), Hover-Highlight & Ellipsis-Kürzung in der Seitenleiste. `test_orte.pb` (6/6) + GUI-Selbsttest grün; App 0.4.16 gebaut und gestartet
 - 21.12.2026 · Gemini (Antigravity) · 0.4.15 · Mikes Screenshots: Im schmalen Hochformat-Fenster rutschten rechts im Mittelsteg `⚙` (Einstellungen) und `↔` (Ansicht) aus dem Fenster, weil `MitteKnoepfe()` feste 546 px Breite brauchte. Jetzt schrumpfen bei engem Platz zuerst die Lücken und dann proportional die Knopfbreite/-höhe (`ClampI(..., 24, ...)`), sodass alle 10 Knöpfe auch bei schmalen/niedrigen Fenstern immer komplett sichtbar bleiben. GUI-Selbsttest grün; App 0.4.15 gebaut und gestartet
 - 21.12.2026 · Gemini (Antigravity) · 0.4.14 · Paket 1 + 2 der Roadmap umgesetzt: (1) Kompakte Ansicht mit proportional kleineren Icons (11×9 pt statt 14×11 pt), (2) Fußzeile mit Markierungs-Größensumme (`Korb.q()` mit Byte-Summe + Erhalt beim Umbenennen) und farbigem Speicher-Füllbalken (`LFreiBelegt`: Akzent / >85 % Bernsteingelb / >95 % Rot), (3) System-Hell/Dunkel wechselt bei Thema „System“ automatisch live mit, (4) Einstellungsdialog lädt die ~182 Systemschriften erst bei Bedarf (wenn „Systemschrift verwenden“ abgehakt wird), (5) Klickbare Pfad-Brotkrumen (`~ › Projects › SimpliNcPB › src` mit Hover-Highlight, Direkt-Sprung per Klick, automatischer `…`-Kürzung bei tiefen Pfaden), direkte Pfadeingabe per Klick rechts oder `Cmd+L`/`Ctrl+L` (`#G_PfadEingabe` mit `~`-Expansion) sowie Rechtsklick-Menü auf die Pfadzeile („Pfad kopieren“ / „Pfad eingeben …“). `dialog_probe.pb` (43/43) + GUI-Selbsttest grün; App 0.4.14 gebaut und gestartet

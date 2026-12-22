@@ -60,6 +60,17 @@ ProcedureUnit Fehlende_Felder_behalten_Standard()
   Assert(e\Thema = "hell" And e\ZeigeDatum = #True And e\BreiteArt = 56, "übrige Werte = Standard")
 EndProcedureUnit
 
+ProcedureUnit Alte_Datei_ohne_Fenster_abheben_schaltet_es_ein()
+  Protected e.Einstellungen
+  SchreibeDatei(EinstDatei(), "{" + Chr(34) + "Thema" + Chr(34) + ":" + Chr(34) + "dracula" + Chr(34) + "}")
+  EinstLaden(@e)
+  Assert(e\Thema = "dracula" And e\FensterDeutlich = #True)
+  e\FensterDeutlich = #False : EinstSpeichern(@e)
+  Protected f.Einstellungen
+  EinstLaden(@f)
+  Assert(f\FensterDeutlich = #False)
+EndProcedureUnit
+
 ProcedureUnit Kaputte_Datei_wird_beiseitegelegt_nicht_ueberschrieben()
   Protected e.Einstellungen, n = 0
   EinstOrdner()

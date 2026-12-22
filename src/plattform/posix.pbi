@@ -52,7 +52,7 @@ Structure SysStat
 EndStructure
 
 HeaderSection
-  int open(const char *path, int oflag, ...);
+  #include <fcntl.h>
   int sp_open_excl(const char *p, int modus) { return open(p, 0x0001 | 0x0200 | 0x0800 | 0x0100 | 0x01000000, modus); }
   int sp_open_lesen(const char *p) { return open(p, 0x0000 | 0x0100 | 0x01000000); }
   int sp_open_sperre(const char *p) { return open(p, 0x0002 | 0x0200 | 0x01000000, 0600); }
@@ -211,8 +211,10 @@ EndProcedure
 ; Unicode-Normalform NFC (macOS liefert Dateinamen oft zerlegt als NFD: „a“ + „¨“). Nur zum VERGLEICHEN verwenden
 ; (Filter), nie für Dateipfade – der echte Name bleibt unverändert. Geprüft 20.12.2026.
 Procedure.s SysNFC(text.s)
-  Protected pool, ns, nfc, *u, ergebnis.s = text
+  Protected pool, ns, nfc, *u, ergebnis.s = text, *z.Character = @text
   If text = "" : ProcedureReturn "" : EndIf
+  While *z\c <> 0 And *z\c < 128 : *z + SizeOf(Character) : Wend
+  If *z\c = 0 : ProcedureReturn text : EndIf          ; reines ASCII ist schon NFC (Tempo beim Filtern, 22.12.2026)
   pool = CocoaMessage(0, 0, "NSAutoreleasePool new")
   ns = CocoaMessage(0, 0, "NSString stringWithString:$", @text)
   If ns

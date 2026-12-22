@@ -9,7 +9,7 @@ Enumeration LeisteAktion
   #LSA_Kontext
 EndEnumeration
 
-Global SchriftLeiste.i              ; eigene Schrift der Seitenleiste (0 = wie Programm)
+Global SchriftLeiste.Schrift              ; eigene Schrift der Seitenleiste (0 = wie Programm)
 
 Structure Seitenleiste
   Gadget.i
@@ -62,7 +62,7 @@ Procedure LeisteZeichnen(*b.Seitenleiste)
   *b\S = S
   Box(0, 0, w, OutputHeight(), Farbe\Leiste)
   DrawingMode(#PB_2DDrawing_Transparent)
-  DrawingFont(FontID(IIfI(Bool(SchriftLeiste <> 0), SchriftLeiste, SchriftNormal)))
+  DrawingFont(IIfI(Bool(SchriftLeiste\Id <> 0), SchriftLeiste\Id, SchriftNormal\Id))
   h = TextHeight("Ägy") + Int(10 * S)
   *b\ZeileH = h
   ClearList(*b\TrefferY()) : ClearList(*b\TrefferPfad()) : ClearList(*b\TrefferName()) : ClearList(*b\TrefferGruppe())
@@ -78,7 +78,7 @@ Procedure LeisteZeichnen(*b.Seitenleiste)
     ForEach *b\Orte()
       If *b\Orte()\Gruppe <> g : Continue : EndIf
       If Not gruppe
-        DrawingFont(FontID(IIfI(Bool(SchriftLeiste <> 0), SchriftLeiste, SchriftNormal)))
+        DrawingFont(IIfI(Bool(SchriftLeiste\Id <> 0), SchriftLeiste\Id, SchriftNormal\Id))
         DrawText(Int(12 * S), y + Int(6 * S), LeisteTextKurz(titel, w - Int(20 * S)), Farbe\Gruppe)
         y + h
         gruppe = #True

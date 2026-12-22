@@ -163,3 +163,135 @@ Procedure AnoHoehenPassen(gesamt.i, basisOben.i, basisUnten.i, bedarfOben.i, bed
   If s1 < minH : s1 = minH : s0 = gesamt - s1 : EndIf
   *oben\i = s0 : *unten\i = s1
 EndProcedure
+
+; --- Drei gestapelte Fenster (22.12.2026, Original F-29) --------------------------------------------------------------
+; Verteilt die Höhe auf n Fenster (Felder 0 … n-1 von oben nach unten): erst im Verhältnis der Nutzerhöhen, dann gibt, wer
+; weniger braucht, den Überschuss nach unten und danach nach oben weiter; ein Rest geht ans unterste. Keines unter minH.
+Procedure AnoHoehenVerteilen(n.i, gesamt.i, minH.i, Array basis.i(1), Array bedarf.i(1), Array ziel.i(1))
+  Protected i.i, j.i, summe.i, rest.i, nimm.i
+  If n < 1 : ProcedureReturn : EndIf
+  If gesamt <= 0
+    For i = 0 To n - 1 : ziel(i) = 0 : Next
+    ProcedureReturn
+  EndIf
+  If minH < 1 : minH = 1 : EndIf
+  If minH * n > gesamt : minH = gesamt / n : EndIf
+  For i = 0 To n - 1
+    If basis(i) < 1 : basis(i) = 1 : EndIf
+    If bedarf(i) < minH : bedarf(i) = minH : EndIf
+    summe + basis(i)
+  Next
+  rest = gesamt
+  For i = 0 To n - 1
+    ziel(i) = (gesamt * basis(i)) / summe : rest - ziel(i)
+  Next
+  ziel(n - 1) + rest : rest = 0
+  For i = 0 To n - 1
+    ziel(i) + rest : rest = 0
+    If ziel(i) > bedarf(i) : rest = ziel(i) - bedarf(i) : ziel(i) = bedarf(i) : EndIf
+  Next
+  For i = n - 1 To 0 Step -1
+    nimm = bedarf(i) - ziel(i)
+    If nimm > rest : nimm = rest : EndIf
+    If nimm > 0 : ziel(i) + nimm : rest - nimm : EndIf
+  Next
+  ziel(n - 1) + rest
+  ; Mindesthöhe: beim jeweils größten Fenster holen
+  For i = 0 To n - 1
+    While ziel(i) < minH
+      summe = 0
+      For j = 1 To n - 1 : If ziel(j) > ziel(summe) : summe = j : EndIf : Next
+      nimm = minH - ziel(i)
+      If ziel(summe) - nimm < minH : nimm = ziel(summe) - minH : EndIf
+      If nimm <= 0 : Break : EndIf
+      ziel(summe) - nimm : ziel(i) + nimm
+    Wend
+  Next
+EndProcedure
+
+; Anteile oben/mitte (unten = Rest) gültig machen: jedes Fenster behält mindestens 6 %; Unsinn (≤ 0) → Drittel.
+#ANO_MIN_ANTEIL = 0.06
+Procedure AnoAnteileDrei(*oben.Double, *mitte.Double)
+  Protected zuviel.d
+  If *oben\d <= 0 Or *mitte\d <= 0 Or *oben\d >= 1 Or *mitte\d >= 1
+    *oben\d = 1.0 / 3 : *mitte\d = 1.0 / 3
+    ProcedureReturn
+  EndIf
+  If *oben\d < #ANO_MIN_ANTEIL : *oben\d = #ANO_MIN_ANTEIL : EndIf
+  If *mitte\d < #ANO_MIN_ANTEIL : *mitte\d = #ANO_MIN_ANTEIL : EndIf
+  zuviel = *oben\d + *mitte\d - (1.0 - #ANO_MIN_ANTEIL)
+  If zuviel > 0
+    If *oben\d > *mitte\d : *oben\d - zuviel : Else : *mitte\d - zuviel : EndIf
+  EndIf
+EndProcedure
+
+; Teiler bei drei Fenstern ziehen.
+; griff 0 = zwischen oben und Mitte (unten bleibt), 1 = zwischen Mitte und unten (oben bleibt).
+; pos = Lage des Teilers als Anteil der Listenhöhe (ohne Mittelsteg und Griffe).
+Procedure AnoTeilungDrei(griff.i, pos.d, *oben.Double, *mitte.Double)
+  Protected summe.d
+  AnoAnteileDrei(*oben, *mitte)
+  summe = *oben\d + *mitte\d
+  If griff = 0
+    If pos < #ANO_MIN_ANTEIL : pos = #ANO_MIN_ANTEIL : EndIf
+    If pos > summe - #ANO_MIN_ANTEIL : pos = summe - #ANO_MIN_ANTEIL : EndIf
+    *oben\d = pos : *mitte\d = summe - pos
+  Else
+    If pos < *oben\d + #ANO_MIN_ANTEIL : pos = *oben\d + #ANO_MIN_ANTEIL : EndIf
+    If pos > 1.0 - #ANO_MIN_ANTEIL : pos = 1.0 - #ANO_MIN_ANTEIL : EndIf
+    *mitte\d = pos - *oben\d
+  EndIf
+EndProcedure
+
+; --- Weiches Rollen (22.12.2026) ------------------------------------------------------------------------------------
+; Rollstand = erste Zeile (oben) + Versatz in Pixeln innerhalb dieser Zeile (0 … zeileH-1).
+; Setzt den Rollstand auf pos (Pixel ab Listenanfang) und hält ihn im gültigen Bereich. hoehe = sichtbare Zeilenfläche.
+; Steht die Liste schon tiefer (Taste „Ende“ rastet auf ganze Zeilen ein), gilt dieser Stand als Grenze: kein Rucken.
+Procedure AnoRollenAuf(pos.i, zeileH.i, anzahl.i, hoehe.i, *oben.Integer, *versatz.Integer)
+  Protected grenze.i, jetzt.i
+  If zeileH <= 0 : ProcedureReturn : EndIf
+  jetzt = *oben\i * zeileH + *versatz\i
+  grenze = anzahl * zeileH - hoehe
+  If grenze < 0 : grenze = 0 : EndIf
+  If jetzt > grenze And pos > grenze And anzahl * zeileH > hoehe
+    If pos > jetzt : pos = jetzt : EndIf
+  ElseIf pos > grenze
+    pos = grenze
+  EndIf
+  If pos < 0 : pos = 0 : EndIf
+  *oben\i = pos / zeileH
+  *versatz\i = pos % zeileH
+EndProcedure
+
+; --- Wechsel zwischen Quer- und Hochkant-Monitor (Mike 22.12.2026) ---------------------------------------------------
+; Hochkant: Fenster links anlegen und bis zum rechten Rand. Zurück auf Querformat: vorherige Größe wieder herstellen.
+; Alle Maße in Punkten; sicht* = nutzbare Fläche des neuen Bildschirms (ohne Menüleiste und Dock), y nach unten.
+; querB/querH merken die Größe vom Querformat (0 = unbekannt). Rückgabe #True, wenn das Fenster geändert werden soll.
+Structure AnoRahmen
+  X.i
+  Y.i
+  B.i
+  H.i
+EndStructure
+
+Procedure.i AnoSchirmWechsel(warHoch.i, istHoch.i, *sicht.AnoRahmen, *f.AnoRahmen, *querB.Integer, *querH.Integer)
+  If istHoch
+    If Not warHoch
+      *querB\i = *f\B : *querH\i = *f\H
+    EndIf
+    *f\X = *sicht\X
+    *f\B = *sicht\B
+    ProcedureReturn #True
+  EndIf
+  If warHoch And *querB\i > 0 And *querH\i > 0
+    *f\B = *querB\i : *f\H = *querH\i
+    If *f\B > *sicht\B : *f\B = *sicht\B : EndIf
+    If *f\H > *sicht\H : *f\H = *sicht\H : EndIf
+    If *f\X + *f\B > *sicht\X + *sicht\B : *f\X = *sicht\X + *sicht\B - *f\B : EndIf
+    If *f\X < *sicht\X : *f\X = *sicht\X : EndIf
+    If *f\Y + *f\H > *sicht\Y + *sicht\H : *f\Y = *sicht\Y + *sicht\H - *f\H : EndIf
+    If *f\Y < *sicht\Y : *f\Y = *sicht\Y : EndIf
+    ProcedureReturn #True
+  EndIf
+  ProcedureReturn #False
+EndProcedure

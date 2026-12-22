@@ -19,6 +19,7 @@ XIncludeFile "../src/kern/leser.pbi"
 XIncludeFile "../src/kern/cache.pbi"
 XIncludeFile "../src/plattform/posix.pbi"
 XIncludeFile "../src/kern/auftraege.pbi"
+XIncludeFile "../src/plattform/mac.pbi"
 XIncludeFile "../src/ui/thema.pbi"
 XIncludeFile "../src/ui/dialoge.pbi"
 XIncludeFile "../src/ui/einstellungen_dialog.pbi"
@@ -81,20 +82,17 @@ Procedure Neben(ev.i)
     Case 2                                        ; Speichern
       Select Tick
         Case 1
-          Pruefe(Bool(GetGadgetState(#EI_Komfort) = 1 And GetGadgetState(#EI_Kompakt) = 0), "Start: Komfortabel an, Kompakt aus")
+          Pruefe(Bool(GetGadgetState(#EI_Abstand) = 2 And CountGadgetItems(#EI_Abstand) = 3), "Start: Zeilenabstand komfortabel")
           Pruefe(Bool(GetGadgetState(#EI_SystemSchrift) = 1 And IsGadget(#EI_SchriftName)), "Start: Systemschrift an")
           Pruefe(Bool(CountGadgetItems(#EI_SchriftName) = 1), "Systemschrift an → Schriften erst bei Bedarf laden (1 Platzhalter)")
           Pruefe(Bool(CountGadgetItems(#EI_Thema) = 6 And GetGadgetItemText(#EI_Thema, 4) = "Tokyo Night – tiefes Nachtblau"), "Farbschema-Liste: 6 Einträge, Text wörtlich")
         Case 2
-          SetGadgetState(#EI_Kompakt, 1)
-          PostEvent(#PB_Event_Gadget, #D_Fenster, #EI_Kompakt)
+          SetGadgetState(#EI_HoehenAnpassen, 1) : PostEvent(#PB_Event_Gadget, #D_Fenster, #EI_HoehenAnpassen)
         Case 3
-          Pruefe(Bool(GetGadgetState(#EI_Komfort) = 0 And GetGadgetState(#EI_Kompakt) = 1), "Kompakt an hakt Komfortabel ab")
-          SetGadgetState(#EI_Komfort, 1)
-          PostEvent(#PB_Event_Gadget, #D_Fenster, #EI_Komfort)
+          SetGadgetState(#EI_HoehenHand, 0) : SetGadgetState(#EI_VorschauOrt, 2) : SetGadgetState(#EI_Deutlich, 0)
+          SetGadgetState(#EI_Abstand, 0) : PostEvent(#PB_Event_Gadget, #D_Fenster, #EI_Abstand)
         Case 4
-          Pruefe(Bool(GetGadgetState(#EI_Komfort) = 1 And GetGadgetState(#EI_Kompakt) = 0), "Komfortabel an hakt Kompakt ab")
-          SetGadgetState(#EI_Kompakt, 1) : PostEvent(#PB_Event_Gadget, #D_Fenster, #EI_Kompakt)
+          Pruefe(Bool(CountGadgetItems(#EI_Reiter) = 6 And GetGadgetItemText(#EI_Reiter, 1) = "Fenster" And GetGadgetItemText(#EI_Reiter, 5) = "Programme"), "sechs Reiter")
         Case 5
           ; Systemschrift abhaken → lädt erst jetzt alle Systemschriften nach
           SetGadgetState(#EI_Thema, 3)                                   ; gruvbox
@@ -109,7 +107,7 @@ Procedure Neben(ev.i)
           SetGadgetState(#EI_OrdnerFett, 0) : SetGadgetState(#EI_DateienFett, 1)
           SetGadgetState(#EI_Hervorheben, 0)
           SetGadgetState(#EI_Anzahl, 2) : SetGadgetState(#EI_Untereinander, 0) : SetGadgetState(#EI_Mittelsteg, 0)
-          SetGadgetState(#EI_Knoepfe, 0) : SetGadgetState(#EI_Pfadzeilen, 0) : SetGadgetState(#EI_PfadTitel, 1)
+          SetGadgetState(#EI_Knoepfe, 0) : SetGadgetState(#EI_Pfadzeilen, 2) : SetGadgetState(#EI_PfadTitel, 1)
           SetGadgetState(#EI_Spaltenkoepfe, 0) : SetGadgetState(#EI_Art, 0) : SetGadgetState(#EI_Groesse, 0) : SetGadgetState(#EI_Datum, 0)
           SetGadgetState(#EI_Fusszeilen, 0) : SetGadgetState(#EI_Frei, 1)
           SetGadgetState(#EI_Leiste, 1) : SetGadgetState(#EI_LeisteSchrift, Gruppe(#EI_LeisteSchrift, 18)) : SetGadgetState(#EI_Filter, 1)
@@ -129,7 +127,7 @@ Procedure Neben(ev.i)
           Pruefe(Bool(GetGadgetItemText(#EI_SchriftGroesse, 0) = "Systemgröße" And GetGadgetItemText(#EI_SchriftGroesse, 7) = "16 pt" And GetGadgetItemText(#EI_SchriftGroesse, 8) = "17 pt" And GetGadgetItemText(#EI_SchriftGroesse, 9) = "18 pt" And CountGadgetItems(#EI_SchriftGroesse) = 12), "…aufsteigend zwischen 16 und 18, 12 Einträge")
           Pruefe(Bool(GetGadgetItemText(#EI_LeisteSchrift, 0) = "Wie Programmschrift" And GetGadgetItemText(#EI_LeisteSchrift, GetGadgetState(#EI_LeisteSchrift)) = "9 pt" And GetGadgetItemText(#EI_LeisteSchrift, 1) = "9 pt"), "Seitenleiste 9 pt einsortiert, Eintrag 0 = Wie Programmschrift")
           Pruefe(Bool(GetGadgetState(#EI_SystemSchrift) = 0 And GetGadgetText(#EI_SchriftName) = "Menlo" And GetGadgetAttribute(#EI_Reiter, #PB_Panel_ItemWidth) > 0), "Schriftart Menlo vorbelegt, Systemschrift aus")
-          Pruefe(Bool(GetGadgetState(#EI_Komfort) = 0 And GetGadgetState(#EI_Kompakt) = 1), "gespeichert Kompakt+Bequem → nur Kompakt angehakt")
+          Pruefe(Bool(GetGadgetState(#EI_Abstand) = 0), "gespeichert Kompakt+Bequem → Kompakt gewählt")
           Pruefe(Bool(GetGadgetState(#EI_Anzahl) = 1 And GetGadgetState(#EI_Frei) = 0 And GetGadgetState(#EI_Filter) = 0 And GetGadgetState(#EI_Knoepfe) = 1), "ungültige Werte → Standard (2 Fenster, Titelleiste, folder, Groß)")
         Case 2
           PostEvent(#PB_Event_CloseWindow, #D_Fenster, 0)
@@ -143,6 +141,12 @@ Procedure Neben(ev.i)
       If Tick >= 2 : PostEvent(#PB_Event_CloseWindow, #D_Fenster, 0) : EndIf
     Case 9                                        ; Ansehen
       If Tick = 1 : SetGadgetState(#EI_Reiter, Reiter) : EndIf
+      CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+        If GetEnvironmentVariable("SIMPLINC_PB_PROBE_FOTO") <> "" And Tick % 2 = 0 And Tick <= 12
+          MacFensterFoto(#D_Fenster, GetEnvironmentVariable("SIMPLINC_PB_PROBE_FOTO") + "-" + Str(Tick / 2 - 1) + ".png")
+          SetGadgetState(#EI_Reiter, Tick / 2)
+        EndIf
+      CompilerEndIf
       If Tick >= Halten * 4 : PostEvent(#PB_Event_CloseWindow, #D_Fenster, 0) : EndIf
   EndSelect
 EndProcedure
@@ -214,11 +218,14 @@ Pruefe(Bool(E\SchriftName = "Menlo" And E\SchriftGroesse = 14), "Schrift Menlo /
 Pruefe(Bool(E\OrdnerFett = #False And E\DateienFett = #True And E\OrdnerHervorheben = #False), "fett/hervorheben")
 Pruefe(Bool(E\Kompakt = #True And E\Bequem = #False), "Kompakt an, Komfortabel aus")
 Pruefe(Bool(E\FensterAnzahl = 3 And E\AutoAnordnung = #False And E\ZeigeMittelsteg = #False And E\KnopfGroesse = "small"), "Anordnung 3 Fenster / untereinander aus / Mittelsteg aus / small")
+Pruefe(Bool(E\ZeigePfadzeilen = #False And E\PfadBeiDrei = #False And E\HoehenHandHalten = #False), "Pfadzeile nie, Höhe von Hand nicht halten")
 Pruefe(Bool(E\ZeigePfadzeilen = #False And E\PfadImTitel = #True And E\ZeigeSpaltenkoepfe = #False And E\ZeigeFusszeilen = #False And E\FreiAnzeige = "sidebar"), "Kopf-/Fußzeilen")
 Pruefe(Bool(E\ZeigeArt = #False And E\ZeigeGroesse = #False And E\ZeigeDatum = #False), "Spalten Art/Größe/Datum aus")
 Pruefe(Bool(E\ZeigeSeitenleiste = #True And E\SeitenleisteSchrift = 18 And E\FilterModus = "leave"), "Seitenleiste an / 18 pt / leave")
 Pruefe(Bool(E\Schonend And E\AufOrdnerAblegen And E\Fehlerprotokoll And E\HoehenAnpassen), "Programme/Entwickler-Schalter")
 Pruefe(Bool(E\Editor = "/Applications/Zed.app" And E\ArgsCodex = "--a" And E\ArgsClaude = "--verbose" And E\ArgsMuse = ""), "Editor/Agent-Parameter ohne Randleerzeichen")
+Pruefe(Bool(E\FensterDeutlich = #False), "Fenster abheben ausgeschaltet gespeichert")
+Pruefe(Bool(E\VorschauFenster = 2), "Vorschau an der Stelle eines Dateifensters gespeichert")
 Pruefe(Bool(E\Terminal = "terminal"), "Terminal = terminal")
 Pruefe(Bool(E\FensterB = 777 And E\PfadLinks = "/tmp/links" And E\FensterX = 12 And E\FensterH = 555 And E\SortLinksSpalte = 2 And ListSize(E\FilterVerlauf()) = 1), "Felder außerhalb des Dialogs unberührt (auch während des Dialogs geänderte)")
 
@@ -234,6 +241,33 @@ Pruefe(Bool(ok = #False), "Phase 3 geschlossen = #False")
 Einstellen("blabla") : E\SchriftGroesse = 99 : E\FensterAnzahl = 1 : E\FreiAnzeige = "sidebar" : E\FilterModus = "leave" : E\KnopfGroesse = "small"
 Phase = 4 : Tick = 0
 ok = EinstDialog(@E)
+
+; 3c) Fenster deutlich abheben: Kopfzeilen lesbar (WCAG 4,5:1), Zwischenraum hebt sich in jedem Schema stärker ab
+Procedure.d Hell(f.i)
+  Protected i, c, k.d, sum.d
+  For i = 0 To 2
+    c = (f >> (8 * i)) & $FF : k = c / 255.0
+    If k <= 0.03928 : k / 12.92 : Else : k = Pow((k + 0.055) / 1.055, 2.4) : EndIf
+    Select i : Case 0 : sum + 0.2126 * k : Case 1 : sum + 0.7152 * k : Case 2 : sum + 0.0722 * k : EndSelect
+  Next
+  ProcedureReturn sum
+EndProcedure
+Procedure.d Kontrast(a.i, b.i)
+  Protected x.d = Hell(a), y.d = Hell(b)
+  If x < y : Swap x, y : EndIf
+  ProcedureReturn (x + 0.05) / (y + 0.05)
+EndProcedure
+Define ab.Farben, vorAb.Farben, schema.s, si, kMin.d
+For si = 1 To 5
+  schema = StringField("light|dark|gruvbox|tokyo-night|dracula", si, "|")
+  ThemaVorschauFarben(schema, @vorAb) : ThemaVorschauFarben(schema, @ab) : ThemaAbheben(@ab, Bool(schema <> "light"))
+  kMin = Kontrast(ab\BandAktiv, ab\BandAktivText)
+  If Kontrast(ab\BandAktiv, ab\BandAktivPfad) < kMin : kMin = Kontrast(ab\BandAktiv, ab\BandAktivPfad) : EndIf
+  If Kontrast(ab\BandInaktiv, ab\BandInaktivText) < kMin : kMin = Kontrast(ab\BandInaktiv, ab\BandInaktivText) : EndIf
+  If Kontrast(ab\BandInaktiv, ab\BandInaktivPfad) < kMin : kMin = Kontrast(ab\BandInaktiv, ab\BandInaktivPfad) : EndIf
+  Pruefe(Bool(kMin >= 4.5), "Kopfzeilen lesbar in " + schema + " (kleinster Kontrast " + StrD(kMin, 2) + ")")
+  Pruefe(Bool(Kontrast(ab\Fenster, ab\ListeInaktiv) > Kontrast(vorAb\Fenster, vorAb\ListeInaktiv) + 0.08), "Zwischenraum in " + schema + ": " + StrD(Kontrast(vorAb\Fenster, vorAb\ListeInaktiv), 2) + " → " + StrD(Kontrast(ab\Fenster, ab\ListeInaktiv), 2))
+Next
 
 ; 4) ThemaVorschauFarben ändert die globale Farbe nicht, ThemaSetzen schon; Altwerte hell/dunkel
 Define vf.Farben

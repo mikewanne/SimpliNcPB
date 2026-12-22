@@ -39,11 +39,19 @@ Structure Farben
   Funktion.i               ; function: Funktionsknöpfe
   KopfAktiv.i              ; active_head: Kopfzeile des aktiven Panels
   Gitter.i                 ; grid
+  ; --- Kopfzeile der Dateifenster, nur mit ThemaDeutlich benutzt ---
+  BandAktiv.i
+  BandAktivText.i          ; Ordnername
+  BandAktivPfad.i          ; Rest des Pfads
+  BandInaktiv.i
+  BandInaktivText.i
+  BandInaktivPfad.i
   MarkiertRGBA.i           ; Markierung wie Original: RGBA(245,158,11,215), Text #1a1206 (in allen Schemata gleich)
 EndStructure
 
 Global Farbe.Farben
 Global ThemaDunkel.i
+Global ThemaDeutlich.i     ; Barrierefreiheit: Dateifenster deutlich voneinander abheben (Einst\FensterDeutlich)
 
 ; macOS: Systemeinstellung lesen (Muster aus PRAXIS 3.2, kenmo-pb CocoaHelper). Linux: GTK-Thema-Name.
 Procedure.i ThemaSystemDunkel()
@@ -162,34 +170,85 @@ Procedure ThemaAppDarstellung(modus.s)
   CompilerEndIf
 EndProcedure
 
+; Mischt zwei Farben: anteil 0.0 = nur a, 1.0 = nur b.
+Procedure.i ThemaMischen(a.i, b.i, anteil.d)
+  ProcedureReturn RGB(Int(Red(a) + (Red(b) - Red(a)) * anteil), Int(Green(a) + (Green(b) - Green(a)) * anteil), Int(Blue(a) + (Blue(b) - Blue(a)) * anteil))
+EndProcedure
+
+; Dateifenster als Karten: Zwischenraum dunkler, Fenster heller, Kopfzeile als kräftiger Balken. Rechnet nur mit den
+; Farben des Schemas und gilt deshalb für alle. Kontraste (WCAG) prüft tests/dialog_probe.pb.
+Procedure ThemaAbheben(*f.Farben, dunkel.i)
+  Protected weiss = RGB(255, 255, 255), schwarz = RGB(0, 0, 0)
+  If dunkel
+    *f\Fenster = ThemaMischen(*f\Fenster, schwarz, 0.55)
+    *f\ListeInaktiv = *f\Liste
+    *f\Liste = ThemaMischen(*f\Liste, weiss, 0.045)
+  Else
+    *f\Fenster = ThemaMischen(*f\Fenster, schwarz, 0.11)
+    *f\ListeInaktiv = ThemaMischen(*f\Liste, *f\ListeInaktiv, 0.4)
+  EndIf
+  *f\PfadInaktiv = ThemaMischen(*f\ListeInaktiv, *f\Linie, 0.5)          ; Fußzeile
+  *f\BandAktiv = ThemaMischen(*f\Cursor, schwarz, 0.14)                   ; etwas dunkler als die Cursorzeile darunter
+  *f\BandAktivText = *f\CursorText
+  *f\BandAktivPfad = ThemaMischen(*f\BandAktiv, *f\CursorText, 0.88)
+  *f\BandInaktiv = ThemaMischen(*f\Linie, *f\TextGedimmt, 0.12)
+  *f\BandInaktivText = *f\Text
+  *f\BandInaktivPfad = ThemaMischen(*f\TextGedimmt, *f\Text, 0.75)
+EndProcedure
+
 Procedure ThemaSetzen(modus.s)
   ThemaDunkel = Bool(ThemaAufloesen(modus) <> "light")
   ThemaAppDarstellung(modus)
   ThemaVorschauFarben(modus, @Farbe)
+  If ThemaDeutlich : ThemaAbheben(@Farbe, ThemaDunkel) : EndIf
 EndProcedure
 
 ; --- Schriften ---------------------------------------------------------------------------------------------------------
-Global SchriftNormal.i, SchriftFett.i, SchriftKlein.i
+; Schrift\Id geht direkt an DrawingFont(). macOS-Systemschrift (San Francisco) kennt LoadFont nicht („.AppleSystemUIFont“
+; ist nicht ladbar), DrawingFont nimmt aber jedes NSFont-Objekt. Mit gleich breiten Ziffern, damit Größen und Daten
+; untereinander stehen (geprüft 22.12.2026).
+Structure Schrift
+  Id.i                     ; für DrawingFont()
+  Pb.i                     ; LoadFont-Nummer (0 = Systemschrift)
+EndStructure
+Global SchriftNormal.Schrift, SchriftFett.Schrift, SchriftKlein.Schrift
 Global SchriftPunkte.i = 13
 
-; Lädt die Schriften. Leerer Name = Systemschrift (macOS: „.AppleSystemUIFont“ über LoadFont nicht ladbar, darum
-; Helvetica Neue als Ersatz; LoadFont meldet auch bei fehlender Schrift Erfolg – FALLSTRICKE –, darum feste Wahl).
-Procedure ThemaSchriften(name.s, punkte.i)
-  If punkte <= 0 : punkte = 13 : EndIf
+Procedure SchriftFreigeben(*s.Schrift)
+  If *s\Pb
+    FreeFont(*s\Pb)
+  ElseIf *s\Id
+    CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+      CocoaMessage(0, *s\Id, "release")
+    CompilerEndIf
+  EndIf
+  *s\Pb = 0 : *s\Id = 0
+EndProcedure
+
+; Leerer Name = Systemschrift. Eine schon geladene Schrift in *s wird ersetzt.
+Procedure SchriftLaden(*s.Schrift, name.s, punkte.i, fett.i = #False)
+  SchriftFreigeben(*s)
   If name = ""
     CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+      Protected groesse.d = punkte, staerke.d = 0.0
+      If fett : staerke = 0.3 : EndIf                    ; NSFontWeightSemibold
+      *s\Id = CocoaMessage(0, 0, "NSFont monospacedDigitSystemFontOfSize:@", @groesse, "weight:@", @staerke)
+      If *s\Id : CocoaMessage(0, *s\Id, "retain") : ProcedureReturn : EndIf
       name = "Helvetica Neue"
     CompilerElse
       name = "Sans"
     CompilerEndIf
   EndIf
+  If fett : *s\Pb = LoadFont(#PB_Any, name, punkte, #PB_Font_Bold) : Else : *s\Pb = LoadFont(#PB_Any, name, punkte) : EndIf
+  If *s\Pb : *s\Id = FontID(*s\Pb) : EndIf
+EndProcedure
+
+Procedure ThemaSchriften(name.s, punkte.i)
+  If punkte <= 0 : punkte = 13 : EndIf
   SchriftPunkte = punkte
-  If SchriftNormal : FreeFont(SchriftNormal) : EndIf
-  If SchriftFett : FreeFont(SchriftFett) : EndIf
-  If SchriftKlein : FreeFont(SchriftKlein) : EndIf
-  SchriftNormal = LoadFont(#PB_Any, name, punkte)
-  SchriftFett = LoadFont(#PB_Any, name, punkte, #PB_Font_Bold)
-  SchriftKlein = LoadFont(#PB_Any, name, MaxI(9, punkte - 2))
+  SchriftLaden(@SchriftNormal, name, punkte)
+  SchriftLaden(@SchriftFett, name, punkte, #True)
+  SchriftLaden(@SchriftKlein, name, MaxI(9, punkte - 2))
 EndProcedure
 
 DataSection

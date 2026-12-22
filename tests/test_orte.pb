@@ -35,16 +35,18 @@ EndProcedureUnit
 
 ProcedureUnit Orte_und_Laufwerke()
   NewList o.Ort()
-  Protected heim = #False, wurzel = #False
+  Protected heim = #False, wurzel = #False, ort = #False
   OrtStandard(o())
   OrtLaufwerke(o())
   ForEach o()
     If o()\Name = "Persönlicher Ordner" And o()\Pfad = GetHomeDirectory() And o()\Gruppe = #Gruppe_Orte : heim = #True : EndIf
     If o()\Pfad = "/" And o()\Gruppe = #Gruppe_Laufwerke : wurzel = #True : EndIf
+    If o()\Pfad = "/" And o()\Gruppe = #Gruppe_Orte And o()\Name = "Wurzelverzeichnis" : ort = #True : EndIf
     Assert(Left(o()\Name, 1) <> ".", "keine versteckten Laufwerke")
   Next
   Assert(heim, "Persönlicher Ordner vorhanden")
   Assert(wurzel, "Startlaufwerk zeigt auf /")
+  Assert(ort, "Wurzelverzeichnis steht bei den Orten")
 EndProcedureUnit
 
 ProcedureUnit Cloud_Namen_und_Laufwerk_Signatur()

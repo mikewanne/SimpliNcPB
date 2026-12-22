@@ -65,10 +65,20 @@ Procedure.i AktionAuswahl(List aus.s())
   ProcedureReturn ListSize(aus())
 EndProcedure
 
+; Gibt es etwas zu übertragen? (ohne Rückfragen)
+Procedure.i AktionHatAuswahl()
+  Protected *l.Liste = @Seite(Aktiv)
+  If MapSize(*l\Korb()) : ProcedureReturn #True : EndIf
+  ProcedureReturn Bool(*l\Cursor >= 0 And *l\Cursor < *l\Anzahl And *l\Zeile(*l\Cursor)\Typ <> #Typ_Hoch)
+EndProcedure
+
 Procedure AktionAuftrag(art.i)
   Protected NewList q.s(), *a.Auftrag, ziel.s
+  If art <> #Art_Papierkorb And AktionHatAuswahl()
+    If ZielFragen(IIfI(Bool(art = #Art_Kopieren), #MP_Kopieren, #MP_Verschieben), IIfS(Bool(art = #Art_Kopieren), "Kopieren nach ", "Verschieben nach "), Aktiv) : ProcedureReturn : EndIf
+  EndIf
   If AktionAuswahl(q()) = 0 : ProcedureReturn : EndIf
-  ziel = Seite(1 - Aktiv)\Pfad
+  ziel = Seite(ZielSeite(Aktiv))\Pfad
   If art = #Art_Papierkorb : ziel = Seite(Aktiv)\Pfad : EndIf
   *a = AuftragNeu(art, ziel, q())
   ClearMap(Seite(Aktiv)\Korb())
@@ -186,7 +196,7 @@ Procedure TitelPilleZeichnen(sofort.i = #False)
   If StartDrawing(CanvasOutput(#G_TitelFortschritt))
     S = OutputWidth() / MaxD(1, GadgetWidth(#G_TitelFortschritt))
     If S < 1 : S = 1 : EndIf
-    DrawingFont(FontID(SchriftKlein))
+    DrawingFont(SchriftKlein\Id)
     textB = Int(TextWidth(text + "  " + pfeil) / S)
     StopDrawing()
   EndIf
@@ -236,7 +246,7 @@ Procedure TitelPilleZeichnen(sofort.i = #False)
     x + mb + Int(8 * S)
   EndIf
 
-  DrawingFont(FontID(SchriftKlein))
+  DrawingFont(SchriftKlein\Id)
   Protected pfeilB = TextWidth(pfeil)
   ListeTextKurz(text, b - x - pfeilB - Int(14 * S), @k)
   Protected ty = (h - TextHeight("Ä")) / 2
@@ -320,10 +330,10 @@ Procedure AuftraegeFuellen(sofort.i = #False)
   ClearList(AuftragKartenKnopf())
 
   If ListSize(geordnet()) = 0
-    DrawingFont(FontID(SchriftFett))
+    DrawingFont(SchriftFett\Id)
     titel = "Keine Aufträge"
     DrawText((b - TextWidth(titel)) / 2, h / 2 - Int(18 * S), titel, Farbe\TextGedimmt)
-    DrawingFont(FontID(SchriftKlein))
+    DrawingFont(SchriftKlein\Id)
     zeile1 = "Dateien ins andere Fenster ziehen oder Kopieren/Verschieben wählen – weitere Aufträge lassen sich jederzeit anhängen."
     ListeTextKurz(zeile1, b - Int(32 * S), @k)
     DrawText((b - TextWidth(k\s)) / 2, h / 2 + Int(4 * S), k\s, Farbe\TextGedimmt)
@@ -338,8 +348,8 @@ Procedure AuftraegeFuellen(sofort.i = #False)
     ProcedureReturn
   EndIf
 
-  DrawingFont(FontID(SchriftFett)) : zH = TextHeight("Ägy")
-  DrawingFont(FontID(SchriftKlein)) : kZH = TextHeight("Ägy")
+  DrawingFont(SchriftFett\Id) : zH = TextHeight("Ägy")
+  DrawingFont(SchriftKlein\Id) : kZH = TextHeight("Ägy")
   knopfH = MaxI(Int(20 * S), kZH + Int(6 * S))
   r = Int(8 * S)
 
@@ -420,7 +430,7 @@ Procedure AuftraegeFuellen(sofort.i = #False)
       ; Abbrechen-/Entfernen-Knopf direkt in der Karte (für laufende/wartende Aufträge)
       knopfB = 0
       If aktiv
-        DrawingFont(FontID(SchriftKlein))
+        DrawingFont(SchriftKlein\Id)
         knopfText = IIfS(Bool(*a\Status = #St_Wartet), "Entfernen", "Abbrechen")
         knopfB = TextWidth(knopfText) + Int(18 * S)
         knopfX = pad + inhaltsB - Int(12 * S) - knopfB
@@ -438,7 +448,7 @@ Procedure AuftraegeFuellen(sofort.i = #False)
       EndIf
 
       ; Kopfzeile: Aktion + Status
-      DrawingFont(FontID(SchriftFett))
+      DrawingFont(SchriftFett\Id)
       titel = AktionArtText(*a\Art)
       DrawText(ix, cy, titel, Farbe\Text)
       Protected stX = ix + TextWidth(titel) + Int(10 * S)
@@ -467,7 +477,7 @@ Procedure AuftraegeFuellen(sofort.i = #False)
       cy + bH + Int(7 * S)
 
       ; Zeile 1: Quelle → Ziel
-      DrawingFont(FontID(SchriftKlein))
+      DrawingFont(SchriftKlein\Id)
       If *a\Art = #Art_Papierkorb
         zeile1 = "Quelle: " + AuftragQuelleKurz(*a) + "  →  Papierkorb"
       Else
@@ -846,15 +856,16 @@ Procedure AktionEditor()
 EndProcedure
 
 Procedure AktionPacken()
-  Protected NewList q.s(), name.s, stufe, *a.Auftrag
+  Protected NewList q.s(), name.s, stufe, *a.Auftrag, ziel = ZielSeite(Aktiv)
+  If AktionHatAuswahl() And ZielFragen(#MP_Packen, "Packen nach ", Aktiv) : ProcedureReturn : EndIf
   If AktionAuswahl(q()) = 0 : ProcedureReturn : EndIf
   FirstElement(q())
   name = IIfS(Bool(ListSize(q()) = 1), PfadName(q()), "Archiv") + ".zip"
   DialogOffen = #True
-  name = DialogPacken(name, Seite(1 - Aktiv)\Pfad, @stufe)
+  name = DialogPacken(name, Seite(ziel)\Pfad, @stufe)
   DialogOffen = #False
   If name = "" : ProcedureReturn : EndIf
-  *a = AuftragNeu(#Art_Packen, Seite(1 - Aktiv)\Pfad, q())
+  *a = AuftragNeu(#Art_Packen, Seite(ziel)\Pfad, q())
   *a\ZielName = name
   *a\Stufe = stufe
   ClearMap(Seite(Aktiv)\Korb())
@@ -871,8 +882,9 @@ Procedure AktionAuspacken()
     DialogOffen = #False
     ProcedureReturn
   EndIf
+  If ZielFragen(#MP_Auspacken, "Auspacken nach ", Aktiv) : ProcedureReturn : EndIf
   AddElement(q()) : q() = p
-  AuftragNeu(#Art_Auspacken, Seite(1 - Aktiv)\Pfad, q())       ; wie Original: in den Ordner der anderen Seite
+  AuftragNeu(#Art_Auspacken, Seite(ZielSeite(Aktiv))\Pfad, q())       ; wie Original: in den Ordner der anderen Seite
   AuftraegeStarten(#True)
 EndProcedure
 
@@ -896,12 +908,13 @@ Procedure AktionAuftragFertig(*a.Auftrag)
   TitelPilleZeichnen(#True)
   AuftraegeFuellen(#True)
   If AuftraegeAktiv() = 0
-    Aktualisieren(0) : Aktualisieren(1)
+    AlleAktualisieren()
     FreiStarten(Seite(Aktiv)\Pfad)
     If NachAbschlussSchliessen : Beenden = #True : EndIf
   Else
     ; Zielseite (und bei Verschieben/Papierkorb auch Quellseite) sofort auffrischen, während Warteschlange weiterläuft
-    For i = 0 To 1
+    For i = 0 To 2
+      If Not SeiteSichtbar(i) Or Seite(i)\Pfad = "" : Continue : EndIf
       If PfadNormal(Seite(i)\Pfad) = z Or *a\Art = #Art_Verschieben Or *a\Art = #Art_Papierkorb
         Aktualisieren(i)
       EndIf

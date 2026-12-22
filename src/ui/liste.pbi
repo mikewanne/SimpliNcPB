@@ -46,6 +46,15 @@ Structure Liste
   ZaehlLinks.i
   Cursor.i
   Oben.i                    ; erste sichtbare Zeile
+  Versatz.i                 ; davon schon nach oben weggerollt (Pixel, 0 … ZeileH-1) – weiches Rollen
+  BildPos.i                 ; Rollstand (Pixel), Größe und Hover-Zeile, mit denen das Bild auf dem Canvas gezeichnet wurde
+  BildB.i
+  BildH.i
+  BildHover.i
+  RadRest.d                 ; noch nicht verrollte Bruchteile eines Pixels
+  HoverZeile.i              ; Zeile unter dem Mauszeiger (-1 = keine)
+  Array Such.s(0)           ; Namen für den Filter (NFC, klein), Reihenfolge wie Alle(); nur gültig mit SuchOk
+  SuchOk.i
   Map Korb.q()              ; markierte Vollpfade → Dateigröße in Bytes (-1 für Ordner/Apps)
   SortSpalte.i
   SortAuf.i
@@ -65,7 +74,7 @@ Structure Liste
   ZiehLinks.i               ; Spalte links der gezogenen Grenze: 0 Name, 1 Art, 2 Größe
   ZiehRollen.i              ; Rollbalken wird gezogen
   ZiehRollY.i
-  ZiehRollOben.i
+  ZiehRollOben.i            ; Rollstand in Pixeln beim Anfassen des Rollbalkens
   KopfKlickSpalte.i
   ZiehKandidat.i            ; Zeile, auf der ein normaler Klick begann (-1 = keiner)
   KontextZeile.i            ; Zeile des letzten Rechtsklicks (-1 = freie Fläche)
@@ -89,6 +98,7 @@ Global LZeigeArt.i = #True, LZeigeGroesse.i = #True, LZeigeDatum.i = #True
 Global LBequem.i = #False
 Global LKompakt.i, LOrdnerHervorheben.i = #True, LOrdnerFett.i = #True, LDateienFett.i
 Global LKoepfe.i = #True, LPfadzeile.i = #True, LFusszeile.i = #True
+Global LNummern.i                         ; drei Fenster: Nummer 1–3 vorn in der Pfadzeile
 Global LFreiText.s                  ; „Frei x / y“ für die Fußzeile der aktiven Seite
 Global LFreiBelegt.d = -1.0         ; 0.0..1.0 Belegung für den Speicher-Füllbalken (-1 = unbekannt)
 Global LHeute.q                ; Zeitpunkt „jetzt“ fürs Datumsformat (beim Zeichnen gesetzt)
@@ -124,9 +134,19 @@ Procedure ListeSichtBauen(*l.Liste, cursorName.s = "")
     *l\Zeile(0)\Datum = 0
     n = 1
   EndIf
-  Protected filterNFC.s = SysNFC(*l\Filter)
+  Protected filterNFC.s = SysNFC(*l\Filter), nr = 0
+  If filterNFC <> "" And Not *l\SuchOk              ; Namen einmal vorbereiten statt bei jedem Tastendruck
+    ReDim *l\Such(ListSize(*l\Alle()))
+    ForEach *l\Alle()
+      *l\Such(nr) = LCase(SysNFC(*l\Alle()\Name)) : nr + 1
+    Next
+    *l\SuchOk = #True
+    nr = 0
+  EndIf
+  *l\HoverZeile = -1
   ForEach *l\Alle()
-    If filterNFC = "" Or EtrFilterPasst(SysNFC(*l\Alle()\Name), filterNFC)
+    nr + 1
+    If filterNFC = "" Or EtrFilterPasst(*l\Such(nr - 1), filterNFC)
       *l\Zeile(n) = *l\Alle()
       n + 1
     EndIf
@@ -145,6 +165,7 @@ Procedure ListeSichtBauen(*l.Liste, cursorName.s = "")
 EndProcedure
 
 Procedure ListeSortieren(*l.Liste)
+  *l\SuchOk = #False                                 ; Such() folgt der Reihenfolge von Alle()
   EtrSortieren(*l\Alle(), *l\SortSpalte, *l\SortAuf)
 EndProcedure
 
@@ -207,9 +228,21 @@ EndProcedure
 
 Procedure ListeCursorZeigen(*l.Liste)
   Protected sicht = ListeSichtZeilen(*l)
-  If *l\Cursor < *l\Oben : *l\Oben = *l\Cursor : EndIf
-  If *l\Cursor >= *l\Oben + sicht : *l\Oben = *l\Cursor - sicht + 1 : EndIf
+  If *l\Cursor <= *l\Oben : *l\Oben = *l\Cursor : *l\Versatz = 0 : EndIf
+  If *l\Cursor >= *l\Oben + sicht : *l\Oben = *l\Cursor - sicht + 1 : *l\Versatz = 0 : EndIf
   *l\Oben = ClampI(*l\Oben, 0, MaxI(0, *l\Anzahl - sicht))
+EndProcedure
+
+; Weiches Rollen um deltaPx Pixel (positiv = Inhalt nach unten, wie scrollingDeltaY). #True, wenn sich etwas bewegt hat.
+Procedure.i ListeRollen(*l.Liste, deltaPx.d)
+  Protected alt = *l\Oben * *l\ZeileH + *l\Versatz, ganz
+  *l\RadRest + deltaPx
+  ganz = Int(*l\RadRest)
+  *l\RadRest - ganz
+  If ganz = 0 Or *l\ZeileH <= 0 : ProcedureReturn #False : EndIf
+  AnoRollenAuf(alt - ganz, *l\ZeileH, *l\Anzahl, *l\Hoehe - *l\PfadH - *l\KopfH - *l\FussH, @*l\Oben, @*l\Versatz)
+  *l\HoverZeile = -1
+  ProcedureReturn Bool(*l\Oben * *l\ZeileH + *l\Versatz <> alt)
 EndProcedure
 
 ; Wirksame Spaltenbreiten dieser Liste in Punkten: Benutzerbreiten, in den Platz eingepasst (AnoSpaltenPassen).
@@ -313,7 +346,7 @@ EndProcedure
 ; Kürzt text auf breite Pixel und hängt „…“ an. Die passende Länge wird durch Halbieren gesucht: Zeichen für Zeichen
 ; kürzen kostete bei langen Namen je Zeile über hundert Textmessungen (1000 lange Namen: 20 ms je Bild statt 3 ms,
 ; gemessen 20.12.2026).
-Procedure ListeTextKurz(text.s, breite.i, *gekuerzt.String)
+Procedure ListeTextKurzMessen(text.s, breite.i, *gekuerzt.String)
   Protected unten.i, oben.i, mitte.i
   If breite <= 0 : *gekuerzt\s = "" : ProcedureReturn : EndIf      ; kein Platz: nichts (vorher lief der ganze Text über)
   If TextWidth(text) <= breite
@@ -328,10 +361,56 @@ Procedure ListeTextKurz(text.s, breite.i, *gekuerzt.String)
   *gekuerzt\s = Left(text, unten) + "…"
 EndProcedure
 
-Procedure ListeZeichnen(*l.Liste)
-  Protected S.d, i, y, z, xArt, xGr, xDat, ende, bg, fg, vg, ty, txt.s, k.String, sicht, korb, zaehlO, zaehlD, zaehlL
+; Gemerkte Kürzungen: TextWidth kostet mit der Systemschrift 11 µs (Helvetica 2,5 µs), je Zeile fünfmal (gemessen
+; 22.12.2026). Schlüssel = Schrift, Platz, Text. LKurzLeeren() bei neuer Schrift oder anderem Maßstab.
+Structure KurzText
+  Text.s
+  Breite.i
+EndStructure
+Global NewMap LKurz.KurzText(4096)
+Global LSchriftJetzt.i, LKurzBreite.i, LKurzMass.d
+Procedure LKurzLeeren()
+  ClearMap(LKurz())
+EndProcedure
+
+Procedure ListeSchrift(id.i)                  ; Schrift nur bei echtem Wechsel setzen (nach StartDrawing: LSchriftJetzt = 0)
+  If id <> LSchriftJetzt : DrawingFont(id) : LSchriftJetzt = id : EndIf
+EndProcedure
+
+; Wie ListeTextKurzMessen, aber gemerkt; die Breite des Ergebnisses steht danach in LKurzBreite.
+Procedure ListeTextKurz(text.s, breite.i, *gekuerzt.String)
+  Protected schluessel.s = Hex(LSchriftJetzt) + "|" + Str(breite) + "|" + text
+  If FindMapElement(LKurz(), schluessel) = 0
+    If MapSize(LKurz()) > 8000 : ClearMap(LKurz()) : EndIf
+    ListeTextKurzMessen(text, breite, *gekuerzt)
+    AddMapElement(LKurz(), schluessel, #PB_Map_NoElementCheck)
+    LKurz()\Text = *gekuerzt\s
+    LKurz()\Breite = TextWidth(*gekuerzt\s)
+  EndIf
+  *gekuerzt\s = LKurz()\Text
+  LKurzBreite = LKurz()\Breite
+EndProcedure
+
+; Verschiebt die Bildzeilen y0 … y1-1 um roll Pixel nach oben (negativ: nach unten), direkt im Bildspeicher (0,1 ms statt
+; neu zeichnen). Nur zwischen StartDrawing und StopDrawing. Rückgabe #False, wenn der Bildspeicher nicht erreichbar ist.
+Procedure.i ListeBildSchieben(hoehe.i, y0.i, y1.i, roll.i)
+  Protected *p = DrawingBuffer(), zeile.i = DrawingBufferPitch(), von.i, nach.i, n.i = y1 - y0 - Abs(roll)
+  If *p = 0 Or zeile <= 0 Or n <= 0 : ProcedureReturn #False : EndIf
+  If roll > 0 : von = y0 + roll : nach = y0 : Else : von = y0 : nach = y0 - roll : EndIf
+  If DrawingBufferPixelFormat() & #PB_PixelFormat_ReversedY       ; Speicher läuft von unten nach oben
+    von = hoehe - von - n : nach = hoehe - nach - n
+  EndIf
+  MoveMemory(*p + von * zeile, *p + nach * zeile, n * zeile)
+  ProcedureReturn #True
+EndProcedure
+
+; nurRollen: Seit dem letzten Zeichnen hat sich höchstens der Rollstand geändert → Bild verschieben und nur den frei
+; gewordenen Streifen zeichnen. Passt etwas nicht (Größe, Hover, zu weit gerollt), wird voll gezeichnet.
+Procedure ListeZeichnen(*l.Liste, nurRollen.i = #False)
+  Protected S.d, i, y, z, xArt, xGr, xDat, ende, bg, fg, vg, ty, txt.s, k.String, sicht, korb, linie, rund, einzug, zh, th, zaehlO, zaehlD, zaehlL
+  Protected pos, roll, y0, y1, streifenY, streifenH, rand, nr.s
   Protected pfadText.s, fuss.s, ziel, rbH, rbY, pad, iconB, korbBytes.q, korbDateien.i
-  Protected sep.s, sepB, zusatz.s, zusatzB, maxB, startIdx, sx, sy, sw, j, gesB, barB, barH, barX, barY, barW, barFarbe, freiX
+  Protected band, bandText, bandPfad, bandH, syFett, letzteB, sep.s, sepB, zusatz.s, zusatzB, maxB, startIdx, sx, sy, sw, j, gesB, barB, barH, barX, barY, barW, barFarbe, freiX
   If Not IsGadget(*l\Gadget) : ProcedureReturn : EndIf
   If Not StartDrawing(CanvasOutput(*l\Gadget)) : ProcedureReturn : EndIf
   *l\Breite = OutputWidth()
@@ -339,81 +418,138 @@ Procedure ListeZeichnen(*l.Liste)
   S = *l\Breite / MaxD(1, GadgetWidth(*l\Gadget))
   If S < 1 : S = 1 : EndIf
   *l\S = S
-  DrawingFont(FontID(SchriftNormal))
+  If S <> LKurzMass : LKurzLeeren() : LKurzMass = S : EndIf      ; anderer Monitor-Maßstab: Breiten neu messen
+  LSchriftJetzt = 0
+  ListeSchrift(SchriftNormal\Id)
   ; Zeilenabstand wie Original: kompakt / normal / bequem
   If LKompakt : pad = Int(2 * S) : ElseIf LBequem : pad = Int(10 * S) : Else : pad = Int(6 * S) : EndIf
   *l\ZeileH = TextHeight("Ägy") + pad
-  *l\PfadH = IIfI(LPfadzeile, TextHeight("Ägy") + Int(6 * S), 0)
+  *l\PfadH = IIfI(LPfadzeile, TextHeight("Ägy") + Int(IIfI(ThemaDeutlich, 12, 6) * S), 0)
   *l\KopfH = IIfI(LKoepfe, TextHeight("Ägy") + Int(4 * S), 0)
   *l\FussH = IIfI(LFusszeile, TextHeight("Ägy") + Int(4 * S), 0)
   *l\RollB = Int(9 * S)
   LHeute = Date()
-  *l\Oben = ClampI(*l\Oben, 0, MaxI(0, *l\Anzahl - ListeSichtZeilen(*l)))
+  i = MaxI(0, *l\Anzahl - ListeSichtZeilen(*l))
+  If *l\Oben >= i Or *l\Versatz >= *l\ZeileH : *l\Oben = ClampI(*l\Oben, 0, i) : *l\Versatz = 0 : EndIf
   ListeSpalten(*l, @xArt, @xGr, @xDat, @ende)
 
   bg = IIfI(*l\Aktiv, Farbe\Liste, Farbe\ListeInaktiv)
-  Box(0, 0, *l\Breite, *l\Hoehe, bg)
+  linie = ThemaMischen(bg, Farbe\Trenner, 0.38)          ; ruhige Trennlinien
+  pos = *l\Oben * *l\ZeileH + *l\Versatz
+  y0 = *l\PfadH + *l\KopfH : y1 = *l\Hoehe - *l\FussH
+  rand = IIfI(*l\Aktiv, 2, MaxI(1, Int(S)))                              ; der Rahmen wandert beim Rollen nicht mit
+  y0 = MaxI(rand, y0) : y1 = MinI(*l\Hoehe - rand, y1)
+  streifenY = *l\PfadH + *l\KopfH : streifenH = *l\Hoehe - *l\FussH - streifenY
+  roll = pos - *l\BildPos
+  If nurRollen And roll <> 0 And *l\Fehler = "" And *l\BildHover < 0 And *l\HoverZeile < 0 And *l\BildB = *l\Breite And *l\BildH = *l\Hoehe And Abs(roll) < (y1 - y0) / 2
+    nurRollen = ListeBildSchieben(*l\Hoehe, y0, y1, roll)
+  Else
+    nurRollen = #False
+  EndIf
+  *l\BildPos = pos : *l\BildB = *l\Breite : *l\BildH = *l\Hoehe : *l\BildHover = *l\HoverZeile
+  If nurRollen
+    If roll > 0 : streifenY = y1 - roll : streifenH = roll : Else : streifenY = y0 : streifenH = -roll : EndIf
+    Box(0, streifenY, *l\Breite, streifenH, bg)
+    Box(*l\Breite - *l\RollB, y0, *l\RollB, y1 - y0, bg)
+  Else
+    Box(0, 0, *l\Breite, *l\Hoehe, bg)
+  EndIf
   DrawingMode(#PB_2DDrawing_Transparent)
 
   ; Pfadleiste mit klickbaren Brotkrumen („~ › Projects › SimpliNcPB › src“)
   If *l\PfadH
-    Box(0, 0, *l\Breite, *l\PfadH, IIfI(*l\Aktiv, Farbe\PfadAktiv, Farbe\PfadInaktiv))
+    bandH = *l\PfadH
+    If ThemaDeutlich
+      band = IIfI(*l\Aktiv, Farbe\BandAktiv, Farbe\BandInaktiv)
+      bandText = IIfI(*l\Aktiv, Farbe\BandAktivText, Farbe\BandInaktivText)
+      bandPfad = IIfI(*l\Aktiv, Farbe\BandAktivPfad, Farbe\BandInaktivPfad)
+      bandH - Int(2 * S)                                   ; Fuge: trennt den Balken von der Cursorzeile darunter
+      Box(0, bandH, *l\Breite, *l\PfadH - bandH, Farbe\Fenster)
+    Else
+      band = IIfI(*l\Aktiv, ThemaMischen(Farbe\PfadAktiv, Farbe\Akzent, 0.18), ThemaMischen(Farbe\PfadInaktiv, Farbe\Linie, 0.45))
+      bandText = IIfI(*l\Aktiv, Farbe\Text, Farbe\TextGedimmt)
+      bandPfad = Farbe\TextGedimmt
+    EndIf
+    Box(0, 0, *l\Breite, bandH, band)
     ListePfadSegmenteBauen(*l)
-    DrawingFont(FontID(SchriftKlein))
+    ListeSchrift(SchriftFett\Id) : syFett = (bandH - TextHeight("Ägy")) / 2
+    ListeSchrift(SchriftKlein\Id)
     sep = " › " : sepB = TextWidth(sep)
+    sx = Int(8 * S) : sy = (bandH - TextHeight("Ägy")) / 2
+    If LNummern
+      ; Nummer wie in den Menüs („Fenster 2 (Mitte)“): oben 1, Mitte 2, unten 3
+      nr = StringField("1|3|2", *l\Seite + 1, "|")
+      If ThemaDeutlich : ListeSchrift(SchriftFett\Id) : EndIf
+      sw = TextWidth(nr)
+      If ThemaDeutlich
+        RoundBox(Int(5 * S), Int(3 * S), sw + Int(12 * S), bandH - Int(6 * S), Int(4 * S), Int(4 * S), bandText)
+        DrawText(Int(11 * S), syFett, nr, band)
+      Else
+        RoundBox(Int(5 * S), Int(3 * S), sw + Int(10 * S), bandH - Int(6 * S), Int(4 * S), Int(4 * S), IIfI(*l\Aktiv, Farbe\Akzent, Farbe\TextGedimmt))
+        DrawText(Int(10 * S), sy, nr, Farbe\Liste)
+      EndIf
+      ListeSchrift(SchriftKlein\Id)
+      sx = sw + Int(22 * S)
+    EndIf
     zusatz = ""
     If *l\Laedt And Not *l\LaedtStill : zusatz + "   · lädt …" : EndIf
     If *l\Filter <> "" : zusatz + "   · Filter: " + *l\Filter : EndIf
     zusatzB = IIfI(Bool(zusatz <> ""), TextWidth(zusatz), 0)
-    maxB = *l\Breite - Int(16 * S) - zusatzB
+    maxB = *l\Breite - sx - Int(8 * S) - zusatzB
     ; Prüfen, ob alle Segmente passen; sonst mittlere ab Index 1 ausblenden („~ › … › eltern › aktuell“)
-    gesB = 0
-    For j = 0 To *l\PfadSegAnzahl - 1
-      gesB + TextWidth(*l\PfadSeg(j)\Text)
-      If j < *l\PfadSegAnzahl - 1 : gesB + sepB : EndIf
+    letzteB = 0
+    If *l\PfadSegAnzahl > 0
+      If ThemaDeutlich : ListeSchrift(SchriftFett\Id) : EndIf          ; der Ordnername selbst größer und fett
+      letzteB = TextWidth(*l\PfadSeg(*l\PfadSegAnzahl - 1)\Text)
+      ListeSchrift(SchriftKlein\Id)
+    EndIf
+    gesB = letzteB
+    For j = 0 To *l\PfadSegAnzahl - 2
+      gesB + TextWidth(*l\PfadSeg(j)\Text) + sepB
     Next
     startIdx = 1
     If gesB > maxB And *l\PfadSegAnzahl > 2
       Protected festB = TextWidth(*l\PfadSeg(0)\Text) + sepB + TextWidth("…") + sepB
-      gesB = festB + TextWidth(*l\PfadSeg(*l\PfadSegAnzahl - 1)\Text)
+      gesB = festB + letzteB
       startIdx = *l\PfadSegAnzahl - 1
       While startIdx > 1 And gesB + sepB + TextWidth(*l\PfadSeg(startIdx - 1)\Text) <= maxB
         startIdx - 1
         gesB + sepB + TextWidth(*l\PfadSeg(startIdx)\Text)
       Wend
     EndIf
-    ClipOutput(0, 0, *l\Breite - Int(4 * S), *l\PfadH)
-    sx = Int(8 * S) : sy = (*l\PfadH - TextHeight("Ägy")) / 2
+    ClipOutput(0, 0, *l\Breite - Int(4 * S), bandH)
     For j = 0 To *l\PfadSegAnzahl - 1
       *l\PfadSeg(j)\X1 = 0 : *l\PfadSeg(j)\X2 = 0
     Next
     For j = 0 To *l\PfadSegAnzahl - 1
       If j > 0 And j < startIdx
         If j = 1
-          DrawText(sx, sy, sep, Farbe\TextGedimmt) : sx + sepB
-          DrawText(sx, sy, "…", Farbe\TextGedimmt) : sx + TextWidth("…")
+          DrawText(sx, sy, sep, bandPfad) : sx + sepB
+          DrawText(sx, sy, "…", bandPfad) : sx + TextWidth("…")
         EndIf
         Continue
       EndIf
       If j > 0
-        DrawText(sx, sy, sep, Farbe\TextGedimmt) : sx + sepB
+        DrawText(sx, sy, sep, bandPfad) : sx + sepB
       EndIf
-      sw = TextWidth(*l\PfadSeg(j)\Text)
+      ty = sy : fg = bandPfad : sw = TextWidth(*l\PfadSeg(j)\Text)
+      If j = *l\PfadSegAnzahl - 1
+        sw = letzteB : fg = bandText
+        If ThemaDeutlich : ty = syFett : ListeSchrift(SchriftFett\Id) : EndIf
+      EndIf
       *l\PfadSeg(j)\X1 = sx - Int(2 * S)
       *l\PfadSeg(j)\X2 = sx + sw + Int(2 * S)
       If j = *l\PfadHover And *l\PfadSeg(j)\Ziel <> ""
-        RoundBox(sx - Int(3 * S), Int(2 * S), sw + Int(6 * S), *l\PfadH - Int(4 * S), Int(3 * S), Int(3 * S), Farbe\Hover)
-        DrawText(sx, sy, *l\PfadSeg(j)\Text, Farbe\Akzent)
-      ElseIf j = *l\PfadSegAnzahl - 1 And *l\Aktiv
-        DrawText(sx, sy, *l\PfadSeg(j)\Text, Farbe\Text)
-      Else
-        DrawText(sx, sy, *l\PfadSeg(j)\Text, IIfI(*l\Aktiv, Farbe\TextGedimmt, Farbe\TextGedimmt))
+        RoundBox(sx - Int(3 * S), Int(2 * S), sw + Int(6 * S), bandH - Int(4 * S), Int(3 * S), Int(3 * S), Farbe\Hover)
+        fg = Farbe\Akzent
       EndIf
+      DrawText(sx, ty, *l\PfadSeg(j)\Text, fg)
+      ListeSchrift(SchriftKlein\Id)
       sx + sw
     Next
     *l\PfadEndeX = sx
     If zusatz <> ""
-      DrawText(sx, sy, zusatz, Farbe\TextGedimmt)
+      DrawText(sx, sy, zusatz, bandPfad)
     EndIf
     UnclipOutput()
   Else
@@ -454,14 +590,18 @@ Procedure ListeZeichnen(*l.Liste)
   ; Zeilen
   y = *l\PfadH + *l\KopfH
   sicht = ListeSichtZeilen(*l)
-  ClipOutput(0, y, *l\Breite - *l\RollB, sicht * *l\ZeileH + *l\ZeileH)
+  ListeSchrift(SchriftNormal\Id)
+  th = TextHeight("Ä")
+  ClipOutput(0, streifenY, *l\Breite - *l\RollB, MaxI(1, streifenH))
   If *l\Fehler <> ""
-    DrawingFont(FontID(SchriftNormal))
     DrawText(Int(12 * S), y + Int(10 * S), "⚠ " + *l\Fehler, Farbe\Fehler)
     y + *l\ZeileH + Int(10 * S)
   EndIf
-  For i = *l\Oben To MinI(*l\Anzahl - 1, *l\Oben + sicht)
-    z = y + (i - *l\Oben) * *l\ZeileH
+  rund = Int(4 * S) : einzug = Int(3 * S)
+  zh = *l\ZeileH - 1
+  For i = *l\Oben To MinI(*l\Anzahl - 1, *l\Oben + sicht + 1)
+    z = y + (i - *l\Oben) * *l\ZeileH - *l\Versatz
+    If z + *l\ZeileH <= streifenY Or z >= streifenY + streifenH : Continue : EndIf
     korb = Bool(*l\Zeile(i)\Typ <> #Typ_Hoch And FindMapElement(*l\Korb(), ListeEintragPfad(*l, @*l\Zeile(i))))
     If *l\Zeile(i)\Typ = #Typ_Ordner Or *l\Zeile(i)\Typ = #Typ_Hoch
       fg = IIfI(LOrdnerHervorheben, Farbe\Ordner, Farbe\Datei)
@@ -470,24 +610,28 @@ Procedure ListeZeichnen(*l.Liste)
     EndIf
     vg = Farbe\TextGedimmt
     If korb
-      Box(0, z, *l\Breite - *l\RollB, *l\ZeileH, Farbe\Markiert)
+      RoundBox(einzug, z, *l\Breite - *l\RollB - 2 * einzug, zh, rund, rund, Farbe\Markiert)
       fg = Farbe\MarkiertText : vg = Farbe\MarkiertText
     ElseIf i = *l\Cursor
       If *l\Aktiv
-        Box(0, z, *l\Breite - *l\RollB, *l\ZeileH, Farbe\Cursor)
+        RoundBox(einzug, z, *l\Breite - *l\RollB - 2 * einzug, zh, rund, rund, Farbe\Cursor)
         fg = Farbe\CursorText : vg = Farbe\CursorText
       Else
         DrawingMode(#PB_2DDrawing_Outlined)
-        Box(0, z, *l\Breite - *l\RollB, *l\ZeileH, Farbe\Cursor)
+        RoundBox(einzug, z, *l\Breite - *l\RollB - 2 * einzug, zh, rund, rund, Farbe\Cursor)
         DrawingMode(#PB_2DDrawing_Transparent)
       EndIf
-    EndIf
-    Line(0, z + *l\ZeileH - 1, *l\Breite - *l\RollB, 1, Farbe\Trenner)
-    ty = z + (*l\ZeileH - TextHeight("Ä")) / 2
-    If (*l\Zeile(i)\Typ = #Typ_Ordner And LOrdnerFett) Or (*l\Zeile(i)\Typ <> #Typ_Ordner And *l\Zeile(i)\Typ <> #Typ_Hoch And LDateienFett)
-      DrawingFont(FontID(SchriftFett))
     Else
-      DrawingFont(FontID(SchriftNormal))
+      If i = *l\HoverZeile
+        RoundBox(einzug, z, *l\Breite - *l\RollB - 2 * einzug, zh, rund, rund, ThemaMischen(bg, Farbe\Hover, 0.6))
+      EndIf
+      Line(einzug, z + *l\ZeileH - 1, *l\Breite - *l\RollB - 2 * einzug, 1, linie)
+    EndIf
+    ty = z + (*l\ZeileH - th) / 2
+    If (*l\Zeile(i)\Typ = #Typ_Ordner And LOrdnerFett) Or (*l\Zeile(i)\Typ <> #Typ_Ordner And *l\Zeile(i)\Typ <> #Typ_Hoch And LDateienFett)
+      ListeSchrift(SchriftFett\Id)
+    Else
+      ListeSchrift(SchriftNormal\Id)
     EndIf
     ; Häkchen bei Markierten
     iconB = IIfI(LKompakt, 14, #L_IconB)
@@ -495,23 +639,23 @@ Procedure ListeZeichnen(*l.Liste)
     ListeIcon(Int(16 * S), z, *l\ZeileH, *l\Zeile(i)\Typ, fg, S)
     ListeTextKurz(*l\Zeile(i)\Name, xArt - Int((16 + iconB + 8) * S), @k)
     DrawText(Int((16 + iconB + 4) * S), ty, k\s, fg)
-    DrawingFont(FontID(SchriftNormal))
+    ListeSchrift(SchriftNormal\Id)
     If *l\Zeile(i)\Typ <> #Typ_Hoch
       If LZeigeArt
         ListeTextKurz(EtrArt(@*l\Zeile(i)), xGr - xArt - Int(10 * S), @k)
         DrawText(xArt + Int(6 * S), ty, k\s, vg)
       EndIf
       If LZeigeGroesse
-        ; wie Original P-14: Ordner „?“, App „—“, Datei Größe
+        ; Ordner: leer statt „?“ (Mike 22.12.2026, vorher wie Original P-14), App „—“, Datei Größe
         If *l\Zeile(i)\Typ = #Typ_Ordner
-          txt = "?"
+          txt = ""
         ElseIf *l\Zeile(i)\App
           txt = "—"
         Else
           txt = FmtGroesse(*l\Zeile(i)\Groesse)
         EndIf
         ListeTextKurz(txt, xDat - xGr - Int(14 * S), @k)
-        DrawText(xDat - Int(8 * S) - TextWidth(k\s), ty, k\s, vg)
+        If k\s <> "" : DrawText(xDat - Int(8 * S) - LKurzBreite, ty, k\s, vg) : EndIf
       EndIf
       If LZeigeDatum
         ListeTextKurz(FmtDatum(*l\Zeile(i)\Datum, LHeute), ende - xDat - Int(12 * S), @k)
@@ -524,7 +668,7 @@ Procedure ListeZeichnen(*l.Liste)
   ; Rollbalken
   If *l\Anzahl > sicht
     rbH = MaxI(Int(24 * S), (sicht * (*l\Hoehe - *l\PfadH - *l\KopfH - *l\FussH)) / *l\Anzahl)
-    rbY = *l\PfadH + *l\KopfH + ((*l\Hoehe - *l\PfadH - *l\KopfH - *l\FussH - rbH) * *l\Oben) / MaxI(1, *l\Anzahl - sicht)
+    rbY = *l\PfadH + *l\KopfH + ((*l\Hoehe - *l\PfadH - *l\KopfH - *l\FussH - rbH) * (*l\Oben * *l\ZeileH + *l\Versatz)) / MaxI(1, (*l\Anzahl - sicht) * *l\ZeileH)
     RoundBox(*l\Breite - *l\RollB + Int(2 * S), rbY, *l\RollB - Int(4 * S), rbH, Int(3 * S), Int(3 * S), Farbe\Rollbalken)
   EndIf
 
@@ -546,7 +690,7 @@ Procedure ListeZeichnen(*l.Liste)
       ziel = MapSize(*l\Korb()) - ListeKorbSichtbar(*l)
       If ziel > 0 : fuss + " (" + Str(ziel) + " hier nicht sichtbar)" : EndIf
     EndIf
-    DrawingFont(FontID(SchriftKlein))
+    ListeSchrift(SchriftKlein\Id)
     DrawText(Int(8 * S), y + (*l\FussH - TextHeight(fuss)) / 2, fuss, Farbe\TextGedimmt)
     If *l\Aktiv And LFreiText <> ""
       barB = Int(58 * S) : barH = Int(7 * S)
@@ -574,12 +718,10 @@ Procedure ListeZeichnen(*l.Liste)
     EndIf
   EndIf
 
-  ; Rahmen der aktiven Seite
-  If *l\Aktiv
-    DrawingMode(#PB_2DDrawing_Outlined)
-    Box(0, 0, *l\Breite, *l\Hoehe, Farbe\Rahmen)
-    Box(1, 1, *l\Breite - 2, *l\Hoehe - 2, Farbe\Rahmen)
-  EndIf
+  ; Rahmen: aktive Seite in Akzentfarbe, die anderen dezent – so bleibt jedes Fenster als Fläche erkennbar
+  DrawingMode(#PB_2DDrawing_Outlined)
+  fg = IIfI(*l\Aktiv, Farbe\Rahmen, ThemaMischen(Farbe\Linie, Farbe\TextGedimmt, IIfD(ThemaDeutlich, 0.5, 0.25)))
+  For i = 0 To rand - 1 : Box(i, i, *l\Breite - 2 * i, *l\Hoehe - 2 * i, fg) : Next
   StopDrawing()
 EndProcedure
 
@@ -607,7 +749,8 @@ Procedure.i ListeZeileBei(*l.Liste, y.i)
   Protected oben = *l\PfadH + *l\KopfH
   If y < oben Or y >= *l\Hoehe - *l\FussH Or *l\ZeileH <= 0 : ProcedureReturn -1 : EndIf
   If *l\Fehler <> "" : oben + *l\ZeileH + Int(10 * *l\S) : EndIf
-  ProcedureReturn *l\Oben + (y - oben) / *l\ZeileH
+  If y < oben : ProcedureReturn -1 : EndIf
+  ProcedureReturn *l\Oben + (y - oben + *l\Versatz) / *l\ZeileH
 EndProcedure
 
 ; Spaltengrenze nahe x (Pixel): 1 = Name|Art, 2 = Art|Größe, 3 = Größe|Datum; 0 = keine
@@ -650,8 +793,9 @@ Procedure.i ListeBewegung(*l.Liste, mx.i, my.i)
   Protected d, a, b, zeile, sicht = ListeSichtZeilen(*l), S.d = *l\S
   If S <= 0 : S = 1 : EndIf
       If *l\ZiehRollen
-    d = ((my - *l\ZiehRollY) * *l\Anzahl) / MaxI(1, *l\Hoehe - *l\PfadH - *l\KopfH - *l\FussH)
-    *l\Oben = ClampI(*l\ZiehRollOben + d, 0, MaxI(0, *l\Anzahl - sicht))
+    a = MaxI(1, *l\Hoehe - *l\PfadH - *l\KopfH - *l\FussH)
+    d = ((my - *l\ZiehRollY) * *l\Anzahl * *l\ZeileH) / a
+    AnoRollenAuf(*l\ZiehRollOben + d, *l\ZeileH, *l\Anzahl, a, @*l\Oben, @*l\Versatz)
     *l\Cursor = ClampI(*l\Cursor, *l\Oben, MinI(*l\Anzahl - 1, *l\Oben + sicht - 1))
     ProcedureReturn #LA_Neuzeichnen
   EndIf
@@ -708,7 +852,7 @@ Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
       EndIf
       ; Rollbalken
       If mx >= *l\Breite - *l\RollB And my > *l\PfadH + *l\KopfH And my < *l\Hoehe - *l\FussH
-        *l\ZiehRollen = #True : *l\ZiehRollY = my : *l\ZiehRollOben = *l\Oben
+        *l\ZiehRollen = #True : *l\ZiehRollY = my : *l\ZiehRollOben = *l\Oben * *l\ZeileH + *l\Versatz
         ProcedureReturn IIfI(*l\Aktiv, #LA_Nichts, #LA_Aktivieren)
       EndIf
       ; Spaltenkopf: Grenze ziehen oder Sortierklick (bei Loslassen)
@@ -770,14 +914,22 @@ Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
         Else
           SetGadgetAttribute(*l\Gadget, #PB_Canvas_Cursor, #PB_Cursor_Default)
         EndIf
-        If *l\PfadHover <> -1 : *l\PfadHover = -1 : ProcedureReturn #LA_Neuzeichnen : EndIf
+        zeile = ListeZeileBei(*l, my)
+        If mx < 0 Or mx >= *l\Breite - *l\RollB Or zeile >= *l\Anzahl : zeile = -1 : EndIf
+        If *l\PfadHover <> -1 Or zeile <> *l\HoverZeile
+          *l\PfadHover = -1 : *l\HoverZeile = zeile
+          ProcedureReturn #LA_Neuzeichnen
+        EndIf
         ProcedureReturn #LA_Nichts
       EndIf
       ListeMaus(*l, fenster, @mx, @my)
       ProcedureReturn ListeBewegung(*l, mx, my)
 
     Case #PB_EventType_MouseLeave
-      If *l\PfadHover <> -1 : *l\PfadHover = -1 : ProcedureReturn #LA_Neuzeichnen : EndIf
+      If *l\PfadHover <> -1 Or *l\HoverZeile <> -1
+        *l\PfadHover = -1 : *l\HoverZeile = -1
+        ProcedureReturn #LA_Neuzeichnen
+      EndIf
       ProcedureReturn #LA_Nichts
 
     Case #PB_EventType_LeftButtonUp
@@ -816,7 +968,7 @@ Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
       If zeile >= 0 And zeile < *l\Anzahl : *l\Cursor = zeile : *l\KontextZeile = zeile : EndIf
       ProcedureReturn #LA_Kontext
 
-    Case #PB_EventType_MouseWheel
+    Case #PB_EventType_MouseWheel                          ; macOS: läuft über MacRadHandler (pixelgenau), nicht hier
       d = GetGadgetAttribute(*l\Gadget, #PB_Canvas_WheelDelta)
       *l\Oben = ClampI(*l\Oben - d * 3, 0, MaxI(0, *l\Anzahl - sicht))
       ; Cursor bleibt, wo er ist (kann aus dem Bild laufen) – ListeCursorZeigen erst bei Tastatur
@@ -848,6 +1000,7 @@ Procedure ListeNeu(*l.Liste, gadget.i, seite.i)
   *l\KopfKlickSpalte = -1
   *l\ZiehKandidat = -1
   *l\PfadHover = -1
+  *l\HoverZeile = -1
   *l\MausEinheit = -1
   *l\SortAuf = #True
   *l\S = 1

@@ -37,6 +37,10 @@ Global LeserHalt.i                  ; Haltesignal beim Beenden
 Global LeserFenster.i = -1          ; Fenster für PostEvent
 Global Dim LeserNummer.i(2)         ; aktuelle Auftragsnummer je Seite (0 = links, 1 = rechts)
 Prototype.s LeserSignaturProto(pfad.s)
+Prototype.s LeserCacheTextProto(*a)
+Prototype LeserCacheSchreibenProto(pfad.s, text.s)
+Global LeserCacheText.LeserCacheTextProto            ; vom Hauptprogramm gesetzt (cache.pbi), läuft im Lese-Thread
+Global LeserCacheSchreiben.LeserCacheSchreibenProto
 Global LeserSignatur.LeserSignaturProto  ; vom Hauptprogramm gesetzt (beobachter.pbi SignaturBilden)
 
 Procedure LeserZaehlen(delta.i)
@@ -146,14 +150,22 @@ Procedure LeserLesen(*a.LeseAuftrag)
 EndProcedure
 
 Procedure LeserThread(*a.LeseAuftrag)
-  Protected start.q = ElapsedMilliseconds()
+  Protected start.q = ElapsedMilliseconds(), pfad.s, text.s, merken.i
   If LeserSignatur : *a\Signatur = LeserSignatur(*a\Pfad) : EndIf     ; vor dem Lesen: nichts geht verloren
   LeserLesen(*a)
   *a\DauerMs = ElapsedMilliseconds() - start
   If LeserHalt
-    FreeStructure(*a)                       ; niemand wartet mehr darauf
+    FreeStructure(*a)                       ; niemand wartet mehr darauf (evtl. nur halb gelesen: nie merken)
   Else
+    ; Schnappschuss für den Cache hier vorbereiten und NACH der Übergabe schreiben: Das hielt sonst die Oberfläche an
+    ; (20.000 Einträge: 34 ms). Ab PostEvent gehört *a dem Hauptthread, darum vorher Text und Pfad kopieren.
+    If *a\Fehler = "" And LeserCacheText And LeserCacheSchreiben
+      merken = #True
+      pfad = *a\Pfad
+      text = LeserCacheText(*a)
+    EndIf
     PostEvent(#Ereignis_OrdnerGelesen, LeserFenster, 0, 0, *a)
+    If merken : LeserCacheSchreiben(pfad, text) : EndIf
   EndIf
   LeserZaehlen(-1)
 EndProcedure

@@ -15,7 +15,7 @@ Structure Einstellungen
   Version.i                 ; Formatversion dieser Datei
   PfadLinks.s
   PfadRechts.s
-  AktivRechts.i
+  AktivRechts.i             ; aktive Seite: 0 links/oben, 1 rechts/unten, 2 Mitte
   SortLinksSpalte.i
   SortLinksAuf.i
   SortRechtsSpalte.i
@@ -74,6 +74,18 @@ Structure Einstellungen
   PfadMitte.s               ; middle_path
   SortMitteSpalte.i
   SortMitteAuf.i
+  FensterQuerB.i            ; Fenstergröße vor dem Wechsel auf einen Hochkant-Monitor (0 = unbekannt)
+  FensterQuerH.i
+  TeilungDreiOben.d         ; drei Fenster untereinander: Anteil oben und Mitte (Rest unten)
+  TeilungDreiMitte.d
+  PfadBeiDrei.i             ; Pfadzeile bei drei Fenstern auch dann zeigen, wenn Pfadzeilen sonst aus sind
+  HoehenHandHalten.i        ; von Hand gezogene Höhe gilt bis zum nächsten Ordnerwechsel (bei HoehenAnpassen)
+  VorschauX.i               ; Vorschaufenster (B = 0: noch nie geöffnet)
+  VorschauY.i
+  VorschauB.i
+  VorschauH.i
+  VorschauFenster.i         ; 0 = über alle Dateifenster, 1 = eigenes Fenster, 2 = an der Stelle eines Dateifensters
+  FensterDeutlich.i         ; Barrierefreiheit: Dateifenster deutlich voneinander abheben (Karten, kräftige Kopfzeile, mehr Abstand)
 EndStructure
 
 #Einst_Version = 1
@@ -115,6 +127,11 @@ Procedure EinstStandard(*e.Einstellungen)
   *e\Terminal = "terminal"
   *e\PfadMitte = GetHomeDirectory()
   *e\SortMitteAuf = #True
+  *e\TeilungDreiOben = 1.0 / 3
+  *e\TeilungDreiMitte = 1.0 / 3
+  *e\PfadBeiDrei = #True
+  *e\HoehenHandHalten = #True
+  *e\FensterDeutlich = #True
 EndProcedure
 
 ; Ordner der Einstellungen (mit abschließendem /), wird bei Bedarf angelegt.
