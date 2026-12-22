@@ -2,7 +2,7 @@
 
 **Für die nächste Instanz:** Diese Datei ist die vollständige Übergabe. Danach lesen: `FUNKTIONSLISTE.md` (Soll),
 `git log --oneline | head -20` (Ist) und das Wiki `~/Projects/Wissen/programmieren/purebasic/README.md`
-(Werkzeug `pb`, Fallen). Stand: **22.12.2026, Version 0.5.2**, letzter Bearbeiter Claude.
+(Werkzeug `pb`, Fallen). Stand: **22.12.2026, Version 0.5.4**, letzter Bearbeiter Claude.
 
 ## Auftrag (Mike, wörtlich)
 - 20.12.2026: „erstelle dafür ein Verzeichnis … und ich würde gerne diesen Dateimanager umgesetzt haben mit allen
@@ -43,10 +43,10 @@ und `STUFE2_ENTWURF.md`.
 ## Start, Bauen, Prüfen
 - **Versionsnummer:** Vor jedem Bau, den Mike bekommt, `#VERSION$` erhöhen (Mike, 20.12.2026: „damit ich sehe, ob neue Version oder nicht“). Kleine Korrekturen erhöhen die letzte Stelle.
 - **Bauen & Starten (Mike, 21.12.2026: „baue immer neue app … und starte auch zum ausprobieren“):** `./build.sh` baut `build/SimpliNC PB.app` (mit `-da`, Bundle-ID, Version, Erlaubnistexte aus `simplinc_pb.info.plist`, App-Icon `assets/SimpliNC-PB.icns`, ad-hoc signiert) und kopiert das fertige Bundle direkt nach `./SimpliNC PB.app`. Danach laufende Alt-Instanz beenden und `open "./SimpliNC PB.app"` starten. Läuft schon eine Instanz, auch eine aus der IDE als `/tmp/PureBasic.0.app`, meldet die App zu Recht „läuft bereits“ (Sperre `~/Library/Application Support/SimpliNC PB/instanz.lock`).
-- **Unit-Tests:** `for f in tests/test_*.pb; do pb test $f; done`. Das sind **204 Tests**: Motor 44, Archive 19, Einträge 18, Anordnung 15, Format 13, Tempo 13,
+- **Unit-Tests:** `for f in tests/test_*.pb; do pb test $f; done`. Das sind **230 Tests**: Motor 44, Archive 19, Einträge 18, Anordnung 15, Fehlerprotokoll 9, Fensterlage 9, Filterverlauf 8, Format 13, Tempo 13,
   Vorschau 13, Härtung 11, Einstellungen 9, Pfade 9, posix 9, Git 8, git-Aufruf 8, Ordnergrößen 8, Orte 6, Rauch 1. Alle laufen in
   Wegwerf-Ordnern; die Motor-Tests hängen kurz eine RAM-Disk ein.
-- **GUI-Selbsttest:** `./tests/selbsttest.sh`, 158 Prüfungen. Er baut die App und bedient sie selbst in einem Wegwerf-Ordner
+- **GUI-Selbsttest:** `./tests/selbsttest.sh`, 180 Prüfungen. Er baut die App und bedient sie selbst in einem Wegwerf-Ordner
   mit Wegwerf-Einstellungen: Navigation, Sortieren, Filter, Korb, Anordnung, Einstellungen, Cache, Kopieren, Konflikt,
   Verschieben, Papierkorb, Packen, Auspacken, automatisches Aktualisieren, keine Reste, Vorschau, Knöpfe, Symbole, Archive,
   Ziehen, Git-Stand, Ordnergrößen.
@@ -98,12 +98,14 @@ tests/                      PureUnit-Tests + selbsttest.sh
 FUNKTIONSLISTE.md           Soll: 475 Funktionen des Originals mit Fundstellen + Abgleich (Stand 0.3.0!)
 ```
 
-## Stand (0.5.2)
+## Stand (0.5.4)
 **Neu seit 0.4.23** (Selbsttest und Tests, nicht alles von Hand erprobt):
 - 0.4.24: selbst gezeichnete Knöpfe und Vektorsymbole (auch Seitenleiste).
 - 0.4.25: Datei- und Programmsymbole vom System, abschaltbar; ZIP, 7z, TAR, tar.gz, tar.bz2 mit Enter wie ein Ordner, nur lesend; herauskopieren, ansehen, öffnen; abschaltbar.
 - 0.4.26: beim Ziehen Zielrahmen und „Verschieben/Kopieren nach …“, Ordner springt nach 1 s auf; aus Archiven nur innerhalb der App ziehen.
 - 0.4.27: Git-Stand in der Fußzeile mit Menü (fetch, pull --ff-only, stash), abschaltbar; Ordnergrößen im Hintergrund, ab Werk aus.
+- 0.5.4: Auf dem Hochkant-Monitor reagierten die gezeichneten Knöpfe nicht (seit 0.4.24) und Fensterlagen lagen 700 Punkte daneben. PureBasic rechnet y nach dem Monitor mit dem Fokus um. Lagen nur noch über `MacFensterY`/`MacFensterSetzen`; `tests/fensterlage_pruefen.sh` verbietet die alten Aufrufe. **Tests im Hintergrund zeigen solche Fehler nicht**, die App muss dafür vorn sein.
+- 0.5.3: Dialoge liegen immer ganz auf dem Monitor des Hauptfensters; Schnellfilter mit Verlauf, grauem Vorschlag und „beim Verlassen zurücksetzen“; Fehlerprotokoll; Meldungen in der Fußzeile des aktiven Fensters; Cursor auf der ersten angekommenen Datei; Tooltip für gekürzte Namen; Liste rollt beim Umschalt+Ziehen am Rand mit; Laufwerke und Orte werden im Hintergrund gelesen.
 - 0.5.2: Start etwa doppelt so schnell (`MacAufbau` in `mac.pbi`): Bis das Fenster zu sehen ist, werden keine Anfragen von Hilfsprogrammen mit Bedienungshilfen-Zugriff bearbeitet.
 - 0.5.1: Vorschau mit Zoom-Knöpfen (−, +, Einpassen, Breite), Spreizen auf dem Trackpad, Cmd + Mausrad, seitlichem Rollen; Knopf „Eigenes Fenster“ / „Ins Hauptfenster“.
 - 0.5.0: Linux vorbereitet (`posix_linux.pbi`, `linux.pbi`). Dort **noch nie übersetzt**, nur die PureBasic-Syntax auf dem Mac geprüft.
@@ -141,16 +143,14 @@ Abschnitt 11 aktualisieren). Bekannt offen sind:
 1. **Mike-Abnahme**, vor allem Drag&Drop (Zielrahmen, federnde Ordner), Archive, Git-Menü, Spalten und Dialoge.
 
 **Priorität 2 – sichtbarer Unterschied im Alltag:**
-- **Statuszeile** (F-06) statt Meldung im Titel, dazu alle Statusmeldungen des Originals (Pfad kopiert,
-  Lesezeichen gesetzt, Auswerfen …). Rückgängig-Meldungen (H-10).
+- ~~Statuszeile (F-06) statt Meldung im Titel~~ in 0.5.3 bewusst in der Fußzeile des aktiven Fensters statt als eigene
+  Zeile (nichts springt). Offen: restliche Statusmeldungen des Originals, Rückgängig-Meldungen (H-10).
 - **Seitenleiste:**
   - Autobreite 100–420 px (F-110, F-111, S-20, S-21)
   - Orte umsortieren per Ziehen (F-04)
-  - Orte im Hintergrund mit Zeitlimit gegen hängende Laufwerke (S-06, S-07, K-97)
+  - ~~Orte im Hintergrund (S-06, S-07, K-97)~~ 0.5.3: eigener Thread ohne Zeitlimit; hängt er, bleibt die letzte Liste stehen
 - **Filter:**
-  - Verlauf mit 20 Einträgen und grauem Vorschlag (F-106, S-27 bis S-29)
-  - Return springt in die Liste, Esc leert (F-108)
-  - Modus „leave“ (P-77)
+  - ~~Verlauf mit grauem Vorschlag, Return, Esc, Modus „leave“ (F-106, F-108, S-27 bis S-29, P-77)~~ 0.5.3
   - klickbarer Hinweis „Filter „x“ · n von m ✕“ (P-62)
 - **Stern- bzw. Orte-Menü wie Original** (M-28, M-29, S-19): alle Orte, Cloud, Laufwerke, Favoriten,
   „★ Lesezeichen entfernen“.
@@ -163,27 +163,26 @@ Abschnitt 11 aktualisieren). Bekannt offen sind:
 - **Info-Dialog wie Original** (D-11, A-20, A-02, D-12): Format, erste Markierung, Ordnergröße im Info-Dialog im Hintergrund statt 2-s-Grenze.
 - **Editor-Knopf ohne Datei:** ungespeicherter neuer Text statt einer angelegten Datei; Editor-Wahl beim Knopf (A-03, K-88).
 - **Liste:**
-  - Tooltip für abgeschnittene Namen (P-45)
-  - Auto-Scroll beim Umschalt-Ziehen am Rand (P-48)
+  - ~~Tooltip für abgeschnittene Namen (P-45), Auto-Scroll beim Umschalt-Ziehen (P-48)~~ 0.5.3
   - ~~Schrumpf-Automatik der Spalten bis 44 px (P-25)~~ erledigt in 0.4.5, mit bewusster Abweichung: Der Name
     behält die halbe Listenbreite (höchstens 140), im Original schrumpft er bis 56. Mike kann „wie Original“ verlangen:
     dann `#Ano_NameSoll` in `src/kern/anordnung.pbi` auf 56 setzen und die Tests anpassen.
   - Zählertext wie Original (P-73)
   - Zeilenhöhe +7, mindestens 26 (P-43)
-  - Cursor nach einem Auftrag auf die erste angekommene Datei (H-13, K-42)
+  - ~~Cursor nach einem Auftrag auf die erste angekommene Datei (H-13, K-42)~~ 0.5.3
   - Spalten-Formel für paarweises Ziehen gegen das Original prüfen (P-21)
 - **Mittelsteg:** Knopfgrößen wie im Original (F-30b), Trennlinien (F-30a), Fenster-Mindestbreite 320 (F-22).
 - Ausnahmen beim Seitenwechsel (F-80).
 
 **Priorität 3:** etwa 155 kleinere Punkte (Optik, seltene Optionen) in `FUNKTIONSLISTE.md` Abschnitt 11, darunter:
 - ~~**dynamische Fensterhöhen** (Entwickler-Einstellung, `auto_fit_panel_heights`)~~ erledigt in 0.4.6 (`AnoHoehenPassen` nach F-29, `StapelhoehenNachziehen`)
-- **Fehlerprotokoll** (`error_logging`, 5 Tage)
+- ~~Fehlerprotokoll (`error_logging`, 5 Tage)~~ 0.5.3
 
 **Bekannte Eigenheiten:**
 - Archive im Archiv erst herauskopieren; `.tar.xz` und RAR lassen sich nicht wie ein Ordner öffnen.
 - TAR-Link-Erkennung fehlt; nur für ZIP wird das Zentralverzeichnis ausgewertet.
 - RAR wird mit 7zz in einen neuen Unterordner ausgepackt, weil 7zz sonst überschreiben würde.
-- Meldungen erscheinen 4–5 s im Fenstertitel.
+- Meldungen erscheinen 4–5 s in der Fußzeile des aktiven Fensters; ohne Fußzeile im Fenstertitel.
 - Ruckel-/Streifenprüfung nur per **Video** (`screencapture -v`, Einzelbilder mit ffmpeg, helle Spalten zählen). Einzelfotos frischen die Anzeige vorher auf und zeigen den Fehler nicht.
 
 ## Sackgassen und Erkenntnisse (Einzelheiten im Wiki PROBLEME.md)
@@ -258,3 +257,5 @@ Abschnitt 11 aktualisieren). Bekannt offen sind:
 - 22.12.2026 · Claude · 0.5.1 · Vorschau: Zoom-Knöpfe, Trackpad-Spreizen, Knopf für das eigene Fenster; README und Bilder erneuert (Fotomodus blendet Laufwerke und Dienste des Rechners aus).
 - 22.12.2026 · Claude · 0.5.2 · Start beschleunigt (0,57 → 0,24 s), Messwerte im README unter gleichen Bedingungen neu erhoben.
 - 22.12.2026 · Claude · 0.5.2 · README ehrlicher: nur noch gleich gemessene Vergleiche, Speicher „etwa gleich“ samt Spitzen; überholtes Vergleichs-PDF entfernt (in der Git-Historie bis `d8f69c0`).
+- 22.12.2026 · Claude (Tests: Sonnet) · 0.5.3 · Dialoge auf dem richtigen Monitor, wirkungslose Einstellungen verdrahtet, Meldungen in der Fußzeile, Orte im Hintergrund. Nicht committet.
+- 22.12.2026 · Claude · 0.5.4 · Knöpfe und Fensterlagen auf dem Hochkant-Monitor (Mikes Meldung; 0.5.3 hatte nur einen Nebenfall behoben). Nicht committet.

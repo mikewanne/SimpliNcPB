@@ -21,6 +21,10 @@ EndStructure
 Global NewList FragenOffen.i()     ; *Auftrag mit offener Frage (Dialog nacheinander)
 Global DialogOffen.i
 Global NachAbschlussSchliessen.i
+; Nach dem Kopieren/Verschieben: Cursor auf die erste angekommene Datei (Original H-13), sobald kein Auftrag mehr läuft
+Global Dim AnkunftName.s(2), Dim AnkunftOrdner.s(2)
+Global NewMap AnkunftVorher.s()           ; Auftrag → Cursorzeile des aktiven Fensters beim Einreihen
+Global NewMap AnkunftUnklar.i()           ; Auftrag → Konfliktfrage gestellt, der Name am Ziel kann anders sein
 Global Meldung.s, MeldungBis.q      ; kurze Meldung im Titel (Original: Statuszeile)
 Global AuftragFensterAusgeblendet.i
 Global AuftragScrollY.i, AuftragGesamtH.i, AuftragCanvasS.d = 1.0
@@ -82,6 +86,28 @@ Procedure.i ArcSperre(pfad.s)
   ProcedureReturn #True
 EndProcedure
 
+Procedure.s AnkunftStand()
+  If Seite(Aktiv)\Cursor < 0 Or Seite(Aktiv)\Cursor >= Seite(Aktiv)\Anzahl : ProcedureReturn Seite(Aktiv)\Pfad : EndIf
+  ProcedureReturn Seite(Aktiv)\Pfad + #LF$ + Seite(Aktiv)\Zeile(Seite(Aktiv)\Cursor)\Name
+EndProcedure
+
+; Fertiger Auftrag: Welche Datei soll in welchem Fenster gezeigt werden? Im aktiven Fenster nur, wenn der Cursor dort seit dem
+; Einreihen nicht bewegt wurde – sonst arbeitet gerade jemand damit.
+Procedure AnkunftMerken(*a.Auftrag)
+  Protected i, name.s, id.s = Str(*a\Id), vorher.s, unklar
+  If FindMapElement(AnkunftVorher(), id) : vorher = AnkunftVorher() : DeleteMapElement(AnkunftVorher()) : EndIf
+  If FindMapElement(AnkunftUnklar(), id) : unklar = #True : DeleteMapElement(AnkunftUnklar()) : EndIf
+  If *a\Status <> #St_Fertig Or *a\Uebersprungen Or (*a\Art <> #Art_Kopieren And *a\Art <> #Art_Verschieben) : ProcedureReturn : EndIf
+  If FirstElement(*a\Rueck()) : name = PfadName(StringField(*a\Rueck(), 1, Chr(9)))          ; wirklicher Name am Ziel
+  ElseIf Not unklar And FirstElement(*a\Quellen()) : name = PfadName(*a\Quellen()) : EndIf
+  If name = "" : ProcedureReturn : EndIf
+  For i = 0 To 2
+    If AnkunftName(i) <> "" Or Not SeiteSichtbar(i) Or PfadNormal(Seite(i)\Pfad) <> PfadNormal(*a\ZielOrdner) : Continue : EndIf
+    If i = Aktiv And AnkunftStand() <> vorher : Continue : EndIf
+    AnkunftName(i) = name : AnkunftOrdner(i) = PfadNormal(*a\ZielOrdner)
+  Next
+EndProcedure
+
 ; Legt den Auftrag an. Einträge aus Archiven werden ausgepackt (je Archiv ein Auftrag), alle übrigen laufen wie immer.
 ; Rückgabe #False: nichts angelegt, die Meldung sagt warum.
 Procedure.i AuftragPlanen(art.i, ziel.s, List q.s())
@@ -108,7 +134,7 @@ Procedure.i AuftragPlanen(art.i, ziel.s, List q.s())
       If ArcTeilen(q(), @a, @i) And a\s = MapKey(archive()) And i\s <> "" : *a\Auswahl(AuftragNfc(i\s)) = 1 : EndIf
     Next
   Next
-  If ListSize(echt()) : AuftragNeu(art, ziel, echt()) : EndIf
+  If ListSize(echt()) : *a = AuftragNeu(art, ziel, echt()) : AnkunftVorher(Str(*a\Id)) = AnkunftStand() : EndIf
   ProcedureReturn #True
 EndProcedure
 
@@ -307,7 +333,10 @@ Procedure AktionTitel()
   Next
   UnlockMutex(AuftragMutex)
   Titel()
-  If Meldung <> "" And ElapsedMilliseconds() < MeldungBis
+  Protected neu.s
+  If Meldung <> "" And ElapsedMilliseconds() < MeldungBis And LFusszeile And Not VsAlle() And SeiteSichtbar(Aktiv) : neu = Meldung : EndIf
+  If neu <> LMeldung : LMeldung = neu : ListeZeichnen(@Seite(Aktiv)) : EndIf
+  If neu = "" And Meldung <> "" And ElapsedMilliseconds() < MeldungBis        ; keine Fußzeile zu sehen: im Titel
     SetWindowTitle(#Fenster, #APPNAME$ + " " + #VERSION$ + "  —  " + Meldung)
   EndIf
   KnopfSperren(#G_Stop, Bool(n = 0)) : KnopfBetonen(#G_Auftraege, Bool(n > 0))
@@ -607,9 +636,14 @@ Procedure AuftraegeFensterOeffnen(aktivieren.i = #True)
     ProcedureReturn
   EndIf
   Protected x = WindowX(#Fenster) + MaxI(20, (WindowWidth(#Fenster) - 620) / 2)
-  Protected y = WindowY(#Fenster) + 46
+  Protected y = MacFensterY(#Fenster) + 46
+  Protected sicht.AnoRahmen, hoch
+  If MacSchirm(#Fenster, @sicht, @hoch) <> ""                    ; ganz auf den Monitor des Hauptfensters, Platz zum Wachsen
+    x = MaxI(sicht\X, MinI(x, sicht\X + sicht\B - 620)) : y = MaxI(sicht\Y, MinI(y, sicht\Y + sicht\H - 420))
+  EndIf
   AuftragLetzteZielH = 0
   OpenWindow(#Fenster_Auftraege, x, y, 620, 168, #APPNAME$ + " — Aufträge & Fortschritt", #PB_Window_SystemMenu | #PB_Window_SizeGadget, WindowID(#Fenster))
+  MacFensterSetzen(#Fenster_Auftraege, x, y)
   WindowBounds(#Fenster_Auftraege, 520, 124, #PB_Ignore, #PB_Ignore)
   CanvasGadget(#G_ACanvas, 0, 0, 620, 128)
   CheckBoxGadget(#G_ANacheinander, 10, 138, 210, 22, "Nacheinander (Warteschlange)")
@@ -757,6 +791,7 @@ Procedure FragenAbarbeiten()
     DialogOffen = #True
     Select *f\Art
       Case #F_Konflikt
+        AnkunftUnklar(Str(*a\Id)) = #True
         DialogKonflikt(*f)
       Case #F_Platz
         *f\Antwort = IIfI(Bool(DialogWahl("Wenig Platz am Ziel", *f\Text + #LF$ + #LF$ + "Trotzdem beginnen? Bei vollem Ziel bleibt die gerade kopierte Datei unvollständig nicht liegen.", "Trotzdem", "Abbrechen") = 1), #A_Ja, #A_Abbrechen)
@@ -950,12 +985,19 @@ EndProcedure
 Procedure MeldungZeigen(text.s, ms.i = 4000)
   Meldung = text : MeldungBis = ElapsedMilliseconds() + ms
   AddWindowTimer(#Fenster, 3, ms)
+  AktionTitel()
 EndProcedure
 
 Declare KontextLetzteMerken(*a.Auftrag)
 Procedure AktionAuftragFertig(*a.Auftrag)
   Protected i, z.s = PfadNormal(*a\ZielOrdner)
   KontextLetzteMerken(*a)
+  AnkunftMerken(*a)
+  If ProtokollAn
+    LockMutex(AuftragMutex)
+    ForEach *a\Probleme() : ProtokollFehler(AktionArtText(*a\Art), *a\Probleme()) : Next
+    UnlockMutex(AuftragMutex)
+  EndIf
   If *a\KopiertStattVerschoben : MeldungZeigen("Anderes Laufwerk: kopiert statt verschoben.") : EndIf
   AuftraegePlanen()
   If AuftraegeAktiv() = 0 And *a\Status = #St_Fertig And Not Selbsttest
@@ -967,6 +1009,10 @@ Procedure AktionAuftragFertig(*a.Auftrag)
   AuftraegeFuellen(#True)
   If AuftraegeAktiv() = 0
     AlleAktualisieren()
+    For i = 0 To 2
+      If AnkunftName(i) <> "" And SeiteSichtbar(i) And PfadNormal(Seite(i)\Pfad) = AnkunftOrdner(i) : Gehe(i, Seite(i)\Pfad, AnkunftName(i)) : EndIf
+      AnkunftName(i) = "" : AnkunftOrdner(i) = ""
+    Next
     FreiStarten(Seite(Aktiv)\Pfad)
     If NachAbschlussSchliessen : Beenden = #True : EndIf
   Else

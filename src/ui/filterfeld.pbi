@@ -1,0 +1,100 @@
+﻿; filterfeld.pbi – Tasten und grauer Vorschlag im Schnellfilter (Original P-77, F-108, S-27, S-28) · Claude, 22.12.2026
+; Return: Vorschlag übernehmen, sonst in die Liste · → am Textende: Vorschlag übernehmen · ↓: in die Liste · Esc: leeren.
+; Die Tasten gelten nur, solange das Feld den Fokus hat (sonst fehlten sie der Liste und der Pfadeingabe).
+Global FilterFokus.i, FilterTipp.s, FilterRechtsAn.i
+
+Procedure FilterTippZeigen()
+  Protected text.s = GetGadgetText(#G_Filter), x, frei, breite.d
+  FilterTipp = ""
+  If FilterFokus : FilterTipp = FilterVorschlag(Einst\FilterVerlauf(), text) : EndIf
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    Protected feld = GadgetID(#G_Filter), schreiber, wahl.NSRangeX, groesse.NSSize
+    If FilterTipp <> ""
+      schreiber = CocoaMessage(0, feld, "currentEditor")
+      If schreiber
+        CocoaMessage(@wahl, schreiber, "selectedRange")
+        If wahl\length > 0 Or wahl\location < Len(text) : FilterTipp = "" : EndIf        ; nur mit der Schreibmarke am Ende
+      EndIf
+      CocoaMessage(@groesse, CocoaMessage(0, feld, "attributedStringValue"), "size")
+      breite = groesse\width
+    EndIf
+  CompilerElse
+    breite = 8 * Len(text)
+  CompilerEndIf
+  x = GadgetX(#G_Filter) + 3 + Int(Round(breite, #PB_Round_Nearest)) : frei = GadgetX(#G_Filter) + GadgetWidth(#G_Filter) - 6 - x
+  If FilterTipp <> "" And frei >= 12
+    SetGadgetText(#G_FilterTipp, Mid(FilterTipp, Len(text) + 1))
+    ResizeGadget(#G_FilterTipp, x, GadgetY(#G_Filter) + 4, frei, GadgetHeight(#G_Filter) - 8)
+    HideGadget(#G_FilterTipp, #False)
+  Else
+    HideGadget(#G_FilterTipp, #True)
+  EndIf
+  If Bool(FilterTipp <> "") <> FilterRechtsAn                       ; → nur abfangen, wenn es etwas zu übernehmen gibt
+    FilterRechtsAn = Bool(FilterTipp <> "")
+    If FilterRechtsAn : AddKeyboardShortcut(#Fenster, #PB_Shortcut_Right, #MP_FilterRechts) : Else : RemoveKeyboardShortcut(#Fenster, #PB_Shortcut_Right) : EndIf
+  EndIf
+EndProcedure
+
+Procedure FilterAnwenden()
+  Seite(Aktiv)\Filter = GetGadgetText(#G_Filter)
+  ListeSichtBauen(@Seite(Aktiv))
+  ListeZeichnen(@Seite(Aktiv))
+  StapelhoehenNachziehen()
+EndProcedure
+
+Procedure FilterTasten(an.i)
+  FilterFokus = an
+  If an
+    AddKeyboardShortcut(#Fenster, #PB_Shortcut_Return, #MP_FilterReturn)
+    AddKeyboardShortcut(#Fenster, #PB_Shortcut_Escape, #MP_FilterEsc)
+    AddKeyboardShortcut(#Fenster, #PB_Shortcut_Down, #MP_FilterRunter)
+  Else
+    RemoveKeyboardShortcut(#Fenster, #PB_Shortcut_Down)
+    If PfadEingabeSeite < 0                                         ; die Pfadeingabe hat Return und Esc inzwischen selbst belegt
+      RemoveKeyboardShortcut(#Fenster, #PB_Shortcut_Return) : RemoveKeyboardShortcut(#Fenster, #PB_Shortcut_Escape)
+    EndIf
+  EndIf
+  FilterTippZeigen()
+EndProcedure
+
+Procedure FilterEreignis(typ.i)
+  Select typ
+    Case #PB_EventType_Change : FilterAnwenden() : FilterTippZeigen()
+    Case #PB_EventType_Focus : FilterTasten(#True)
+    Case #PB_EventType_LostFocus : FilterTasten(#False)
+  EndSelect
+EndProcedure
+
+Procedure FilterVorschlagNehmen()
+  If FilterTipp = "" : ProcedureReturn : EndIf
+  SetGadgetText(#G_Filter, FilterTipp)
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    Protected schreiber = CocoaMessage(0, GadgetID(#G_Filter), "currentEditor")
+    If schreiber : CocoaMessage(0, schreiber, "moveToEndOfDocument:", 0) : EndIf
+  CompilerEndIf
+  FilterMerken(Einst\FilterVerlauf(), FilterTipp)
+  FilterAnwenden() : FilterTippZeigen()
+EndProcedure
+
+Procedure FilterInDieListe()
+  FilterMerken(Einst\FilterVerlauf(), GetGadgetText(#G_Filter))
+  FokusListe()
+EndProcedure
+
+Procedure FilterReturn()
+  If FilterTipp <> "" : FilterVorschlagNehmen() : Else : FilterInDieListe() : EndIf
+EndProcedure
+
+Procedure FilterEsc()
+  If GetGadgetText(#G_Filter) = "" : FokusListe() : ProcedureReturn : EndIf
+  SetGadgetText(#G_Filter, "")
+  FilterAnwenden() : FilterTippZeigen()
+EndProcedure
+
+; Einstellung „Beim Verlassen zurücksetzen“: eine andere App ist nach vorn gekommen
+Procedure FilterAlleZuruecksetzen()
+  Protected s
+  For s = 0 To 2
+    If Seite(s)\Filter <> "" : FilterZuruecksetzen(s) : ListeZeichnen(@Seite(s)) : EndIf
+  Next
+EndProcedure

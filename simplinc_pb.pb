@@ -3,7 +3,7 @@
 ; Ziel: genauer Ersatz für SimpliNC (nur macOS). Dateiaktionen laufen im Hintergrund (src/kern/auftraege.pbi).
 EnableExplicit
 
-#VERSION$ = "0.5.2"
+#VERSION$ = "0.5.4"
 #APPNAME$ = "SimpliNC PB"
 
 XIncludeFile "src/werkzeugkasten.pbi"
@@ -28,6 +28,8 @@ XIncludeFile "src/plattform/mac.pbi"
 XIncludeFile "src/kern/git.pbi"
 XIncludeFile "src/kern/gitlauf.pbi"
 XIncludeFile "src/kern/groessen.pbi"
+XIncludeFile "src/kern/protokoll.pbi"
+XIncludeFile "src/kern/filterverlauf.pbi"
 XIncludeFile "src/ui/thema.pbi"
 XIncludeFile "src/ui/symbole.pbi"
 XIncludeFile "src/ui/knoepfe.pbi"
@@ -88,6 +90,7 @@ Enumeration Gadgets
   #E_Auto
   #E_Schliessen
   #E_Hinweis
+  #G_FilterTipp                ; grauer Rest des Filter-Vorschlags
 EndEnumeration
 
 Enumeration Menues
@@ -147,6 +150,10 @@ Enumeration MenuePunkte 100
   #MP_VorOeffnen
   #MP_VorSpeichern
   #MP_VorDrucken
+  #MP_FilterReturn
+  #MP_FilterEsc
+  #MP_FilterRunter
+  #MP_FilterRechts
 EndEnumeration
 #MP_Favorit = 1000          ; + Index
 #MP_FavoritWeg = 2000       ; + Index
@@ -331,6 +338,7 @@ Procedure EinstUebernehmenListe()
   LOrdnerGroessen = Einst\OrdnerGroessen
   LKoepfe = Einst\ZeigeSpaltenkoepfe : LPfadzeile = Einst\ZeigePfadzeilen : LFusszeile = Einst\ZeigeFusszeilen
   AuftragSchonend = Einst\Schonend
+  ProtokollSetzen(Einst\Fehlerprotokoll, EinstProtokollOrdner())
   LKurzLeeren()                                          ; neue Schrift: gemerkte Textbreiten verwerfen
   SchriftFreigeben(@SchriftLeiste)
   If Einst\SeitenleisteSchrift > 0
@@ -353,7 +361,7 @@ EndProcedure
 Procedure Speichern()
   EinstAusListe()
   If GetWindowState(#Fenster) = #PB_Window_Normal
-    Einst\FensterX = WindowX(#Fenster) : Einst\FensterY = WindowY(#Fenster)
+    Einst\FensterX = WindowX(#Fenster) : Einst\FensterY = MacFensterY(#Fenster)
     Einst\FensterB = WindowWidth(#Fenster) : Einst\FensterH = WindowHeight(#Fenster)
   EndIf
   EinstSpeichern(@Einst)
@@ -363,15 +371,49 @@ Procedure.i FotoModus()                                  ; nur mit Wegwerf-Konfi
   ProcedureReturn Bool(GetEnvironmentVariable("SIMPLINC_PB_FOTO") <> "" And GetEnvironmentVariable("SIMPLINC_PB_CONFIG_DIR") <> "")
 EndProcedure
 
-Procedure OrteNeu()
-  ClearList(Leiste\Orte())
-  OrtLaufwerke(Leiste\Orte())
-  OrtStandard(Leiste\Orte())
+; --- Seitenleiste: Laufwerke und Orte ---
+; Ob ein Ordner da ist, wird in einem Thread geprüft: Ein hängendes Netz- oder Cloud-Laufwerk hält die Oberfläche nicht an.
+; Es läuft höchstens ein Thread; solange er hängt, bleibt die letzte bekannte Liste stehen. Favoriten kommen ungeprüft dazu.
+#Ereignis_Orte = #PB_Event_FirstCustomValue + 42            ; EventData() = *OrteAuftrag
+Structure OrteAuftrag
+  List Orte.Ort()
+  Sig.s
+  AltSig.s
+  NurWennNeu.i                                            ; nur sammeln, wenn sich die Laufwerke geändert haben
+  Unveraendert.i
+  TestWarten.i                                            ; nur Selbsttest: so viele ms „hängen“
+EndStructure
+Global NewList OrteStand.Ort()
+Global OrteLaeuft.i, OrteNochmal.i, OrteTestWarten.i
+
+Procedure OrteSammeln(*o.OrteAuftrag)
+  *o\Sig = OrtLaufwerkeSignatur()
+  If *o\NurWennNeu And *o\Sig = *o\AltSig : *o\Unveraendert = #True : ProcedureReturn : EndIf
+  OrtLaufwerke(*o\Orte())
+  OrtStandard(*o\Orte())
+EndProcedure
+
+Procedure OrteThread(*o.OrteAuftrag)
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    Protected pool = CocoaMessage(0, 0, "NSAutoreleasePool new")
+  CompilerEndIf
+  If *o\TestWarten : Delay(*o\TestWarten) : EndIf
+  OrteSammeln(*o)
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    CocoaMessage(0, pool, "drain")
+  CompilerEndIf
+  If LeserHalt : FreeStructure(*o) : Else : PostEvent(#Ereignis_Orte, #Fenster, 0, 0, *o) : EndIf
+  LeserZaehlen(-1)
+EndProcedure
+
+Procedure OrteAnzeigen()
+  CopyList(OrteStand(), Leiste\Orte())
   If FotoModus()                                         ; Bilder für die Doku: keine Laufwerke und Dienste dieses Rechners
     ForEach Leiste\Orte()
       If (Leiste\Orte()\Gruppe = #Gruppe_Laufwerke And Leiste\Orte()\Pfad <> "/") Or FindString("|Sync (Syncthing)|Dropbox|", "|" + Leiste\Orte()\Name + "|") : DeleteElement(Leiste\Orte()) : EndIf
     Next
   EndIf
+  LastElement(Leiste\Orte())
   ForEach Einst\Lesezeichen()
     AddElement(Leiste\Orte())
     Leiste\Orte()\Name = Einst\Lesezeichen()\Name
@@ -379,8 +421,48 @@ Procedure OrteNeu()
     Leiste\Orte()\Gruppe = #Gruppe_Favoriten
   Next
   Leiste\AktuellerPfad = Seite(Aktiv)\Pfad
-  LetzteLaufwerkSig = OrtLaufwerkeSignatur()
   LeisteZeichnen(@Leiste)
+EndProcedure
+
+Procedure OrteStarten(nurWennNeu.i)
+  Protected *o.OrteAuftrag
+  If OrteLaeuft
+    If Not nurWennNeu : OrteNochmal = #True : EndIf
+    ProcedureReturn
+  EndIf
+  *o = AllocateStructure(OrteAuftrag)
+  *o\NurWennNeu = nurWennNeu : *o\AltSig = LetzteLaufwerkSig : *o\TestWarten = OrteTestWarten
+  LeserZaehlen(1) : OrteLaeuft = #True
+  If CreateThread(@OrteThread(), *o) = 0 : LeserZaehlen(-1) : OrteLaeuft = #False : FreeStructure(*o) : EndIf
+EndProcedure
+
+Procedure OrteFertig(*o.OrteAuftrag)
+  OrteLaeuft = #False
+  If Not *o\Unveraendert
+    CopyList(*o\Orte(), OrteStand()) : LetzteLaufwerkSig = *o\Sig
+    OrteAnzeigen()
+  EndIf
+  FreeStructure(*o)
+  If OrteNochmal : OrteNochmal = #False : OrteStarten(#False) : EndIf
+EndProcedure
+
+Procedure OrteNeu()
+  Protected o.OrteAuftrag
+  If FotoModus()                                         ; Doku-Bilder: Liste muss sofort vollständig sein
+    OrteSammeln(@o) : CopyList(o\Orte(), OrteStand()) : LetzteLaufwerkSig = o\Sig
+  Else
+    OrteStarten(#False)
+  EndIf
+  OrteAnzeigen()
+EndProcedure
+
+; --- Schnellfilter merken und zurücksetzen ---
+Procedure FilterZuruecksetzen(s.i, merken.i = #True)
+  If Seite(s)\Filter = "" : ProcedureReturn : EndIf
+  If merken : FilterMerken(Einst\FilterVerlauf(), Seite(s)\Filter) : EndIf
+  Seite(s)\Filter = ""
+  If s = Aktiv : SetGadgetText(#G_Filter, "") : HideGadget(#G_FilterTipp, #True) : EndIf
+  ListeSichtBauen(@Seite(s))
 EndProcedure
 
 Declare.i GitGehoertDazu(s.i, pfad.s)
@@ -395,8 +477,7 @@ Procedure Gehe(s.i, pfad.s, cursorName.s = "", zeigen.i = #True)
   If pfad = "" : pfad = "/" : EndIf
   If VsAlle() And Seite(s)\Pfad <> "" And PfadNormal(Seite(s)\Pfad) <> pfad : VsSchliessen() : EndIf     ; den neuen Ordner auch zeigen
   If PfadNormal(Seite(s)\Pfad) <> pfad
-    Seite(s)\Filter = ""
-    If s = Aktiv : SetGadgetText(#G_Filter, "") : EndIf
+    FilterZuruecksetzen(s)
     Seite(s)\Oben = 0 : Seite(s)\Versatz = 0
     HoehenVonHand = 0                              ; neuer Ordner: Höhen wieder dem Inhalt anpassen
     CursorZeigen(s) = #True                        ; neuer Ordner: nach dem Laden Cursorzeile ins Bild holen
@@ -511,6 +592,7 @@ Declare Anordnen()
 ; Nur umschalten, ohne Listen zu zeichnen und ohne den Tastaturfokus zu setzen
 Procedure SeiteUmschalten(s.i)
   ClearMap(Seite(Aktiv)\Korb())          ; wie SimpliNC: Korb der verlassenen Seite leeren
+  If s <> Aktiv And Einst\FilterModus = "leave" : FilterZuruecksetzen(Aktiv) : EndIf
   Seite(Aktiv)\Aktiv = #False
   Aktiv = s
   Seite(Aktiv)\Aktiv = #True
@@ -665,6 +747,9 @@ Procedure PfadEingabeOeffnen(s.i)
     CocoaMessage(0, GadgetID(#G_PfadEingabe), "selectText:", 0)
   CompilerEndIf
 EndProcedure
+
+Declare StapelhoehenNachziehen()
+XIncludeFile "src/ui/filterfeld.pbi"
 
 Procedure PfadEingabeBestaetigen()
   Protected s = PfadEingabeSeite, roh.s, ziel.s
@@ -1144,6 +1229,10 @@ Procedure MenueEreignis(m.i)
         MeldungZeigen("Erst mit der Leertaste die Vorschau öffnen.") : AktionTitel()
       ElseIf m = #MP_VorSpeichern : VsSpeichernDialog() : Else : VsDruckenDialog() : EndIf
     Case #MP_PfadEingabeOk : PfadEingabeBestaetigen()
+    Case #MP_FilterReturn : FilterReturn()
+    Case #MP_FilterEsc : FilterEsc()
+    Case #MP_FilterRunter : FilterInDieListe()
+    Case #MP_FilterRechts : FilterVorschlagNehmen()
     Case #MP_PfadEingabeAbbruch : PfadEingabeSchliessen()
     Case #MP_LeisteAktiv
       If Leiste\KontextPfad <> "" : Gehe(Aktiv, Leiste\KontextPfad) : EndIf
@@ -1688,6 +1777,7 @@ EndProcedure
 Procedure OrdnerGelesen(*a.LeseAuftrag)
   Protected s = *a\Seite
   If LeserAktuell(*a)
+    If *a\Fehler <> "" And *a\Fehler <> Seite(s)\Fehler : ProtokollFehler("Ordner lesen", *a\Pfad + " – " + *a\Fehler) : EndIf    ; nur beim ersten Mal
     ListeUebernehmen(@Seite(s), *a, Ausstehend(s))
     If CursorZeigen(s) : ListeCursorZeigen(@Seite(s)) : CursorZeigen(s) = #False : EndIf
     SigBasis(s) = *a\Signatur                      ; Signatur aus demselben Lauf = Basis (Original K-83)
@@ -1770,11 +1860,11 @@ Procedure SchirmPruefen()
     If GetWindowState(#Fenster) <> #PB_Window_Normal : ProcedureReturn : EndIf
     kennung = MacSchirm(#Fenster, @sicht, @hoch)
     If kennung = "" Or kennung = SchirmKennung : ProcedureReturn : EndIf
-    f\X = WindowX(#Fenster) : f\Y = WindowY(#Fenster) : f\B = WindowWidth(#Fenster) : f\H = WindowHeight(#Fenster)
+    f\X = WindowX(#Fenster) : f\Y = MacFensterY(#Fenster) : f\B = WindowWidth(#Fenster) : f\H = WindowHeight(#Fenster)
     If SchirmKennung = "" : SchirmHoch = Bool(hoch And Einst\FensterQuerB > 0) : EndIf      ; Start auf dem Hochkant-Monitor
     SchirmKennung = kennung
     If AnoSchirmWechsel(SchirmHoch, hoch, @sicht, @f, @Einst\FensterQuerB, @Einst\FensterQuerH)
-      ResizeWindow(#Fenster, f\X, f\Y, f\B, f\H)
+      MacFensterSetzen(#Fenster, f\X, f\Y, f\B, f\H)
       Anordnen()
     EndIf
     SchirmHoch = hoch
@@ -1887,16 +1977,16 @@ Procedure SelbsttestMonitor()
     Next
     MacSchirm(#Fenster, @sicht, @hoch)
     If hochNr < 0 Or hoch : PrintN("  --   Monitorwechsel übersprungen (kein zweiter Hochkant-Monitor)") : ProcedureReturn : EndIf
-    ResizeWindow(#Fenster, 60, 60, 1200, 700)
+    MacFensterSetzen(#Fenster, 60, 60, 1200, 700)
     SchirmPruefen()
-    x0 = WindowX(#Fenster) : y0 = WindowY(#Fenster) : b0 = WindowWidth(#Fenster) : h0 = WindowHeight(#Fenster)
-    ResizeWindow(#Fenster, x, y, #PB_Ignore, #PB_Ignore)
+    x0 = WindowX(#Fenster) : y0 = MacFensterY(#Fenster) : b0 = WindowWidth(#Fenster) : h0 = WindowHeight(#Fenster)
+    MacFensterSetzen(#Fenster, x, y)
     SchirmPruefen()
     MacSchirm(#Fenster, @sicht, @hoch)
-    Pruefe(Bool(hoch And WindowX(#Fenster) = sicht\X And WindowWidth(#Fenster) = sicht\B), "Hochkant-Monitor: links angelegt, bis zum rechten Rand (x " + Str(WindowX(#Fenster)) + ", Breite " + Str(WindowWidth(#Fenster)) + " von " + Str(sicht\B) + ", y " + Str(WindowY(#Fenster)) + ")")
-    Pruefe(Bool(MacPunktAufSchirm(WindowX(#Fenster) + 60, WindowY(#Fenster) + 12)), "Hochkant-Monitor: Fensterlage wird beim nächsten Start erkannt")
+    Pruefe(Bool(hoch And WindowX(#Fenster) = sicht\X And WindowWidth(#Fenster) = sicht\B), "Hochkant-Monitor: links angelegt, bis zum rechten Rand (x " + Str(WindowX(#Fenster)) + ", Breite " + Str(WindowWidth(#Fenster)) + " von " + Str(sicht\B) + ", y " + Str(MacFensterY(#Fenster)) + ")")
+    Pruefe(Bool(MacPunktAufSchirm(WindowX(#Fenster) + 60, MacFensterY(#Fenster) + 12)), "Hochkant-Monitor: Fensterlage wird beim nächsten Start erkannt")
     Pruefe(Bool(Anordnung = #Anordnung_Unter), "Hochkant-Monitor: Seiten untereinander")
-    ResizeWindow(#Fenster, x0, y0, #PB_Ignore, #PB_Ignore)
+    MacFensterSetzen(#Fenster, x0, y0)
     SchirmPruefen()
     Pruefe(Bool(WindowWidth(#Fenster) = b0 And WindowHeight(#Fenster) = h0), "zurück auf Querformat: alte Größe " + Str(WindowWidth(#Fenster)) + "×" + Str(WindowHeight(#Fenster)))
     ResizeWindow(#Fenster, #PB_Ignore, #PB_Ignore, 1400, 760) : Anordnen()
@@ -1904,6 +1994,125 @@ Procedure SelbsttestMonitor()
 EndProcedure
 
 ; Drei Fenster untereinander und Ein-Fenster-Modus (22.12.2026). Zwischen den Schritten ist alles gelesen.
+; Echter Tastendruck über die Ereignisschleife von macOS (nicht nur der Aufruf der Prozedur)
+Declare.i SelbsttestFokus(g.i)
+CompilerIf #PB_Compiler_OS = #PB_OS_MacOS                 ; CocoaMessage nimmt nicht so viele Parameter
+  ImportC ""
+    SelbsttestTasteNeu.i(klasse.i, sel.i, typ.i, x.d, y.d, zusatz.i, zeit.d, fenster.i, umgebung.i, zeichen.i, zeichen2.i, wiederholt.b, code.w) As "_objc_msgSend"
+  EndImport
+CompilerEndIf
+Procedure SelbsttestTaste(code.i, zeichen.s)
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    Protected klasse = CocoaMessage(0, 0, "NSEvent class"), zeit.d, t = CocoaMessage(0, 0, "NSString stringWithString:$", @zeichen), ereignis, typ, app = CocoaMessage(0, 0, "NSApplication sharedApplication")
+    CocoaMessage(@zeit, CocoaMessage(0, 0, "NSProcessInfo processInfo"), "systemUptime")
+    For typ = 10 To 11
+      ereignis = SelbsttestTasteNeu(klasse, MacSelRegister("keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:"), typ, 0, 0, 0, zeit, CocoaMessage(0, WindowID(#Fenster), "windowNumber"), 0, t, t, #NO, code)
+      CocoaMessage(0, app, "postEvent:", ereignis, "atStart:", #NO)
+    Next
+  CompilerEndIf
+EndProcedure
+
+Global KleinWarten.q
+; Kleinigkeiten aus 0.5.3
+Procedure SelbsttestKlein(schritt.i, d.s)
+  Protected i, n, t.s, *l.Liste = @Seite(0), sicht.AnoRahmen, hoch, f
+  Static alt.i, laenge.i
+  Select schritt
+    Case 1
+      Einst\FensterAnzahl = 2 : Einst\FilterModus = "folder" : ManuellAnordnung = #Anordnung_Neben : ResizeWindow(#Fenster, #PB_Ignore, #PB_Ignore, 1300, 700) : Anordnen()
+      SeiteAktivieren(0) : Gehe(0, d) : Gehe(1, d + "/unter")
+    Case 2                                                 ; Meldung in der Fußzeile
+      MeldungZeigen("Probe-Meldung", 60000)
+      Pruefe(Bool(LMeldung = "Probe-Meldung" And FindString(GetWindowTitle(#Fenster), "Probe") = 0), "Meldung steht in der Fußzeile, nicht im Titel")
+      LFusszeile = #False : AktionTitel()
+      Pruefe(Bool(LMeldung = "" And FindString(GetWindowTitle(#Fenster), "Probe-Meldung")), "ohne Fußzeile steht sie im Titel")
+      LFusszeile = #True : Meldung = "" : AktionTitel()
+      Pruefe(Bool(LMeldung = "" And FindString(GetWindowTitle(#Fenster), "Probe") = 0), "danach ist sie wieder weg")
+      ; Rollen beim Umschalt-Ziehen
+      *l\Oben = 0 : *l\Versatz = 0 : ClearMap(*l\Korb())
+      Pruefe(Bool(ListeRandRollen(*l, *l\Hoehe - *l\FussH - 2) = 0), "ohne Markierziehen rollt am Rand nichts")
+      *l\ZiehMark = 1
+      For i = 1 To 5 : n + ListeRandRollen(*l, *l\Hoehe + 200) : Next
+      Pruefe(Bool(n = 5 And *l\Oben = 5 And MapSize(*l\Korb()) >= 4), "Umschalt-Ziehen unter den Rand: 5 Zeilen gerollt, " + Str(MapSize(*l\Korb())) + " markiert")
+      n = 0 : For i = 1 To 8 : n + ListeRandRollen(*l, -50) : Next
+      Pruefe(Bool(n = 5 And *l\Oben = 0), "nach oben genauso, am Anfang ist Schluss")
+      Pruefe(Bool(ListeRandRollen(*l, *l\Hoehe / 2) = 0), "in der Mitte rollt nichts")
+      *l\ZiehMark = -1 : ClearMap(*l\Korb()) : ListeZeichnen(*l)
+      ; Tooltip nur bei gekürztem Namen
+      t = *l\Zeile(2)\Name : *l\HoverZeile = 2 : ListeZeichnen(*l)
+      Pruefe(Bool(*l\TippJetzt = ""), "kurzer Name: kein Tooltip")
+      *l\Zeile(2)\Name = LSet("sehr langer Name ", 400, "x") : ListeZeichnen(*l)
+      Pruefe(Bool(*l\TippJetzt = *l\Zeile(2)\Name), "abgeschnittener Name steht ganz im Tooltip")
+      *l\Zeile(2)\Name = t : *l\HoverZeile = -1 : ListeZeichnen(*l)
+      Pruefe(Bool(*l\TippJetzt = ""), "Maus weg: Tooltip weg")
+      ; Filterverlauf vorbereiten, Feld bekommt den Fokus
+      ClearList(Einst\FilterVerlauf()) : FilterMerken(Einst\FilterVerlauf(), "datei055")
+      SetActiveWindow(#Fenster) : SetActiveGadget(#G_Filter)
+    Case 3
+      SelbsttestTaste(2, "d") : SelbsttestTaste(0, "a")
+    Case 4
+      Pruefe(Bool(GetGadgetText(#G_Filter) = "da" And FilterTipp = "datei055" And GetGadgetText(#G_FilterTipp) = "tei055"), "getippt „da“: grauer Vorschlag „tei055“ (" + GetGadgetText(#G_Filter) + "|" + GetGadgetText(#G_FilterTipp) + ")")
+      If GetEnvironmentVariable("SIMPLINC_PB_VORSCHAU_FOTO") <> ""
+        CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+          MacFensterFoto(#Fenster, GetEnvironmentVariable("SIMPLINC_PB_VORSCHAU_FOTO") + "-filter.png")
+        CompilerEndIf
+      EndIf
+      SelbsttestTaste(36, #CR$)
+    Case 5
+      Pruefe(Bool(GetGadgetText(#G_Filter) = "datei055" And Seite(0)\Filter = "datei055" And Seite(0)\Anzahl < 30 And FilterFokus), "Return übernimmt den Vorschlag und filtert (" + Str(Seite(0)\Anzahl) + " Zeilen)")
+      SelbsttestTaste(53, Chr(27))
+    Case 6
+      Pruefe(Bool(GetGadgetText(#G_Filter) = "" And Seite(0)\Filter = "" And Seite(0)\Anzahl > 500), "Esc leert den Filter (" + Str(Seite(0)\Anzahl) + " Zeilen)")
+      SetGadgetText(#G_Filter, "0555") : FilterEreignis(#PB_EventType_Change)
+      SelbsttestTaste(36, #CR$)
+    Case 7
+      Pruefe(Bool(SelbsttestFokus(#G_ListeL) And Not FilterFokus And FirstElement(Einst\FilterVerlauf()) And Einst\FilterVerlauf() = "0555"), "Return ohne Vorschlag: in die Liste, Muster gemerkt")
+      SeiteAktivieren(1)
+      Pruefe(Bool(Seite(0)\Filter = "0555"), "Einstellung „behalten“: Filter bleibt beim Fensterwechsel")
+      SeiteAktivieren(0)
+      Einst\FilterModus = "leave" : SeiteAktivieren(1)
+      Pruefe(Bool(Seite(0)\Filter = "" And Seite(0)\Anzahl > 500), "Einstellung „beim Verlassen zurücksetzen“: Filter ist weg")
+      SeiteAktivieren(0)
+      ; Kopieren: Cursor im Zielfenster auf die erste angekommene Datei
+      For i = 0 To Seite(0)\Anzahl - 1
+        If Seite(0)\Zeile(i)\Name = "datei0321.txt" Or Seite(0)\Zeile(i)\Name = "datei0322.txt" : ListeMarkSetzen(@Seite(0), i, #True) : EndIf
+      Next
+      Seite(1)\Cursor = 0 : AktionAuftrag(#Art_Kopieren)
+    Case 8
+      Pruefe(Bool(Seite(1)\Zeile(Seite(1)\Cursor)\Name = "datei0321.txt" Or Seite(1)\Zeile(Seite(1)\Cursor)\Name = "datei0322.txt"), "nach dem Kopieren steht der Cursor auf der angekommenen Datei (" + Seite(1)\Zeile(Seite(1)\Cursor)\Name + ")")
+      ; Fehlerprotokoll
+      ProtokollSetzen(#True, d + "/protokoll") : Gehe(1, d + "/gibt-es-nicht")
+    Case 9
+      f = ReadFile(#PB_Any, d + "/protokoll/fehler-" + FormatDate("%yyyy-%mm-%dd", Date()) + ".log")
+      If f : t = ReadString(f, #PB_UTF8) : CloseFile(f) : EndIf
+      Pruefe(Bool(FindString(t, "Ordner lesen: " + d + "/gibt-es-nicht")), "Fehlerprotokoll schreibt den Lesefehler (" + t + ")")
+      ProtokollSetzen(#False, "") : Gehe(1, d + "/unter")
+      ; Seitenleiste: hängendes Laufwerk hält nichts an
+      laenge = ListSize(Leiste\Orte())
+      OrteLaeuft = #False : OrteTestWarten = 1200 : KleinWarten = ElapsedMilliseconds()
+      OrteStarten(#False) : AddElement(Einst\Lesezeichen()) : Einst\Lesezeichen()\Name = "Probe-Favorit" : Einst\Lesezeichen()\Pfad = d
+      OrteNeu()
+      Pruefe(Bool(ElapsedMilliseconds() - KleinWarten < 100 And OrteLaeuft And OrteNochmal), "Laufwerk hängt: Oberfläche läuft weiter (" + Str(ElapsedMilliseconds() - KleinWarten) + " ms)")
+      Pruefe(Bool(ListSize(Leiste\Orte()) = laenge + 1), "neuer Favorit erscheint trotzdem sofort")
+      OrteTestWarten = 0
+    Case 10 To 18
+      If schritt = 18 : Pruefe(Bool(Not OrteLaeuft And Not OrteNochmal And ListSize(Leiste\Orte()) = laenge + 1), "danach ist die Seitenleiste vollständig (" + Str(ListSize(Leiste\Orte())) + " Orte)") : EndIf
+    Case 19                                                ; Dialog bleibt auf dem Monitor, auch wenn das Hauptfenster unten hinausragt
+      If MacSchirm(#Fenster, @sicht, @hoch) <> ""
+        i = WindowX(#Fenster) : n = MacFensterY(#Fenster)
+        CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+          Protected r.NSRect
+          CocoaMessage(@r, WindowID(#Fenster), "frame") : r\origin\y - 520
+          CocoaMessage(0, WindowID(#Fenster), "setFrame:@", @r, "display:", #YES)
+        CompilerEndIf
+        DialogOeffnen("Probe", 620, 640)
+        Pruefe(Bool(MacFensterY(#Fenster) > n + 300 And MacFensterY(#D_Fenster) >= sicht\Y And MacFensterY(#D_Fenster) + WindowHeight(#D_Fenster) <= sicht\Y + sicht\H + 2), "Hauptfenster ragt unten hinaus, Dialog bleibt ganz im Bild (" + Str(MacFensterY(#Fenster)) + " / " + Str(MacFensterY(#D_Fenster)) + ")")
+        DialogSchliessen()
+        MacFensterSetzen(#Fenster, i, n)
+      EndIf
+  EndSelect
+EndProcedure
+
 Procedure SelbsttestDrei(schritt.i, d.s)
   Protected yM, yR, yG, h, a.d, i
   Select schritt
@@ -2350,6 +2559,7 @@ Procedure SelbsttestVorschau(schritt.i, d.s)
       If GitProgramm() <> ""
         Pruefe(Bool(Seite(0)\GitText = "main ●2" And GitSeite(0)\Fern = "origin/main"), "Git-Stand im Unterordner: „" + Seite(0)\GitText + "“, Fern „" + GitSeite(0)\Fern + "“")
         Pruefe(Bool(Seite(1)\GitText = ""), "kein Git-Stand außerhalb des Projekts")
+        Meldung = "" : AktionTitel()                        ; eine laufende Meldung verdeckt den Git-Stand kurz
         ListeZeichnen(@Seite(0))
         Pruefe(Bool(Seite(0)\GitX2 > Seite(0)\GitX1 And ListeAufGit(@Seite(0), Seite(0)\GitX1 + 3, Seite(0)\Hoehe - 4) And Not ListeAufGit(@Seite(0), 4, Seite(0)\Hoehe - 4)), "Klickbereich in der Fußzeile")
         GitMenueSeite = 0 : GitMenueEreignis(#MP_GitBeiseite)
@@ -2556,6 +2766,9 @@ Procedure SelbsttestWeiter()
       If ProgramParameter(3) = "--dialoge" : AuftraegeFensterOeffnen() : EndIf
     Case 131 To 144, 146 To 166
       If ProgramParameter(2) <> "--zeigen" : SelbsttestVorschau(SelbsttestSchritt - 130, d) : EndIf
+    Case 167 To 186
+      If ProgramParameter(2) <> "--zeigen" And ProgramParameter(3) <> "--dialoge" : SelbsttestKlein(SelbsttestSchritt - 166, d) : EndIf
+      If SelbsttestSchritt = 175 And ProgramParameter(3) = "--dialoge" And IsWindow(#D_Fenster) : PostEvent(#PB_Event_CloseWindow, #D_Fenster, 0) : EndIf
     Case 145
       If ProgramParameter(3) = "--dialoge"
         CloseWindow(#Fenster_Auftraege)
@@ -2563,14 +2776,12 @@ Procedure SelbsttestWeiter()
         AuftragKonfliktFuellen(@f, d + "/datei0002.txt", d + "/unter/datei0001.txt")
         DialogOffen = #True : DialogKonflikt(@f) : DialogOffen = #False
       EndIf
-    Case 175
-      If ProgramParameter(3) = "--dialoge" And IsWindow(#D_Fenster) : PostEvent(#PB_Event_CloseWindow, #D_Fenster, 0) : EndIf
     Case 190
       If ProgramParameter(3) = "--dialoge"
         ResizeWindow(#Fenster, #PB_Ignore, #PB_Ignore, 760, 820) : Anordnen()
       EndIf
     Default
-      If SelbsttestSchritt >= IIfI(Bool(ProgramParameter(2) = "--zeigen"), 400, 167)
+      If SelbsttestSchritt >= IIfI(Bool(ProgramParameter(2) = "--zeigen"), 400, 187)
         PrintN(IIfS(Bool(SelbsttestFehler = 0), "SELBSTTEST BESTANDEN", "SELBSTTEST: " + Str(SelbsttestFehler) + " Fehler"))
         Beenden = #True
       EndIf
@@ -2622,6 +2833,11 @@ Procedure Starten()
   LeserFenster = #Fenster
   AuftragFenster = #Fenster
   DialogHaupt = #Fenster
+  KnopfFenster = #Fenster
+  If Not n                                     ; gespeicherte Lage genau setzen und ganz in den Monitor holen
+    MacFensterSetzen(#Fenster, x, y)
+    FensterInsBild(#Fenster)
+  EndIf
 
   CanvasGadget(#G_Leiste, 0, 0, 10, 10)
   CanvasGadget(#G_LeisteGriff, 0, 0, 5, 10)
@@ -2629,6 +2845,11 @@ Procedure Starten()
   SetGadgetAttribute(#G_Filter, #PB_String_MaximumLength, 200)
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
     CocoaMessage(0, GadgetID(#G_Filter), "setPlaceholderString:$", @"Filter …")
+  CompilerEndIf
+  TextGadget(#G_FilterTipp, 0, 0, 10, 10, "") : HideGadget(#G_FilterTipp, #True)
+  SetGadgetColor(#G_FilterTipp, #PB_Gadget_FrontColor, RGB(128, 128, 128))
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    CocoaMessage(0, GadgetID(#G_FilterTipp), "setDrawsBackground:", #NO)
   CompilerEndIf
   TextGadget(#G_Frei, 0, 0, 10, 10, "")
   CanvasGadget(#G_ListeL, 0, 0, 10, 10, #PB_Canvas_Keyboard)
@@ -2885,11 +3106,9 @@ Procedure Verarbeite(ev.i)
         EndIf
         ; Laufwerke live abgleichen (USB, DMG, Finder-gemountete NAS/Server erscheinen/verschwinden innerhalb 2 s)
         If Not Selbsttest And Not DialogOffen And GetWindowState(#Fenster) <> #PB_Window_Minimize
-          Protected lwSig.s = OrtLaufwerkeSignatur()
-          If lwSig <> LetzteLaufwerkSig
-            OrteNeu()
-          EndIf
+          OrteStarten(#True)
         EndIf
+        If Einst\FilterModus = "leave" And Not DialogOffen And Not Selbsttest And Not MacAppAktiv() : FilterAlleZuruecksetzen() : EndIf
         For g = 0 To 2                               ; stilles Neuladen dauert länger als 1 s → doch „lädt …“ zeigen
           If Seite(g)\Laedt And Seite(g)\LaedtStill And ElapsedMilliseconds() - Seite(g)\LaedtSeit > 1000
             Seite(g)\LaedtStill = #False : ListeZeichnen(@Seite(g))
@@ -2916,12 +3135,14 @@ Procedure Verarbeite(ev.i)
         Protected ab, *ab
         For ab = 0 To 2 : *ab = LeserAbholen(ab) : If *ab : OrdnerGelesen(*ab) : EndIf : Next
       EndIf
+    Case #Ereignis_Orte
+      OrteFertig(EventData())
     Case #Ereignis_FreiGelesen
       FreiGelesen(EventData())
     Case #Ereignis_ArchivDatei
       Protected *ad.ArchivDatei = EventData()
       ArchivZuletzt = *ad\Echt
-      If *ad\Fehler <> "" : MeldungZeigen("„" + PfadName(*ad\Pfad) + "“: " + ReplaceString(*ad\Fehler, #LF$, " "), 6000) : AktionTitel()
+      If *ad\Fehler <> "" : MeldungZeigen("„" + PfadName(*ad\Pfad) + "“: " + ReplaceString(*ad\Fehler, #LF$, " "), 6000) : ProtokollFehler("Archiv", *ad\Pfad + " – " + *ad\Fehler)
       ElseIf Not Selbsttest : MitStandardprogrammOeffnen(*ad\Echt) : EndIf
       FreeStructure(*ad)
     Case #Ereignis_Git : GitErgebnis(EventData())
@@ -2948,7 +3169,7 @@ Procedure Verarbeite(ev.i)
         If *ae\Ok
           MeldungZeigen("„" + *ae\Name + "“ wurde sicher ausgeworfen.", 4000)
         Else
-          MeldungZeigen("Auswerfen fehlgeschlagen: " + *ae\Fehler, 6000)
+          MeldungZeigen("Auswerfen fehlgeschlagen: " + *ae\Fehler, 6000) : ProtokollFehler("Auswerfen", *ae\Name + " – " + *ae\Fehler)
         EndIf
         OrteNeu()
         FreeStructure(*ae)
@@ -2993,12 +3214,7 @@ Procedure Verarbeite(ev.i)
                   LeisteKontextMenue()
               EndSelect
             Case #G_Filter
-              If typ = #PB_EventType_Change
-                Seite(Aktiv)\Filter = GetGadgetText(#G_Filter)
-                ListeSichtBauen(@Seite(Aktiv))
-                ListeZeichnen(@Seite(Aktiv))
-                StapelhoehenNachziehen()
-              EndIf
+              FilterEreignis(typ)
             Case #G_Anfang : Seite(Aktiv)\Cursor = 0 : ListeCursorZeigen(@Seite(Aktiv)) : ListeZeichnen(@Seite(Aktiv))
             Case #G_Ende : Seite(Aktiv)\Cursor = MaxI(0, Seite(Aktiv)\Anzahl - 1) : ListeCursorZeigen(@Seite(Aktiv)) : ListeZeichnen(@Seite(Aktiv))
             Case #G_Stern : SterneMenue()

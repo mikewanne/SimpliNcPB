@@ -453,6 +453,38 @@ Procedure MacGemeinsam(beginn.i)
   If beginn : CocoaMessage(0, 0, "CATransaction begin") : Else : CocoaMessage(0, 0, "CATransaction commit") : EndIf
 EndProcedure
 
+; Mausposition senkrecht in Fensterkoordinaten (Punkte von oben), auch außerhalb des Fensters – WindowMouseY() liefert dort -1
+Procedure.i MacMausFensterY(fenster.i)
+  Protected p.NSPoint, r.NSRect
+  CocoaMessage(@p, 0, "NSEvent mouseLocation")
+  CocoaMessage(@r, WindowID(fenster), "frame")
+  ProcedureReturn WindowHeight(fenster) - Int(p\y - r\origin\y)
+EndProcedure
+
+; --- Fensterlage (Mike 22.12.2026: Knöpfe und Dialoge auf dem Hochkant-Monitor) ---------------------------------------
+; PureBasic rechnet y nach der Höhe des Monitors mit dem FOKUS um (NSScreen mainScreen) statt nach der des ersten Monitors.
+; Sind die Monitore verschieden hoch, liegen WindowY(), ResizeWindow(y), OpenWindow(y) und GadgetY(#PB_Gadget_ScreenCoordinate)
+; um den Unterschied daneben. Darum Lagen nur über diese beiden Hilfen lesen und setzen (tests/selbsttest.sh prüft das).
+Procedure.i MacFensterY(fenster.i)
+  Protected r.NSRect, h.NSRect
+  CocoaMessage(@h, CocoaMessage(0, CocoaMessage(0, 0, "NSScreen screens"), "objectAtIndex:", 0), "frame")
+  CocoaMessage(@r, WindowID(fenster), "frame")
+  ProcedureReturn Int(h\size\height - r\origin\y - r\size\height)
+EndProcedure
+
+Procedure MacFensterSetzen(fenster.i, x.i, y.i, b.i = #PB_Ignore, h.i = #PB_Ignore)
+  Protected s.NSRect, p.NSPoint
+  If b <> #PB_Ignore Or h <> #PB_Ignore : ResizeWindow(fenster, #PB_Ignore, #PB_Ignore, b, h) : EndIf
+  CocoaMessage(@s, CocoaMessage(0, CocoaMessage(0, 0, "NSScreen screens"), "objectAtIndex:", 0), "frame")
+  p\x = x : p\y = s\size\height - y
+  CocoaMessage(0, WindowID(fenster), "setFrameTopLeftPoint:@", @p)
+EndProcedure
+
+; Liegt gerade eine andere App vorn?
+Procedure.i MacAppAktiv()
+  ProcedureReturn Bool(CocoaMessage(0, CocoaMessage(0, 0, "NSApplication sharedApplication"), "isActive") & $FF)
+EndProcedure
+
 ; --- Schneller Start (22.12.2026) -------------------------------------------------------------------------------------
 ; Bei jedem ResizeGadget eines CanvasGadgets holt PureBasic ein Ereignis ab. Dabei bearbeitet macOS auch wartende Anfragen
 ; von Hilfsprogrammen mit Bedienungshilfen-Zugriff und lädt dafür rund 300 ms lang Bibliotheken – mitten im Aufbau, bevor

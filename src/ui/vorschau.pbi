@@ -538,7 +538,7 @@ EndProcedure
 Declare VsMausGebunden()
 Procedure VsMerken()
   If VsOffen() And VsEigen
-    Einst\VorschauX = WindowX(#Fenster_Vorschau) : Einst\VorschauY = WindowY(#Fenster_Vorschau)
+    Einst\VorschauX = WindowX(#Fenster_Vorschau) : Einst\VorschauY = MacFensterY(#Fenster_Vorschau)
     Einst\VorschauB = WindowWidth(#Fenster_Vorschau) : Einst\VorschauH = WindowHeight(#Fenster_Vorschau)
   EndIf
 EndProcedure
@@ -738,7 +738,7 @@ Procedure VsKopieFertig(*k.VsKopie)
     MeldungZeigen("Kopie gespeichert: " + *k\Ziel)
     AlleAktualisieren()
   Else
-    MeldungZeigen("Speichern fehlgeschlagen: " + *k\Fehler, 8000)
+    MeldungZeigen("Speichern fehlgeschlagen: " + *k\Fehler, 8000) : ProtokollFehler("Kopie speichern", *k\Ziel + " – " + *k\Fehler)
   EndIf
   AktionTitel()
   FreeStructure(*k)
@@ -779,7 +779,7 @@ Procedure VsDruckenDialog()
   DruckStarten(VsArt, VsEcht, b, VsText, VsName, @f)
   DialogOffen = #False
   If b : FreeImage(b) : EndIf
-  If f\s <> "" : MeldungZeigen("Drucken: " + f\s, 6000) : AktionTitel() : EndIf
+  If f\s <> "" : ProtokollFehler("Drucken", f\s) : MeldungZeigen("Drucken: " + f\s, 6000) : AktionTitel() : EndIf
 EndProcedure
 
 ; Wechselt zwischen eigenem Fenster und Hauptfenster; dieselbe Einstellung wie im Dialog
@@ -893,12 +893,17 @@ Procedure VsOeffnen()
   CompilerEndIf
   If b < 320 Or h < 240
     b = 720 : h = ClampI(WindowHeight(#Fenster) - 80, 400, 860)
-    y = WindowY(#Fenster) + 40                                   ; neben der aktiven Liste statt darüber
+    y = MacFensterY(#Fenster) + 40                                   ; neben der aktiven Liste statt darüber
     x = WindowX(#Fenster) + IIfI(Bool(Aktiv = 1 And Anordnung = #Anordnung_Neben), 20, MaxI(20, WindowWidth(#Fenster) - b - 20))
+    Protected sicht.AnoRahmen, hoch
+    If MacSchirm(#Fenster, @sicht, @hoch) <> ""
+      h = MinI(h, sicht\H) : x = MaxI(sicht\X, MinI(x, sicht\X + sicht\B - b)) : y = MaxI(sicht\Y, MinI(y, sicht\Y + sicht\H - h))
+    EndIf
   EndIf
   If OpenWindow(#Fenster_Vorschau, x, y, b, h, "Vorschau", #PB_Window_SystemMenu | #PB_Window_SizeGadget | #PB_Window_NoActivate, WindowID(#Fenster)) = 0
     ProcedureReturn
   EndIf
+  MacFensterSetzen(#Fenster_Vorschau, x, y) : FensterInsBild(#Fenster_Vorschau)
   WindowBounds(#Fenster_Vorschau, 320, 240, #PB_Ignore, #PB_Ignore)
   CanvasGadget(#G_VCanvas, 0, 0, b, h, #PB_Canvas_Keyboard)
   BindGadgetEvent(#G_VCanvas, @VsMausGebunden(), #PB_EventType_MouseMove)

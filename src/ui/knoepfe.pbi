@@ -18,6 +18,7 @@ Structure Knopf
   H.i
 EndStructure
 Global NewMap Knoepfe.Knopf()
+Global KnopfFenster.i                                       ; Fenster, in dem die Knöpfe liegen (Bildschirmkoordinaten sind unzuverlässig, siehe MacFensterY)
 
 ; Farben eines Zustands. Kontrast Symbol/Fläche prüft tests/dialog_probe.pb für alle Schemata.
 Procedure KnopfFarben(*f.Farben, *k.Knopf, *flaeche.Integer, *rand.Integer, *inhalt.Integer)
@@ -139,7 +140,7 @@ Procedure.i KnopfEreignis(g.i, typ.i)
     Case #PB_EventType_MouseLeave : *k\Hover = #False
     Case #PB_EventType_MouseMove, #PB_EventType_LeftButtonDown, #PB_EventType_LeftButtonUp
       ; liegt der Zeiger (auch beim Ziehen mit gedrückter Taste) noch auf dem Knopf?
-      mx = DesktopMouseX() - GadgetX(g, #PB_Gadget_ScreenCoordinate) : my = DesktopMouseY() - GadgetY(g, #PB_Gadget_ScreenCoordinate)
+      mx = WindowMouseX(KnopfFenster) - GadgetX(g, #PB_Gadget_WindowCoordinate) : my = WindowMouseY(KnopfFenster) - GadgetY(g, #PB_Gadget_WindowCoordinate)
       drin = Bool(mx >= 0 And my >= 0 And mx < GadgetWidth(g) And my < GadgetHeight(g))
       *k\Hover = drin
       If typ = #PB_EventType_LeftButtonDown

@@ -59,6 +59,8 @@ Structure Liste
   AblZiel.i                 ; Ablegeziel beim Ziehen: 0 = keins, 1 = das ganze Fenster, ab 2 = Zeile + 2
   AblText.s                 ; „Verschieben nach …“ für die Fußzeile
   HoverZeile.i              ; Zeile unter dem Mauszeiger (-1 = keine)
+  HoverVoll.s               ; voller Name, wenn er in dieser Zeile gekürzt gezeichnet wurde
+  TippJetzt.s               ; gesetzter Tooltip
   Array Such.s(0)           ; Namen für den Filter (NFC, klein), Reihenfolge wie Alle(); nur gültig mit SuchOk
   SuchOk.i
   Map Korb.q()              ; markierte Vollpfade → Dateigröße in Bytes (-1 für Ordner/Apps)
@@ -104,6 +106,7 @@ Global LZeigeArt.i = #True, LZeigeGroesse.i = #True, LZeigeDatum.i = #True
 Global LBequem.i = #False
 Global LKompakt.i, LOrdnerHervorheben.i = #True, LOrdnerFett.i = #True, LDateienFett.i
 Global LKoepfe.i = #True, LPfadzeile.i = #True, LFusszeile.i = #True
+Global LMeldung.s                       ; kurze Meldung in der Fußzeile des aktiven Fensters
 Global LOrdnerGroessen.i                 ; gezählte Ordnergrößen zeigen (groessen.pbi)
 Global LEchteSymbole.i                    ; Dateien und Programme mit dem Symbol des Systems
 Global LNummern.i                         ; drei Fenster: Nummer 1–3 vorn in der Pfadzeile
@@ -656,6 +659,7 @@ Procedure ListeZeichnen(*l.Liste, nurRollen.i = #False)
       ListeIcon(Int(16 * S), z, *l\ZeileH, *l\Zeile(i)\Typ, fg, S)
     EndIf
     ListeTextKurz(*l\Zeile(i)\Name, xArt - Int((16 + iconB + 8) * S), @k)
+    If i = *l\HoverZeile : *l\HoverVoll = IIfS(Bool(k\s <> *l\Zeile(i)\Name), *l\Zeile(i)\Name, "") : EndIf
     DrawText(Int((16 + iconB + 4) * S), ty, k\s, fg)
     ListeSchrift(SchriftNormal\Id)
     If *l\Zeile(i)\Typ <> #Typ_Hoch
@@ -724,6 +728,11 @@ Procedure ListeZeichnen(*l.Liste, nurRollen.i = #False)
     If *l\AblZiel And *l\AblText <> ""
       Box(0, y, *l\Breite, *l\FussH, Farbe\Cursor)
       DrawText(Int(8 * S), y + (*l\FussH - TextHeight(fuss)) / 2, *l\AblText, Farbe\CursorText)
+    ElseIf *l\Aktiv And LMeldung <> ""
+      Box(0, y, *l\Breite, *l\FussH, Farbe\Cursor)
+      ListeTextKurz(LMeldung, *l\Breite - Int(16 * S), @k)
+      DrawText(Int(8 * S), y + (*l\FussH - TextHeight(fuss)) / 2, k\s, Farbe\CursorText)
+      *l\GitX1 = 0 : *l\GitX2 = 0
     Else
       DrawText(Int(8 * S), y + (*l\FussH - TextHeight(fuss)) / 2, fuss, Farbe\TextGedimmt)
       *l\GitX1 = 0 : *l\GitX2 = 0
@@ -734,7 +743,7 @@ Procedure ListeZeichnen(*l.Liste, nurRollen.i = #False)
         DrawText(*l\GitX1, y + (*l\FussH - TextHeight(fuss)) / 2, "Git " + *l\GitText, IIfI(FindString(*l\GitText, " "), Farbe\Text, Farbe\TextGedimmt))
       EndIf
     EndIf
-    If *l\Aktiv And LFreiText <> "" And *l\AblZiel = 0
+    If *l\Aktiv And LFreiText <> "" And *l\AblZiel = 0 And LMeldung = ""
       barB = Int(58 * S) : barH = Int(7 * S)
       barX = *l\Breite - *l\RollB - Int(8 * S) - barB
       freiX = barX - Int(8 * S) - TextWidth(LFreiText)
@@ -766,6 +775,8 @@ Procedure ListeZeichnen(*l.Liste, nurRollen.i = #False)
   If *l\AblZiel = 1 : fg = Farbe\Akzent : rand = MaxI(rand, Int(3 * S)) : EndIf
   For i = 0 To rand - 1 : Box(i, i, *l\Breite - 2 * i, *l\Hoehe - 2 * i, fg) : Next
   StopDrawing()
+  If *l\HoverZeile < 0 : *l\HoverVoll = "" : EndIf
+  If *l\HoverVoll <> *l\TippJetzt : *l\TippJetzt = *l\HoverVoll : GadgetToolTip(*l\Gadget, *l\TippJetzt) : EndIf   ; abgeschnittener Name
   Static nachgeholt
   If Not nachgeholt And DsNachholen()                     ; neue Dateisymbole: einmal vollständig nachzeichnen
     nachgeholt = #True : ListeZeichnen(*l) : nachgeholt = #False
@@ -1060,16 +1071,35 @@ Procedure ListeNeu(*l.Liste, gadget.i, seite.i)
   *l\S = 1
 EndProcedure
 
+; Umschalt+Ziehen: Maus nahe am oberen/unteren Rand (oder darüber hinaus) → eine Zeile weiterrollen und mitmarkieren (P-48).
+; my in Pixeln, darf außerhalb liegen. Rückgabe #True = gerollt.
+Procedure.i ListeRandRollen(*l.Liste, my.i)
+  Protected oben = *l\PfadH + *l\KopfH, unten = *l\Hoehe - *l\FussH, rand = Int(24 * *l\S), alt = *l\Oben, zeile, r
+  If *l\ZiehMark < 0 Or *l\ZeileH <= 0 : ProcedureReturn #False : EndIf
+  If my < oben + rand : r = -1 : ElseIf my > unten - rand : r = 1 : EndIf
+  If r = 0 : ProcedureReturn #False : EndIf
+  *l\Oben = ClampI(*l\Oben + r, 0, MaxI(0, *l\Anzahl - ListeSichtZeilen(*l)))
+  *l\Versatz = 0
+  If *l\Oben = alt : ProcedureReturn #False : EndIf
+  zeile = ListeZeileBei(*l, ClampI(my, oben + 1, unten - 1))
+  If zeile >= 0 : ListeMarkSetzen(*l, MinI(zeile, *l\Anzahl - 1), *l\ZiehMark) : EndIf
+  ProcedureReturn #True
+EndProcedure
+
 ; Nach einem DragStart liefert macOS keine Mausbewegungen mehr: selbst abfragen, solange die Taste gedrückt ist.
 Procedure ListeVerfolgen(*l.Liste, fenster.i)
   Protected gx = GadgetX(*l\Gadget, #PB_Gadget_WindowCoordinate), gy = GadgetY(*l\Gadget, #PB_Gadget_WindowCoordinate)
-  Protected wx, wy, a, altX = -99999, altY = -99999
+  Protected wx, wy, a, altX = -99999, altY = -99999, takt.q
   While MacMausGedrueckt()
     wx = WindowMouseX(fenster) : wy = WindowMouseY(fenster)
     If (wx <> altX Or wy <> altY) And wx >= 0 And wy >= 0     ; nur bei echter Bewegung
       altX = wx : altY = wy
       a = ListeBewegung(*l, Int((wx - gx) * *l\S), Int((wy - gy) * *l\S))
       If a <> #LA_Nichts : ListeZeichnen(*l) : MacJetztAnzeigen(fenster) : EndIf
+    EndIf
+    If *l\ZiehMark >= 0 And ElapsedMilliseconds() - takt >= 60
+      takt = ElapsedMilliseconds()
+      If ListeRandRollen(*l, Int((MacMausFensterY(fenster) - gy) * *l\S)) : ListeZeichnen(*l) : MacJetztAnzeigen(fenster) : EndIf
     EndIf
     Delay(8)
   Wend

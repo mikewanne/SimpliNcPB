@@ -30,7 +30,7 @@
 - 🚀 **Schneller Start:** Das Fenster ist im Mittel nach 0,25 s da, bei der Python-Version nach 0,49 s.
 - 🪶 **3,8 MB auf der Platte, 4 Dateien, keine mitgelieferten Bibliotheken.** Der Arbeitsspeicher ist nicht kleiner als bei der Python-Version (siehe unten).
 
-> **Stand 0.5.2:** läuft auf macOS mit Apple Silicon. Linux ist vorbereitet, aber noch nie dort übersetzt.
+> **Stand 0.5.4:** läuft auf macOS mit Apple Silicon. Linux ist vorbereitet, aber noch nie dort übersetzt.
 
 ---
 
@@ -113,7 +113,7 @@ Neben **Dunkel** (oben) und **System (hell/dunkel automatisch)** bringt SimpliNC
 
 PureBasic gibt es für macOS, Linux und Windows. Von selbst läuft diese App dort aber nicht: Vieles ist direkt für macOS geschrieben und muss je System ersetzt werden.
 
-**SimpliNC PB** ist dafür in Schichten getrennt. **Stand 0.5.2: Linux ist vorbereitet, aber ungetestet** – der Linux-Teil wurde noch nie unter Linux übersetzt, geprüft ist nur die PureBasic-Syntax auf dem Mac. Eine Linux-App gibt es also noch nicht; zu Windows gibt es keine Vorbereitung.
+**SimpliNC PB** ist dafür in Schichten getrennt. **Stand 0.5.4: Linux ist vorbereitet, aber ungetestet** – der Linux-Teil wurde noch nie unter Linux übersetzt, geprüft ist nur die PureBasic-Syntax auf dem Mac. Eine Linux-App gibt es also noch nicht; zu Windows gibt es keine Vorbereitung.
 
 | Schicht | Ordner | Stand |
 |---|---|---|
@@ -133,9 +133,9 @@ PureBasic gibt es für macOS, Linux und Windows. Von selbst läuft diese App dor
 - **Git-Stand in der Fußzeile:** Zweig und offene Änderungen, Menü für `fetch`, `pull --ff-only` und `stash` (abschaltbar).
 - **Ordnergrößen:** auf Wunsch im Hintergrund gezählt (ab Werk aus).
 - **Eigene Optik:** selbst gezeichnete Knöpfe und Vektorsymbole in den Farben des Schemas; echte Datei- und Programmsymbole vom System (abschaltbar).
-- **Seitenleiste & Filter:** Laufwerke (`/Volumes`), Orte, Favoriten, Speicherplatz-Anzeige, NFC-normalisierter Live-Filter (findet Umlaute zuverlässig auf APFS).
+- **Seitenleiste & Filter:** Laufwerke (`/Volumes`), Orte, Favoriten, Speicherplatz-Anzeige, NFC-normalisierter Live-Filter (findet Umlaute zuverlässig auf APFS) mit Verlauf und grauem Vorschlag.
 - **Bedienung:** Maus (Umschalt+Klick/Ziehen-Markierungskorb, erster Klick in inaktives Fenster wirkt sofort), Tastatur (Pfeile, `Enter`, `Rücktaste`, `Tab`), Kontextmenü inkl. „Rückgängig“ für die letzte Verschiebung, Symlink, Paketinhalt und Terminal-/iTerm2-Start.
-- **Getestet:** **204 PureUnit-Unit-Tests** + automatischer **GUI-Selbsttest** (`./tests/selbsttest.sh`).
+- **Getestet:** **230 PureUnit-Unit-Tests** + automatischer **GUI-Selbsttest** (`./tests/selbsttest.sh`).
 
 ---
 
@@ -150,10 +150,10 @@ Voraussetzung: **PureBasic 6.50** (`/Applications/PureBasic.app`) und Xcode Comm
 # Starten
 open "./SimpliNC PB.app"
 
-# Alle 204 PureUnit-Tests ausführen (laufen isoliert in Wegwerf-Ordnern)
+# Alle 230 PureUnit-Tests ausführen (laufen isoliert in Wegwerf-Ordnern)
 for f in tests/test_*.pb; do pb test "$f"; done
 
-# Vollständiger GUI-Selbsttest (158 Prüfungen)
+# Vollständiger GUI-Selbsttest (180 Prüfungen)
 ./tests/selbsttest.sh
 ```
 
@@ -176,7 +176,7 @@ src/
                                 Archive, Git, Ordnergrößen
   plattform/                    POSIX-Systemschicht & macOS/Cocoa-Brücke; Linux vorbereitet, ungetestet
   ui/                           Themes, Knöpfe, Symbole, Dateiliste, Seitenleiste, Dialoge, Auftragsfenster, Kontextmenü
-tests/                          204 PureUnit-Tests + GUI-Selbsttest
+tests/                          230 PureUnit-Tests + GUI-Selbsttest
 ```
 
 ## Entstehung & Zusammenarbeit mit KI

@@ -295,3 +295,13 @@ Procedure.i AnoSchirmWechsel(warHoch.i, istHoch.i, *sicht.AnoRahmen, *f.AnoRahme
   EndIf
   ProcedureReturn #False
 EndProcedure
+
+; Legt *f mittig über *haupt und schiebt es ganz in die nutzbare Fläche *sicht (Innenmaße, wie MacSchirm sie liefert).
+; Ist *f höher als die Fläche, wird die Höhe gekürzt; oben und links haben Vorrang, damit Titelleiste und Anfang sichtbar sind.
+Procedure AnoInsBild(*sicht.AnoRahmen, *haupt.AnoRahmen, *f.AnoRahmen)
+  If *f\H > *sicht\H : *f\H = *sicht\H : EndIf
+  *f\X = *haupt\X + (*haupt\B - *f\B) / 2
+  *f\Y = *haupt\Y + (*haupt\H - *f\H) / 2
+  *f\X = MaxI(*sicht\X, MinI(*f\X, *sicht\X + *sicht\B - *f\B))
+  *f\Y = MaxI(*sicht\Y, MinI(*f\Y, *sicht\Y + *sicht\H - *f\H))
+EndProcedure

@@ -4,6 +4,7 @@
 # Mit --zeigen bleibt das Fenster einige Sekunden stehen (für ein Bildschirmfoto).
 set -e
 cd "$(dirname "$0")/.."
+./tests/fensterlage_pruefen.sh
 ./build.sh >/dev/null
 T=$(mktemp -d "${TMPDIR:-/tmp}/simplinc-pb-selbsttest.XXXXXX")
 trap 'rm -rf "$T"' EXIT

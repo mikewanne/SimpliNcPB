@@ -29,8 +29,28 @@ Structure NSRangeX
   length.i
 EndStructure
 
+; Ragt ein Fenster unten oder oben aus seinem Monitor (gespeicherte Lage, anderer Bildschirm), wird es hineingeschoben.
+Procedure FensterInsBild(fenster.i)
+  Protected sicht.AnoRahmen, hoch, y = MacFensterY(fenster), neu
+  If MacSchirm(fenster, @sicht, @hoch) = "" : ProcedureReturn : EndIf
+  neu = MaxI(sicht\Y, MinI(y, sicht\Y + sicht\H - WindowHeight(fenster)))
+  If neu <> y : MacFensterSetzen(fenster, WindowX(fenster), neu) : EndIf
+EndProcedure
+
+; Legt ein Dialogfenster mittig über das Hauptfenster und ganz auf dessen Monitor (Mike 22.12.2026: lag SimpliNC weit unten
+; auf dem Hochkant-Monitor, ging der Dialog unterhalb des Bildschirmrands auf).
+Procedure DialogInsBild(fenster.i, haupt.i, hoehe.i)
+  Protected sicht.AnoRahmen, f.AnoRahmen, h.AnoRahmen, hoch
+  If MacSchirm(haupt, @sicht, @hoch) = "" : ProcedureReturn : EndIf
+  h\X = WindowX(haupt) : h\Y = MacFensterY(haupt) : h\B = WindowWidth(haupt) : h\H = WindowHeight(haupt)
+  f\B = WindowWidth(fenster) : f\H = hoehe
+  AnoInsBild(@sicht, @h, @f)
+  MacFensterSetzen(fenster, f\X, f\Y, #PB_Ignore, f\H)
+EndProcedure
+
 Procedure DialogOeffnen(titel.s, b.i, h.i)
   OpenWindow(#D_Fenster, 0, 0, b, h, titel, #PB_Window_SystemMenu | #PB_Window_WindowCentered, WindowID(DialogHaupt))
+  DialogInsBild(#D_Fenster, DialogHaupt, h)
   DisableWindow(DialogHaupt, #True)
 EndProcedure
 

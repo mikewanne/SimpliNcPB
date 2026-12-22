@@ -1,5 +1,6 @@
 ﻿; PureUnit-Tests für src/kern/anordnung.pbi – ausführen: pb test tests/test_anordnung.pb
 ; Beispielgrenzen: schmal = 1000, breit = 1100 (Hysterese von 100 Pixeln).
+XIncludeFile "../src/werkzeugkasten.pbi"
 XIncludeFile "../src/kern/anordnung.pbi"
 
 ProcedureUnit Konstanten_sind_verschieden()

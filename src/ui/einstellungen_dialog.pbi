@@ -743,6 +743,7 @@ EndProcedure
 Procedure.i EinstUngespeichertFragen()
   Protected w = 470, h = 148, ev, antwort = 0
   OpenWindow(#EI_FrageFenster, 0, 0, w, h, "SimpliNC PB — Ungespeicherte Änderungen", #PB_Window_SystemMenu | #PB_Window_WindowCentered, WindowID(#D_Fenster))
+  DialogInsBild(#EI_FrageFenster, #D_Fenster, h)
   DisableWindow(#D_Fenster, #True)
   TextGadget(#EI_FrageText, 18, 18, w - 36, 72, "Du hast Änderungen an den Einstellungen vorgenommen, die noch nicht gespeichert wurden." + #LF$ + #LF$ + "Möchtest du die Änderungen speichern oder verwerfen?")
   ButtonGadget(#EI_FrageWeiter, 18, h - 44, 152, 28, "Weiter bearbeiten")
@@ -783,7 +784,7 @@ EndProcedure
 ; (*e unverändert). Ob sich „Bei schmalem Fenster …“ geändert hat, vergleicht der Aufrufer (E-04).
 Procedure.i EinstDialog(*e.Einstellungen)
   Protected k.Einstellungen, altKopie.Einstellungen, startStand.Einstellungen, letzteVorschau.Einstellungen
-  Protected datei.s, g, wahl, ergebnis = #False, seite, iw, ih, chrome, panelH, hoehenMax, winH, altH, y
+  Protected datei.s, g, wahl, ergebnis = #False, seite, iw, ih, chrome, panelH, hoehenMax, winH
   Protected Dim seitenH.i(5)
   CopyStructure(*e, @altKopie, Einstellungen)
   CopyStructure(*e, @k, Einstellungen)
@@ -821,13 +822,11 @@ Procedure.i EinstDialog(*e.Einstellungen)
   Next
   panelH = hoehenMax + chrome
   winH = 16 + panelH + 12 + 28 + 16
-  If ExamineDesktops()
-    If winH > DesktopHeight(0) - 120 : winH = DesktopHeight(0) - 120 : panelH = winH - 16 - 12 - 28 - 16 : EndIf
-  EndIf
+  Protected sicht.AnoRahmen, hoch, platz = 780
+  If MacSchirm(DialogHaupt, @sicht, @hoch) <> "" : platz = sicht\H - 20 : EndIf     ; der Monitor, auf dem das Programm liegt
+  If winH > platz : winH = platz : panelH = winH - 16 - 12 - 28 - 16 : EndIf
   ResizeGadget(#EI_Reiter, #PB_Ignore, #PB_Ignore, #PB_Ignore, panelH)
-  altH = WindowHeight(#D_Fenster)
-  y = MaxI(40, WindowY(#D_Fenster) - (winH - altH) / 2)
-  ResizeWindow(#D_Fenster, #PB_Ignore, y, #PB_Ignore, winH)
+  DialogInsBild(#D_Fenster, DialogHaupt, winH)
 
   ButtonGadget(#EI_Abbrechen, 394, 16 + panelH + 12, 100, 28, "Abbrechen")
   ButtonGadget(#EI_Speichern, 502, 16 + panelH + 12, 100, 28, "Speichern", #PB_Button_Default)

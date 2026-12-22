@@ -41,11 +41,12 @@ EndProcedure
 ; Laufwerke. macOS: Einträge in /Volumes (ohne versteckte; „Macintosh HD“ zeigt auf /).
 ; Linux: Einhängepunkte unter /media, /run/media und /mnt aus /proc/mounts, dazu /.
 Procedure OrtLaufwerke(List o.Ort())
-  Protected name.s, zeile.s, punkt.s
+  Protected name.s, zeile.s, punkt.s, d
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
-    If ExamineDirectory(0, "/Volumes/", "*")
-      While NextDirectoryEntry(0)
-        name = DirectoryEntryName(0)
+    d = ExamineDirectory(#PB_Any, "/Volumes/", "*")
+    If d
+      While NextDirectoryEntry(d)
+        name = DirectoryEntryName(d)
         If Left(name, 1) <> "."
           If name = "Macintosh HD"
             OrtHinzu(o(), name, "/", #Gruppe_Laufwerke, #False)
@@ -54,7 +55,7 @@ Procedure OrtLaufwerke(List o.Ort())
           EndIf
         EndIf
       Wend
-      FinishDirectory(0)
+      FinishDirectory(d)
     EndIf
     SortStructuredList(o(), #PB_Sort_Ascending | #PB_Sort_NoCase, OffsetOf(Ort\Name), TypeOf(Ort\Name))
     ForEach o()
@@ -62,16 +63,17 @@ Procedure OrtLaufwerke(List o.Ort())
     Next
   CompilerElse
     OrtHinzu(o(), "System", "/", #Gruppe_Laufwerke, #False)
-    If ReadFile(0, "/proc/mounts")
-      While Not Eof(0)
-        zeile = ReadString(0)
+    d = ReadFile(#PB_Any, "/proc/mounts")
+    If d
+      While Not Eof(d)
+        zeile = ReadString(d)
         punkt = StringField(zeile, 2, " ")
         punkt = ReplaceString(punkt, "\040", " ")          ; Leerzeichen sind in /proc/mounts kodiert
         If StartsWith(punkt, "/media/") Or StartsWith(punkt, "/run/media/") Or StartsWith(punkt, "/mnt/")
           OrtHinzu(o(), GetFilePart(punkt), punkt, #Gruppe_Laufwerke, #False)
         EndIf
       Wend
-      CloseFile(0)
+      CloseFile(d)
     EndIf
   CompilerEndIf
 EndProcedure
