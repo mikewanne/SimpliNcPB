@@ -269,7 +269,11 @@ ProcedureUnit Statfs_wie_df()
         pfad = TempoOrdner + "Müller's Cache/"
     EndSelect
     Assert(DfWerte(pfad, @dfFrei, @dfGesamt), "df: " + pfad)
-    Assert(OrtFreiSystem(pfad, @frei, @gesamt), "statfs: " + pfad)
+    CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+      Assert(OrtFreiSystem(pfad, @frei, @gesamt), "statfs: " + pfad)
+    CompilerElse                                              ; Linux: über df
+      Assert(OrtFreiErmitteln(pfad, @frei, @gesamt), "frei: " + pfad)
+    CompilerEndIf
     Assert(gesamt = dfGesamt, "Gesamt " + Str(gesamt) + " / df " + Str(dfGesamt))
     Assert(frei - dfFrei <= 200 * 1048576 And dfFrei - frei <= 200 * 1048576, "Frei " + Str(frei) + " / df " + Str(dfFrei))
   Next

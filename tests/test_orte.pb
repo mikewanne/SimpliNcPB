@@ -56,5 +56,8 @@ ProcedureUnit Cloud_Namen_und_Laufwerk_Signatur()
   Assert(OrtCloudName("Dropbox") = "Dropbox")
   Assert(OrtCloudName("Nextcloud-Privat") = "Nextcloud")
   Assert(OrtCloudName("EigeneCloud") = "EigeneCloud")
-  Assert(OrtLaufwerkeSignatur() <> "", "Laufwerks-Signatur nicht leer")
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS                 ; Linux: ohne eingehängte Datenträger zu Recht leer
+    Assert(OrtLaufwerkeSignatur() <> "", "Laufwerks-Signatur nicht leer")
+  CompilerEndIf
+  Assert(OrtLaufwerkeSignatur() = OrtLaufwerkeSignatur(), "Laufwerks-Signatur gleichbleibend")
 EndProcedureUnit

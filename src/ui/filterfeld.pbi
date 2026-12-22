@@ -19,7 +19,8 @@ Procedure FilterTippZeigen()
       breite = groesse\width
     EndIf
   CompilerElse
-    breite = 8 * Len(text)
+    If FilterTipp <> "" And LinFeldStelleLesen(GadgetID(#G_Filter)) < Len(text) : FilterTipp = "" : EndIf
+    breite = LinFeldTextEnde(GadgetID(#G_Filter)) - 3
   CompilerEndIf
   x = GadgetX(#G_Filter) + 3 + Int(Round(breite, #PB_Round_Nearest)) : frei = GadgetX(#G_Filter) + GadgetWidth(#G_Filter) - 6 - x
   If FilterTipp <> "" And frei >= 12
@@ -71,6 +72,8 @@ Procedure FilterVorschlagNehmen()
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
     Protected schreiber = CocoaMessage(0, GadgetID(#G_Filter), "currentEditor")
     If schreiber : CocoaMessage(0, schreiber, "moveToEndOfDocument:", 0) : EndIf
+  CompilerElse
+    LinFeldStelle(GadgetID(#G_Filter), -1)
   CompilerEndIf
   FilterMerken(Einst\FilterVerlauf(), FilterTipp)
   FilterAnwenden() : FilterTippZeigen()

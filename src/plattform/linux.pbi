@@ -1,5 +1,11 @@
-﻿; linux.pbi – Gegenstück zu mac.pbi (Claude, 22.12.2026; Roadmap P9). NOCH NIE AUF LINUX ÜBERSETZT, nur Syntax geprüft.
+﻿; linux.pbi – Gegenstück zu mac.pbi (Claude, 22.12.2026; Roadmap P9). Erstmals übersetzt am 22.12.2026 auf Zorin OS 18.2.
 ; Enthält nur, was das Hauptprogramm auf jedem System ruft. Was macOS-Feinschliff ist, tut hier nichts.
+; Menüpunkte des App-Menüs kennt PureBasic nur auf macOS (Linux: „Constant not found“)
+CompilerIf Not Defined(PB_Menu_Preferences, #PB_Constant)
+  #PB_Menu_Preferences = 60001
+  #PB_Menu_About = 60002
+  #PB_Menu_Quit = 60003
+CompilerEndIf
 Prototype.i MacRadProto(view.i, delta.d, genau.i)
 Global MacDragAktiv.i, MacDragNurIntern.i
 Global MacRadX.d, MacRadCmd.i
@@ -11,6 +17,57 @@ ImportC "-lgdk-3"
   LinWurzel.i() As "gdk_get_default_root_window"
   LinStellung.i(*fenster, *geraet, *x, *y, *maske) As "gdk_window_get_device_position"
 EndImport
+
+; --- Aussehen der GTK-Teile (Menüleiste, Eingabefelder, Dialoge) passend zum Farbschema ---
+ImportC "-lgtk-3"
+  LinGtkEinst.i() As "gtk_settings_get_default"
+  LinCssNeu.i() As "gtk_css_provider_new"
+  LinCssLaden.i(*css, text.p-utf8, laenge.i, *fehler) As "gtk_css_provider_load_from_data"
+  LinCssDazu(*schirm, *css, vorrang.l) As "gtk_style_context_add_provider_for_screen"
+  LinFeldLayout.i(*feld) As "gtk_entry_get_layout"
+  LinFeldVersatz(*feld, *x, *y) As "gtk_entry_get_layout_offsets"
+  LinFeldHinweis(*feld, text.p-utf8) As "gtk_entry_set_placeholder_text"
+  LinFeldStelle(*feld, stelle.l) As "gtk_editable_set_position"
+  LinFeldStelleLesen.l(*feld) As "gtk_editable_get_position"
+EndImport
+ImportC "-lgdk-3"
+  LinSchirm.i() As "gdk_screen_get_default"
+EndImport
+ImportC "-lgobject-2.0"
+  LinObjZahl(*objekt, name.p-ascii, wert.l, ende.i) As "g_object_set"
+  LinObjText(*objekt, name.p-ascii, wert.p-utf8, ende.i) As "g_object_set"
+EndImport
+ImportC "-lpango-1.0"
+  LinTextMasse(*layout, *b, *h) As "pango_layout_get_pixel_size"
+EndImport
+
+Procedure.s LinCssFarbe(f.i)
+  ProcedureReturn "rgb(" + Str(Red(f)) + "," + Str(Green(f)) + "," + Str(Blue(f)) + ")"
+EndProcedure
+
+Procedure LinThema(dunkel.i, systemDunkel.i, flaeche.i, feld.i, text.i, linie.i, auswahl.i, auswahlText.i)
+  Static *css
+  Protected *e = LinGtkEinst(), s.s, f.s = LinCssFarbe(flaeche), t.s = LinCssFarbe(text)
+  If *e = 0 : ProcedureReturn : EndIf
+  LinObjZahl(*e, "gtk-application-prefer-dark-theme", dunkel, 0)
+  If Bool(dunkel) <> Bool(systemDunkel) : LinObjText(*e, "gtk-theme-name", "Adwaita", 0) : EndIf   ; Systemthema passt nicht zum gewählten Schema
+  If *css = 0
+    *css = LinCssNeu() : LinCssDazu(LinSchirm(), *css, 600)
+  EndIf
+  s = "menubar, menubar > menuitem, menubar > menuitem label { background-image: none; background-color: " + f + "; color: " + t + "; }" + #LF$
+  s + "menubar > menuitem:hover, menubar > menuitem:hover label { background-color: " + LinCssFarbe(auswahl) + "; color: " + LinCssFarbe(auswahlText) + "; }" + #LF$
+  s + "entry { background-image: none; background-color: " + LinCssFarbe(feld) + "; color: " + t + "; caret-color: " + t + "; border-color: " + LinCssFarbe(linie) + "; }" + #LF$
+  s + "entry selection { background-color: " + LinCssFarbe(auswahl) + "; color: " + LinCssFarbe(auswahlText) + "; }"
+  s + #LF$ + "notebook > header tab { padding-left: 5px; padding-right: 5px; margin: 0; min-width: 0; }"        ; alle Reiter der Einstellungen ohne Pfeile
+  LinCssLaden(*css, s, -1, 0)
+EndProcedure
+
+; Ende des Texts in einem Eingabefeld, in Punkten ab dem linken Rand
+Procedure.i LinFeldTextEnde(*feld)
+  Protected x.l, y.l, b.l, h.l
+  LinFeldVersatz(*feld, @x, @y) : LinTextMasse(LinFeldLayout(*feld), @b, @h)
+  ProcedureReturn x + b
+EndProcedure
 
 Procedure.i MacMausGedrueckt()
   Protected x.l, y.l, maske.l, *a = LinAnzeige()
@@ -38,7 +95,7 @@ Procedure SysTextEditor(pfad.s, programm.s = "")
 EndProcedure
 
 Procedure MacAufbau(an.i) : EndProcedure
-Procedure.i MacMausFensterY(fenster.i) : ProcedureReturn DesktopMouseY() - WindowY(fenster) : EndProcedure
+Procedure.i MacMausFensterY(fenster.i) : ProcedureReturn DesktopMouseY() - WindowY(fenster, #PB_Window_InnerCoordinate) - MenuHeight() : EndProcedure
 Procedure.i MacFensterY(fenster.i) : ProcedureReturn WindowY(fenster) : EndProcedure
 Procedure MacFensterSetzen(fenster.i, x.i, y.i, b.i = #PB_Ignore, h.i = #PB_Ignore) : ResizeWindow(fenster, x, y, b, h) : EndProcedure
 Procedure.i MacAppAktiv() : ProcedureReturn Bool(GetActiveWindow() >= 0) : EndProcedure

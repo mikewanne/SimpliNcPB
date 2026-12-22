@@ -39,7 +39,7 @@ Structure Einstellungen
   SchriftName.s             ; "" = Systemschrift
   SchriftGroesse.i          ; 0 = Systemgröße
   Bequem.i                  ; komfortabler Zeilenabstand
-  AutoAnordnung.i           ; schmales Fenster stapelt die Seiten
+  AutoAnordnung.i           ; 0 = immer nebeneinander, 1 = automatisch nach Fensterbreite, 2 = immer untereinander
   LesezeichenUebernommen.i  ; SimpliNC-Lesezeichen schon einmal gelesen
   List Lesezeichen.Lesezeichen()
   ; --- wie im Original (FUNKTIONSLISTE Abschnitt 7), Schlüssel des Originals in Klammern ---

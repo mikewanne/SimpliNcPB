@@ -202,6 +202,13 @@ EndProcedure
 Procedure.i RamAnlegen()
   Protected aus.s, p, i, c.s, name.s = "SPBTEST" + Str(Random(99999))
   RamFehler = ""
+  CompilerIf #PB_Compiler_OS = #PB_OS_Linux                ; 20 MB tmpfs; einhängen darf nur root (sudo ohne Passwort nötig)
+    RamPfad = GetTemporaryDirectory() + name
+    aus = Sh("mkdir " + RamPfad + " && sudo -n mount -t tmpfs -o size=20m,mode=0777 simplinc-test " + RamPfad)
+    If ShCode <> 0 : RamFehler = "tmpfs: " + aus : ProcedureReturn #False : EndIf
+    RamDev = RamPfad
+    ProcedureReturn #True
+  CompilerEndIf
   aus = Sh("hdiutil attach -nomount ram://40960")
   p = FindString(aus, "/dev/disk")
   If p = 0 : RamFehler = "attach: " + aus : ProcedureReturn #False : EndIf
@@ -218,11 +225,23 @@ Procedure.i RamAnlegen()
   ProcedureReturn #True
 EndProcedure
 
+Procedure.s PapierkorbOrdner()
+  CompilerIf #PB_Compiler_OS = #PB_OS_Linux
+    ProcedureReturn GetHomeDirectory() + ".local/share/Trash/files/"
+  CompilerElse
+    ProcedureReturn GetHomeDirectory() + ".Trash/"
+  CompilerEndIf
+EndProcedure
+
 Procedure RamWeg()
   Protected i
   If RamDev = "" : ProcedureReturn : EndIf
   For i = 1 To 6
-    Sh("hdiutil detach " + RamDev + " -force")
+    CompilerIf #PB_Compiler_OS = #PB_OS_Linux
+      Sh("sudo -n umount " + RamPfad + " && rmdir " + RamPfad)
+    CompilerElse
+      Sh("hdiutil detach " + RamDev + " -force")
+    CompilerEndIf
     If ShCode = 0 : Break : EndIf
     Delay(500)
   Next
@@ -965,7 +984,7 @@ EndProcedureUnit
 ; === Papierkorb ==========================================================================================================
 ProcedureUnit Papierkorb_nur_mit_Wegwerfdatei()
   Protected *a.Auftrag, name.s = "simplinc-pb-papierkorb-" + Str(ElapsedMilliseconds()) + "-" + Str(Random(99999)), korb.s
-  korb = GetHomeDirectory() + ".Trash/"
+  korb = PapierkorbOrdner()
   Datei(T + name + ".txt", "wegwerf")
   CreateDirectory(T + name + "-ordner") : Datei(T + name + "-ordner/in.txt", "wegwerf")
   *a = Neu2(#Art_Papierkorb, "", T + name + ".txt", T + name + "-ordner")
@@ -977,12 +996,16 @@ ProcedureUnit Papierkorb_nur_mit_Wegwerfdatei()
   ; nur die eigenen Wegwerfsachen wieder aus dem Papierkorb nehmen
   If FileSize(korb + name + ".txt") >= 0 : DeleteFile(korb + name + ".txt") : EndIf
   If FileSize(korb + name + "-ordner") = -2 : Sh("rm -rf " + korb + name + "-ordner") : EndIf
+  CompilerIf #PB_Compiler_OS = #PB_OS_Linux
+    DeleteFile(GetHomeDirectory() + ".local/share/Trash/info/" + name + ".txt.trashinfo")
+    DeleteFile(GetHomeDirectory() + ".local/share/Trash/info/" + name + "-ordner.trashinfo")
+  CompilerEndIf
 EndProcedureUnit
 
 ProcedureUnit Papierkorb_Fehler_fragt_vor_endgueltigem_Loeschen()
   Protected *a.Auftrag, name.s = "simplinc-pb-gesperrt-" + Str(ElapsedMilliseconds()) + "-" + Str(Random(99999)) + ".txt", korb.s
   If Trim(Sh("id -u")) = "0" : ProcedureReturn : EndIf
-  korb = GetHomeDirectory() + ".Trash/"
+  korb = PapierkorbOrdner()
   CreateDirectory(T + "gesperrt") : Datei(T + "gesperrt/" + name, "bleibt")
   Sh("chmod 555 " + T + "gesperrt")           ; aus einem schreibgeschützten Ordner kann nichts in den Papierkorb wandern
   FrageEndgAntwort = #A_Nein

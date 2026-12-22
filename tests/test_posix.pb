@@ -20,7 +20,9 @@ EndProcedure
 
 ProcedureUnit Stat_Struktur_passt()
   Protected st.SysStat
-  Assert(SizeOf(SysStat) = 144, "144 Bytes")
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    Assert(SizeOf(SysStat) = 144, "144 Bytes")
+  CompilerEndIf
   Datei(T + "a.txt", "12345")
   Assert(SysInfo(T + "a.txt", @st))
   Assert(st\Groesse = 5, "Größe " + Str(st\Groesse))

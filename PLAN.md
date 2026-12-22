@@ -140,6 +140,28 @@ Fehlerfälle wie volles Ziel, fehlende Rechte und Ziel im Quellordner.
 - Netzwerkorte.
 - Linux-Build auf Zorin.
 
+## Fahrplan ab 0.5.7 (Interview mit Mike 22.12.2026, genehmigt; nach jeder Version probiert Mike aus)
+Alles systemunabhängig (macOS und Linux). Die erste Linux-Fassung wurde als 0.5.5 vorgezogen.
+- **0.5.7 Seitenleiste:** Klick auf Laufwerke/Orte/Favoriten klappt ein und aus. Rechtsklick auf einen Ort: ausblenden; auf die
+  Überschrift: Liste aller Orte mit Häkchen. Orte per Ziehen umsortieren. Breite automatisch nach längstem Namen (120–420, Ziehen
+  am Rand schaltet ab). Knopfgröße „Automatisch“. Neue Einstellungsseite „Leistung“ (echte Symbole an, Ordnergrößen aus,
+  Git-Stand an, Suche an, schonend kopieren; Schalter ziehen um, bestehende Werte bleiben). Info zählt große Ordner im Hintergrund fertig.
+- **0.6 Suche:** eigene Suche ohne Spotlight, ab aktuellem Ordner mit Unterordnern, nach Namen; Haken „auch im Text suchen“
+  (ab Werk aus); in den Einstellungen abschaltbar; Treffer als normale Dateiliste.
+- **0.7 Werkzeuge:** Knopf in der Seitenleiste überdeckt sie mit einer Werkzeugleiste, Schließen bringt sie zurück. Einfacher
+  Taschenrechner. Eigene Programme als Verknüpfung mit Symbol, je System getrennt gemerkt; fehlende werden nicht gezeigt, einmal
+  Hinweis. Eigene Werkzeuge sind fest eingebaut (je eine Quelldatei) und lassen sich als eigenes Fenster öffnen. SimpliTresor bleibt eigene App.
+- **0.8 Briefe:** TXT mit kleiner Formatdatei daneben, PDF und Drucken. „Neuer Brief“ = Vorlage mit Absender (nur lokal) und Datum,
+  passend zum Fensterumschlag; „Neue Notiz“ leer. Liste des Briefordners links. Name beim ersten Speichern, nie still
+  überschreiben, Zwischensicherung. 3 Schriftarten, 4 Größen, links/rechts, Tabs.
+- **0.9 Umwandeln:** keine Skripte. Knopf in der Mittelleiste (abschaltbar), aktiv bei markierten Bildern/Videos. Ein Fenster für alle:
+  nur Bilder / nur Videos / beides, je Größe und Qualität, zeigt vorhandene Auflösung und Ton. Ziel wählbar, Vorgabe Ordner im
+  anderen Fenster. Originale bleiben, nie vergrößern. Video über installiertes ffmpeg, nur Apple-TV-taugliches MP4 (H.264, AAC
+  Stereo, höchstens 1080p); Mehrkanalton wird je Film gemessen und angeglichen, keine Hörproben.
+- **1.0 Vergleichen:** zwei Ordner mit Unterordnern nach Name, Größe, Datum; Haken „Inhalt genau vergleichen“. Ergänzen in gewählte
+  Richtung mit Vorschau, einzeln abwählbar; Ersetztes in den Papierkorb. „Nur drüben vorhanden“ eigene Gruppe, immer ohne
+  Häkchen; nie automatisch löschen.
+
 ## Offene Punkte
 - Holt sich die selbst gezeichnete Liste die Systemschrift richtig? Ein Muster für `LoadFont` mit der Systemschrift
   ist zu prüfen (FALLSTRICKE: `LoadFont` meldet auch bei fehlender Schrift Erfolg).

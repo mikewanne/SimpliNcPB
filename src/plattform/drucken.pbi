@@ -1,6 +1,6 @@
 ﻿; drucken.pbi – Inhalt der Vorschau drucken (Claude, 22.12.2026). Nur im Hauptthread aufrufen, zeigt den Druckdialog.
 ; macOS: Druckdialog des Systems (PDF als Vektor über PDFKit, Text und Bild über eigene Ansichten).
-; Sonst: lp (CUPS) mit der Originaldatei auf dem Standarddrucker – ungetestet.
+; Sonst: lp (CUPS) mit der Originaldatei auf dem Standarddrucker – ungetestet. Mit „ausgabe“ wird dort nie gedruckt.
 ;
 ;   DruckStarten(art, pfad, bild, text, titel, @fehler)            #True = gedruckt; #False und fehler = "" → abgebrochen
 ;   … , ausgabe)                                                   Test: ohne Dialog und Drucker in eine PDF-Datei
@@ -68,6 +68,7 @@ CompilerElse
   Procedure.i DruckStarten(art.i, pfad.s, bild.i, text.s, titel.s, *fehler.String, ausgabe.s = "")
     Protected p
     *fehler\s = ""
+    If ausgabe <> "" : *fehler\s = "Drucken in eine Datei gibt es hier nicht." : ProcedureReturn #False : EndIf    ; Tests: nie den Drucker nehmen
     If art <> #Vor_Pdf And art <> #Vor_Bild And art <> #Vor_Text : *fehler\s = "Das lässt sich hier nicht drucken." : ProcedureReturn #False : EndIf
     p = RunProgram("lp", PfadArg(pfad), "", #PB_Program_Open)
     If p = 0 : *fehler\s = "Der Befehl „lp“ (CUPS) fehlt." : ProcedureReturn #False : EndIf

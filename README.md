@@ -11,7 +11,7 @@
 
 <p align="center">
   <img alt="Platform" src="https://img.shields.io/badge/macOS-arm64%20(Apple%20Silicon)-0ea5e9">
-  <img alt="Linux" src="https://img.shields.io/badge/Linux-vorbereitet%2C%20ungetestet-94a3b8">
+  <img alt="Linux" src="https://img.shields.io/badge/Linux-erste%20Fassung-94a3b8">
   <img alt="Language" src="https://img.shields.io/badge/PureBasic-6.50%20C--Backend-2563eb">
   <img alt="Bundle Size" src="https://img.shields.io/badge/App-3.8%20MB-22c55e">
   <img alt="Collaboration" src="https://img.shields.io/badge/Entstehung-Mensch%20%2B%20KI-8b5cf6">
@@ -30,7 +30,7 @@
 - 🚀 **Schneller Start:** Das Fenster ist im Mittel nach 0,25 s da, bei der Python-Version nach 0,49 s.
 - 🪶 **3,8 MB auf der Platte, 4 Dateien, keine mitgelieferten Bibliotheken.** Der Arbeitsspeicher ist nicht kleiner als bei der Python-Version (siehe unten).
 
-> **Stand 0.5.4:** läuft auf macOS mit Apple Silicon. Linux ist vorbereitet, aber noch nie dort übersetzt.
+> **Stand 0.5.6:** läuft auf macOS mit Apple Silicon. Unter Linux gibt es eine erste Fassung: Sie übersetzt auf Zorin OS 18.2 (x86_64) und besteht dort alle Tests, ist im Alltag aber noch wenig erprobt. Das fertige Linux-Paket liegt unter [Releases](https://github.com/mikewanne/SimpliNcPB/releases).
 
 ---
 
@@ -52,7 +52,7 @@
 - **Beim Benutzen schwankt der Arbeitsspeicher:** Zeichnet die App ihr Fenster neu, steigt er für einige Sekunden auf 200 MB und mehr und fällt dann wieder auf den Ruhewert.
 - **Gemessen wurden wiederholte Starts** mit gleichen Ordnern und gleicher Fenstergröße (1280 × 792). Der erste Start nach einem Neustart des Macs dauert länger und wurde nicht gemessen.
 - **Kopiertempo und Zeichnen der Liste** sind nicht unter gleichen Bedingungen gegen die Python-Version gemessen. Deshalb steht hier kein Vergleich.
-- **Python/Qt hat eigene Stärken:** Derselbe Quelltext läuft auch unter Linux und Windows. Diese App läuft bisher nur auf macOS.
+- **Python/Qt hat eigene Stärken:** Derselbe Quelltext läuft auch unter Linux und Windows. Diese App muss dafür je System angepasst werden; die Linux-Fassung ist neu und kaum erprobt.
 
 ---
 
@@ -113,13 +113,13 @@ Neben **Dunkel** (oben) und **System (hell/dunkel automatisch)** bringt SimpliNC
 
 PureBasic gibt es für macOS, Linux und Windows. Von selbst läuft diese App dort aber nicht: Vieles ist direkt für macOS geschrieben und muss je System ersetzt werden.
 
-**SimpliNC PB** ist dafür in Schichten getrennt. **Stand 0.5.4: Linux ist vorbereitet, aber ungetestet** – der Linux-Teil wurde noch nie unter Linux übersetzt, geprüft ist nur die PureBasic-Syntax auf dem Mac. Eine Linux-App gibt es also noch nicht; zu Windows gibt es keine Vorbereitung.
+**SimpliNC PB** ist dafür in Schichten getrennt. **Stand 0.5.6: erste Linux-Fassung.** Sie übersetzt auf Zorin OS 18.2 (x86_64, GTK 3) und besteht dort alle 230 Tests und den GUI-Selbsttest auf einem unsichtbaren Bildschirm. Im Alltag ist sie noch wenig erprobt; gedruckt wurde unter Linux noch nie, und die Zwei-Finger-Gesten sind nur für den Mac gebaut. Einrichten: fertiges Paket aus den [Releases](https://github.com/mikewanne/SimpliNcPB/releases) entpacken und `./linux_installieren.sh` starten (ab Ubuntu 24.04 / Zorin OS 18). Aus dem Quelltext geht es mit demselben Skript und PureBasic 6.50. Zu Windows gibt es keine Vorbereitung.
 
 | Schicht | Ordner | Stand |
 |---|---|---|
 | **Kern & Logik** | `src/kern/*.pbi`, `src/werkzeugkasten.pbi` | Sortierung, Filter, Layout-Rechnung, Einstellungen, SQLite-Cache, Hintergrund-Leser, Warteschlange, Kopiermotor, Archive, Git, Ordnergrößen – weitgehend plattformunabhängig |
 | **Gezeichnete Oberfläche** | `src/ui/*.pbi` | selbst gezeichnete Listen, Seitenleiste, Knöpfe und Symbole, Themes, Dialoge, Auftragsfenster |
-| **Plattform-Brücke** | `src/plattform/` | macOS: `posix.pbi`, `mac.pbi`. Für Linux vorbereitet: `posix_linux.pbi` (Systemaufrufe, FreeDesktop-Papierkorb) und `linux.pbi` |
+| **Plattform-Brücke** | `src/plattform/` | macOS: `posix.pbi`, `mac.pbi`. Linux: `posix_linux.pbi` (Systemaufrufe, FreeDesktop-Papierkorb) und `linux.pbi` |
 
 ---
 
@@ -174,7 +174,7 @@ src/
   kern/                         Einträge, Sortierung, Filter, Layout-Rechnung, Einstellungen,
                                 SQLite-Cache, Hintergrund-Leser, sicherer Kopiermotor,
                                 Archive, Git, Ordnergrößen
-  plattform/                    POSIX-Systemschicht & macOS/Cocoa-Brücke; Linux vorbereitet, ungetestet
+  plattform/                    POSIX-Systemschicht & macOS/Cocoa-Brücke, Linux/GTK-Gegenstücke
   ui/                           Themes, Knöpfe, Symbole, Dateiliste, Seitenleiste, Dialoge, Auftragsfenster, Kontextmenü
 tests/                          230 PureUnit-Tests + GUI-Selbsttest
 ```

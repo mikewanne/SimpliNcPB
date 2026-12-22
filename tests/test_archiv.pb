@@ -90,6 +90,16 @@ Procedure.s TarBauen(name.s, schalter.s)
   ProcedureReturn T + name
 EndProcedure
 
+Procedure.s SiebenBauen(name.s)
+  CompilerIf #PB_Compiler_OS = #PB_OS_Linux                ; das tar von Linux kann kein 7z
+    Protected aus.s = Sh("cd '" + T + "q' && 7z a -bd '../" + name + "' .")
+    Assert(Bool(ShCode = 0), "7z: " + aus)
+    ProcedureReturn T + name
+  CompilerElse
+    ProcedureReturn TarBauen(name, "--format 7zip -cf")
+  CompilerEndIf
+EndProcedure
+
 ; Ordnerinhalt über LeserLesen, sortiert: „D name“, „F name größe“, „L name“, mit „;“ verbunden; sonst „FEHLER: …“
 Procedure.s Liste(pfad.s, versteckte.i = #False)
   Protected *a.LeseAuftrag = AllocateStructure(LeseAuftrag), s.s
@@ -309,13 +319,13 @@ ProcedureUnit Tar_getippter_Pfad_mit_Umlauten()
   tgz = TarBauen("a.tar.gz", "-czf")
   Gleich(Zusammen(Liste(tgz + "/Ordner Ü")), "F Größe.txt 7", "Ordner mit getipptem Ü")
   Gleich(Inhalt(Holen(tgz + "/Ordner Ü/Größe.txt")), "Umlaute", "Datei mit getipptem Ü und ö")
-  Gleich(Zusammen(Liste(TarBauen("a.7z", "--format 7zip -cf") + "/Ordner Ü")), "F Größe.txt 7", "dasselbe in 7z")
+  Gleich(Zusammen(Liste(SiebenBauen("a.7z") + "/Ordner Ü")), "F Größe.txt 7", "dasselbe in 7z")
 EndProcedureUnit
 
 ProcedureUnit Siebenzip_lesen_und_holen()
   Protected sz.s, z.s
   Baum()
-  sz = TarBauen("a.7z", "--format 7zip -cf")
+  sz = SiebenBauen("a.7z")
   Gleich(Liste(sz + "/unter"), "D tief;F b.txt 3", "Unterordner")
   z = Holen(sz + "/unter/tief/c.txt")
   Gleich(Inhalt(z), "cc", "Inhalt aus 7z (" + z + ")")

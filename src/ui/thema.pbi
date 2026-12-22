@@ -53,6 +53,15 @@ Global Farbe.Farben
 Global ThemaDunkel.i
 Global ThemaDeutlich.i     ; Barrierefreiheit: Dateifenster deutlich voneinander abheben (Einst\FensterDeutlich)
 
+CompilerIf #PB_Compiler_OS = #PB_OS_Linux
+  ImportC "-lgtk-3"
+    ThemaGtkEinst.i() As "gtk_settings_get_default"
+  EndImport
+  ImportC "-lgobject-2.0"
+    ThemaGtkLesen(*objekt, name.p-ascii, *wert, ende.i) As "g_object_get"
+  EndImport
+CompilerEndIf
+
 ; macOS: Systemeinstellung lesen (Muster aus PRAXIS 3.2, kenmo-pb CocoaHelper). Linux: GTK-Thema-Name.
 Procedure.i ThemaSystemDunkel()
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
@@ -65,8 +74,18 @@ Procedure.i ThemaSystemDunkel()
     EndIf
     ProcedureReturn #False
   CompilerElse
-    Protected t.s = LCase(GetEnvironmentVariable("GTK_THEME"))
-    ProcedureReturn Bool(FindString(t, "dark") > 0)
+    ; Einmal lesen: danach stellt das Programm diese GTK-Werte selbst um (LinThema). Ein Wechsel im System gilt ab dem nächsten Start.
+    Static gelesen, dunkel
+    Protected t.s, *e, *name, vor.l
+    If Not gelesen
+      gelesen = #True : t = GetEnvironmentVariable("GTK_THEME") : *e = ThemaGtkEinst()
+      If *e
+        ThemaGtkLesen(*e, "gtk-application-prefer-dark-theme", @vor, 0)
+        If t = "" : ThemaGtkLesen(*e, "gtk-theme-name", @*name, 0) : If *name : t = PeekS(*name, -1, #PB_UTF8) : EndIf : EndIf
+      EndIf
+      dunkel = Bool(vor Or FindString(LCase(t), "dark"))
+    EndIf
+    ProcedureReturn dunkel
   CompilerEndIf
 EndProcedure
 

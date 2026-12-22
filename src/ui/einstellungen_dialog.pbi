@@ -466,7 +466,15 @@ Procedure EinstSeiteFenster(*k.Einstellungen)
   Else
     SetGadgetState(#EI_Anzahl, 1)
   EndIf
-  EinstKasten(#EI_Untereinander, "Bei schmalem Fenster untereinander anordnen", *k\AutoAnordnung, "Entscheidet nach Fensterbreite und Schriftgröße. Aus: nebeneinander. Der Ansichtsknopf im Mittelsteg hat für die Sitzung Vorrang; Ändern dieser Option setzt ihn zurück.")
+  EinstAuswahl(#EI_Untereinander, "Anordnung", "Automatisch: untereinander, sobald die Breite für zwei Fenster nicht reicht. Der Ansichtsknopf im Mittelsteg gilt nur für die Sitzung; Ändern dieser Auswahl setzt ihn zurück.")
+  AddGadgetItem(#EI_Untereinander, -1, "Automatisch nach Fensterbreite")
+  AddGadgetItem(#EI_Untereinander, -1, "Immer nebeneinander")
+  AddGadgetItem(#EI_Untereinander, -1, "Immer untereinander")
+  Select *k\AutoAnordnung
+    Case 0 : SetGadgetState(#EI_Untereinander, 1)
+    Case 2 : SetGadgetState(#EI_Untereinander, 2)
+    Default : SetGadgetState(#EI_Untereinander, 0)
+  EndSelect
   EinstGruppeEnde()
 
   EinstGruppe("Höhe bei Fenstern untereinander")
@@ -648,7 +656,11 @@ Procedure EinstDialogLesen(*k.Einstellungen)
   *k\ZeigeArt = Bool(GetGadgetState(#EI_Art) <> 0)
   *k\ZeigeGroesse = Bool(GetGadgetState(#EI_Groesse) <> 0)
   *k\ZeigeDatum = Bool(GetGadgetState(#EI_Datum) <> 0)
-  *k\AutoAnordnung = Bool(GetGadgetState(#EI_Untereinander) <> 0)
+  Select GetGadgetState(#EI_Untereinander)
+    Case 1 : *k\AutoAnordnung = 0
+    Case 2 : *k\AutoAnordnung = 2
+    Default : *k\AutoAnordnung = 1
+  EndSelect
 EndProcedure
 
 ; Überträgt genau die Felder des Dialogs (E-30) – alles andere in *nach (Fensterlage, Verlauf, …) bleibt unberührt.
@@ -734,7 +746,7 @@ Procedure.i EinstDialogGeaendert(*a.Einstellungen, *b.Einstellungen)
   If Bool(*a\ZeigeArt <> 0) <> Bool(*b\ZeigeArt <> 0) : ProcedureReturn #True : EndIf
   If Bool(*a\ZeigeGroesse <> 0) <> Bool(*b\ZeigeGroesse <> 0) : ProcedureReturn #True : EndIf
   If Bool(*a\ZeigeDatum <> 0) <> Bool(*b\ZeigeDatum <> 0) : ProcedureReturn #True : EndIf
-  If Bool(*a\AutoAnordnung <> 0) <> Bool(*b\AutoAnordnung <> 0) : ProcedureReturn #True : EndIf
+  If *a\AutoAnordnung <> *b\AutoAnordnung : ProcedureReturn #True : EndIf
   ProcedureReturn #False
 EndProcedure
 

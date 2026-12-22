@@ -3,7 +3,7 @@
 ; Ziel: genauer Ersatz für SimpliNC (nur macOS). Dateiaktionen laufen im Hintergrund (src/kern/auftraege.pbi).
 EnableExplicit
 
-#VERSION$ = "0.5.4"
+#VERSION$ = "0.5.6"
 #APPNAME$ = "SimpliNC PB"
 
 XIncludeFile "src/werkzeugkasten.pbi"
@@ -618,7 +618,7 @@ XIncludeFile "src/ui/vorschau.pbi"
 ; --- Anordnung -------------------------------------------------------------------------------------------------------
 Global GrenzSchrift.i, GrenzName.i, GrenzM.i          ; Textbreiten je Schrift gemerkt (nicht bei jedem Ziehen messen)
 Procedure.i AnordnungGrenzen(*schmal.Integer, *breit.Integer)
-  Protected name, art, gr, dat, panel, leiste, mm
+  Protected name, spalten, panel, leiste, mm, sicht.AnoRahmen, hoch
   If GrenzSchrift <> SchriftNormal\Id Or GrenzName = 0
     If StartDrawing(CanvasOutput(#G_ListeL))
       DrawingFont(SchriftNormal\Id)
@@ -628,8 +628,10 @@ Procedure.i AnordnungGrenzen(*schmal.Integer, *breit.Integer)
     EndIf
   EndIf
   name = Int(GrenzName / Seite(0)\S) : mm = Int(GrenzM / Seite(0)\S)
-  art = IIfI(LZeigeArt, LBreiteArt, 0) : gr = IIfI(LZeigeGroesse, LBreiteGroesse, 0) : dat = IIfI(LZeigeDatum, LBreiteDatum, 0)
-  panel = name + art + gr + dat + 28
+  spalten = IIfI(LZeigeArt, LBreiteArt, 0) + IIfI(LZeigeGroesse, LBreiteGroesse, 0) + IIfI(LZeigeDatum, LBreiteDatum, 0)
+  MacSchirm(#Fenster, @sicht, @hoch)
+  If Not hoch : name / 2 : spalten * 2 / 3 : EndIf      ; Querformat: erst stapeln, wenn es wirklich eng wird (Mike 22.12.2026)
+  panel = name + spalten + 28
   leiste = IIfI(Einst\ZeigeSeitenleiste, Einst\SeitenleisteBreite, 0)
   *schmal\i = 2 * panel + 72 + leiste
   *breit\i = *schmal\i + MaxI(64, 4 * mm)
@@ -795,7 +797,7 @@ EndProcedure
 Procedure AnordnenInnen()
   If PfadEingabeSeite >= 0 : PfadEingabeSchliessen() : EndIf
   MitteB = IIfI(Einst\ZeigeMittelsteg, IIfI(Bool(Einst\KnopfGroesse = "small"), 46, 50), 0)
-  Protected fb = WindowWidth(#Fenster), fh = WindowHeight(#Fenster), lb, x0, w, h, lw, th, nutzH, schmal, breit, gewollt
+  Protected fb = WindowWidth(#Fenster), fh = WindowHeight(#Fenster) - MenuHeight(), lb, x0, w, h, lw, th, nutzH, schmal, breit, gewollt
   Protected Dim u.i(5), Dim uk.AnoKnopf(5), Dim h3.i(2), i, untenH, knopfH, zahl, y
   Static Dim versteckt.i(4)
   lb = IIfI(Einst\ZeigeSeitenleiste, ClampI(Einst\SeitenleisteBreite, 120, 420), 0)
@@ -809,8 +811,10 @@ Procedure AnordnenInnen()
   ; Anordnung bestimmen
   If ManuellAnordnung >= 0
     gewollt = ManuellAnordnung
-  ElseIf Not Einst\AutoAnordnung
+  ElseIf Einst\AutoAnordnung = 0
     gewollt = #Anordnung_Neben
+  ElseIf Einst\AutoAnordnung = 2
+    gewollt = #Anordnung_Unter
   Else
     AnordnungGrenzen(@schmal, @breit)
     gewollt = AnoBestimmen(fb, schmal, breit, Anordnung)
@@ -989,6 +993,9 @@ Procedure ThemaAnwenden()
   MacGadgetFaerben(#G_TitelFortschritt, Farbe\KopfAktiv)
   SetGadgetColor(#G_Frei, #PB_Gadget_FrontColor, Farbe\TextGedimmt)
   SetGadgetColor(#G_Frei, #PB_Gadget_BackColor, Farbe\Leiste)
+  CompilerIf #PB_Compiler_OS = #PB_OS_Linux
+    LinThema(ThemaDunkel, ThemaSystemDunkel(), Farbe\Fenster, Farbe\Liste, Farbe\Text, Farbe\Linie, Farbe\Cursor, Farbe\CursorText)
+  CompilerEndIf
   EinstUebernehmenListe()
   AuftraegeFensterThema()
   For g = #G_Stop To #G_Auspacken : MacGadgetFaerben(g, Farbe\Fenster) : Next
@@ -2009,6 +2016,12 @@ Procedure SelbsttestTaste(code.i, zeichen.s)
       ereignis = SelbsttestTasteNeu(klasse, MacSelRegister("keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:"), typ, 0, 0, 0, zeit, CocoaMessage(0, WindowID(#Fenster), "windowNumber"), 0, t, t, #NO, code)
       CocoaMessage(0, app, "postEvent:", ereignis, "atStart:", #NO)
     Next
+  CompilerElse                                             ; xdotool, landet beim Fenster unter dem Mauszeiger bzw. mit Fokus
+    Select code
+      Case 36 : zeichen = "Return"
+      Case 53 : zeichen = "Escape"
+    EndSelect
+    RunProgram("xdotool", "key " + zeichen, "", #PB_Program_Wait)
   CompilerEndIf
 EndProcedure
 
@@ -2104,6 +2117,8 @@ Procedure SelbsttestKlein(schritt.i, d.s)
           Protected r.NSRect
           CocoaMessage(@r, WindowID(#Fenster), "frame") : r\origin\y - 520
           CocoaMessage(0, WindowID(#Fenster), "setFrame:@", @r, "display:", #YES)
+        CompilerElse
+          MacFensterSetzen(#Fenster, i, n + 520)
         CompilerEndIf
         DialogOeffnen("Probe", 620, 640)
         Pruefe(Bool(MacFensterY(#Fenster) > n + 300 And MacFensterY(#D_Fenster) >= sicht\Y And MacFensterY(#D_Fenster) + WindowHeight(#D_Fenster) <= sicht\Y + sicht\H + 2), "Hauptfenster ragt unten hinaus, Dialog bleibt ganz im Bild (" + Str(MacFensterY(#Fenster)) + " / " + Str(MacFensterY(#D_Fenster)) + ")")
@@ -2115,12 +2130,21 @@ EndProcedure
 
 Procedure SelbsttestDrei(schritt.i, d.s)
   Protected yM, yR, yG, h, a.d, i
+  Static gezogen.i
   Select schritt
     Case 1
       Einst\PfadMitte = d + "/unter"
       Einst\FensterAnzahl = 3 : Einst\HoehenAnpassen = #False
       ManuellAnordnung = #Anordnung_Neben : ResizeWindow(#Fenster, #PB_Ignore, #PB_Ignore, 1300, 800) : Anordnen()
       Pruefe(Bool(FensterZahl() = 2 And Not SeiteSichtbar(2)), "3 Fenster eingestellt, nebeneinander → es bleiben 2")
+      h = Einst\AutoAnordnung : ManuellAnordnung = -1
+      Einst\AutoAnordnung = 2 : ResizeWindow(#Fenster, #PB_Ignore, #PB_Ignore, 1700, 800) : Anordnen() : yM = Anordnung
+      Einst\AutoAnordnung = 0 : ResizeWindow(#Fenster, #PB_Ignore, #PB_Ignore, 700, 800) : Anordnen() : yR = Anordnung
+      Einst\AutoAnordnung = 1 : Anordnen()
+      Pruefe(Bool(yM = #Anordnung_Unter And yR = #Anordnung_Neben And Anordnung = #Anordnung_Unter), "Anordnung fest: breit untereinander, schmal nebeneinander; automatisch schmal untereinander")
+      Einst\AutoAnordnung = h
+      AnordnungGrenzen(@h, @i)
+      Pruefe(Bool(h > 800 And h < 1040), "automatisch: im Querformat erst unter " + Str(h) + " Punkten untereinander")
       ManuellAnordnung = -1 : ResizeWindow(#Fenster, #PB_Ignore, #PB_Ignore, 800, 900) : Anordnen()
       Gehe(1, d)
     Case 2
@@ -2158,13 +2182,14 @@ Procedure SelbsttestDrei(schritt.i, d.s)
       h = GadgetHeight(#G_ListeL) : i = GadgetHeight(#G_ListeM)
       StapelZiehen(1, GadgetY(#G_Griff2) - 60) : Anordnen()
       Pruefe(Bool(GadgetHeight(#G_ListeL) = h And Abs(GadgetHeight(#G_ListeM) - (i - 60)) <= 2), "von Hand gezogen: Mitte " + Str(i) + " → " + Str(GadgetHeight(#G_ListeM)) + ", oben bleibt")
+      gezogen = GadgetHeight(#G_ListeM)
       Aktualisieren(0) : Aktualisieren(2)
       SeiteAktivieren(2)
     Case 4
-      Pruefe(Bool(HoehenVonHand = 3 And GadgetHeight(#G_ListeM) < 280), "Neuladen desselben Ordners lässt die gezogene Höhe stehen (Mitte " + Str(GadgetHeight(#G_ListeM)) + ")")
+      Pruefe(Bool(HoehenVonHand = 3 And GadgetHeight(#G_ListeM) = gezogen), "Neuladen desselben Ordners lässt die gezogene Höhe stehen (Mitte " + Str(GadgetHeight(#G_ListeM)) + ")")
       Gehe(1, d + "/unter")
     Case 5
-      Pruefe(Bool(HoehenVonHand = 0 And GadgetHeight(#G_ListeM) > 290), "nach einem Ordnerwechsel passen sich die Höhen wieder an (Mitte " + Str(GadgetHeight(#G_ListeM)) + ")")
+      Pruefe(Bool(HoehenVonHand = 0 And GadgetHeight(#G_ListeM) > gezogen + 40), "nach einem Ordnerwechsel passen sich die Höhen wieder an (Mitte " + Str(GadgetHeight(#G_ListeM)) + ")")
       Pruefe(Bool(Seite(0)\PfadH > 0 And LNummern), "drei Fenster: Pfadzeile mit Nummer")
       EinstAusListe()
       Pruefe(Bool(Einst\PfadMitte = d + "/unter" And Einst\AktivRechts = 2), "Pfad der Mitte und aktives Fenster werden gemerkt")
@@ -2396,6 +2421,7 @@ Procedure SelbsttestVorschau(schritt.i, d.s)
       Pruefe(Bool(FileSize(v + "/b.bin") = 1000 And SelbsttestReste(v) = 0), "Speichern unter: ohne Zustimmung bleibt das Ziel, keine Reste")
       Protected fs.String, s1, s2, s3, bb, hh
       b = BildLaden(v + "/bild.png", 5000, 5000, RGB(255, 255, 255), RGB(255, 255, 255), @bb, @hh, @fs)
+      CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
       Pruefe(Bool(DruckStarten(#Vor_Pdf, v + "/zwei.pdf", 0, "", "t", @fs, d + "/d1.pdf") And DruckStarten(#Vor_Bild, "", b, "", "t", @fs, d + "/d2.pdf")), "Drucken (in Datei): PDF und Bild " + fs\s)
       If b : FreeImage(b) : EndIf
       Pruefe(DruckStarten(#Vor_Text, "", 0, VorTextLaden(v + "/a.txt", 1000000, @i, @fs), "t", @fs, d + "/d3.pdf"), "Drucken (in Datei): Text")
@@ -2408,6 +2434,10 @@ Procedure SelbsttestVorschau(schritt.i, d.s)
       EndIf
       Pruefe(Bool(s1 = 2 And s2 = 1 And s3 >= 5), "Drucken: Seitenzahl PDF " + Str(s1) + ", Bild " + Str(s2) + ", Text " + Str(s3))
       Pruefe(Bool(bb And Red(i) > 150 And Green(i) < 110), "Drucken: Bild liegt quer auf der Seite (Mitte " + Hex(i) + ")")
+      CompilerElse                                         ; Linux druckt nur über lp: der Test darf keinen Auftrag auslösen
+        Pruefe(Bool(DruckStarten(#Vor_Pdf, v + "/zwei.pdf", 0, "", "t", @fs, d + "/d1.pdf") = 0 And fs\s <> ""), "Drucken in eine Datei wird abgelehnt, ohne zu drucken")
+        If b : FreeImage(b) : EndIf
+      CompilerEndIf
       SelbsttestCursor("zwei.pdf")
       Pruefe(Bool(Not VsFest And VsName = "zwei.pdf"), "Cursor weiter: Vorschau folgt wieder der Liste")
       Einst\FensterAnzahl = 3 : ManuellAnordnung = #Anordnung_Unter : ResizeWindow(#Fenster, #PB_Ignore, #PB_Ignore, 800, 900) : Anordnen()
@@ -2845,6 +2875,8 @@ Procedure Starten()
   SetGadgetAttribute(#G_Filter, #PB_String_MaximumLength, 200)
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
     CocoaMessage(0, GadgetID(#G_Filter), "setPlaceholderString:$", @"Filter …")
+  CompilerElse
+    LinFeldHinweis(GadgetID(#G_Filter), "Filter …")
   CompilerEndIf
   TextGadget(#G_FilterTipp, 0, 0, 10, 10, "") : HideGadget(#G_FilterTipp, #True)
   SetGadgetColor(#G_FilterTipp, #PB_Gadget_FrontColor, RGB(128, 128, 128))
@@ -2886,7 +2918,7 @@ Procedure Starten()
 
   ; Menüleiste (macOS: App-Menü mit Über / Einstellungen / Beenden)
   If CreateMenu(#M_Haupt, WindowID(#Fenster))
-    MenuTitle("Ablage")
+    MenuTitle(IIfS(Bool(#PB_Compiler_OS = #PB_OS_MacOS), "Ablage", "Datei"))
     CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
       MenuItem(#PB_Menu_About, "Über " + #APPNAME$)
       MenuItem(#PB_Menu_Preferences, "Einstellungen …")

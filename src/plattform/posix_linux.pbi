@@ -1,8 +1,10 @@
-﻿; posix_linux.pbi – Dateisystem-Aufrufe für Linux (Claude, 22.12.2026; Roadmap P9). NOCH NIE AUF LINUX ÜBERSETZT:
-; Auf dem Mac ist nur die PureBasic-Syntax geprüft. Vor dem ersten Einsatz dort tests/test_posix.pb und
-; tests/test_auftraege.pb laufen lassen.
+﻿; posix_linux.pbi – Dateisystem-Aufrufe für Linux (Claude, 22.12.2026; Roadmap P9). Übersetzt und getestet auf Zorin OS 18.2
+; (x86_64, ext4) mit dem C-Backend (pbcompilerc).
 ; Wird von posix.pbi eingebunden und stellt dieselben Namen bereit:
-;  - lstat/fstat füllen über C eine eigene Struktur (der Aufbau von struct stat hängt unter Linux vom Prozessor ab).
+;  - lstat/fstat füllen über statx eine eigene Struktur (der Aufbau von struct stat hängt unter Linux vom Prozessor ab).
+;    ACHTUNG Ino: ext4 vergibt die Nummer einer gelöschten Datei sofort neu (APFS nie). „Dieselbe Datei?“ (Rückgängig,
+;    Journal, Konfliktfreigabe) wäre damit unsicher. Darum mischt sp_kennung die Erstellungszeit hinein: Ino ist hier eine
+;    Kennung, nicht die nackte Inode-Nummer. Harte Links bleiben gleich, ohne Erstellungszeit zählt nur die Nummer.
 ;  - Veröffentlichen ohne Überschreiben: renameat2(RENAME_NOREPLACE).
 ;  - copyfile(METADATA) gibt es nicht: Rechte, Zeiten und erweiterte Attribute überträgt sp_metadaten.
 ;  - Papierkorb: g_file_trash (GIO, FreeDesktop-Papierkorb). NFC: g_utf8_normalize (GLib).
@@ -35,7 +37,7 @@ Structure SysStat
   Gid.q
   MSek.q
   MNano.q
-  BSek.q                                ; Linux kennt über lstat keine Erstellungszeit: Änderungszeit
+  BSek.q                                ; Erstellungszeit; kennt das Dateisystem keine: Änderungszeit
   Groesse.q
   Flags.q                               ; immer 0
 EndStructure
@@ -52,12 +54,48 @@ HeaderSection
   #include <sys/stat.h>
   #include <sys/syscall.h>
   #include <sys/xattr.h>
-  static void sp_stat_fuellen(const struct stat *s, long long *z) {
-    z[0] = s->st_dev; z[1] = s->st_mode; z[2] = s->st_nlink; z[3] = s->st_ino; z[4] = s->st_uid; z[5] = s->st_gid;
-    z[6] = s->st_mtim.tv_sec; z[7] = s->st_mtim.tv_nsec; z[8] = s->st_mtim.tv_sec; z[9] = s->st_size; z[10] = 0;
+  #include <sys/sysmacros.h>
+  #include <iconv.h>
+  #include <dlfcn.h>
+  /* PureBasic bindet Systemdateien schon vor diesem Block ein, _GNU_SOURCE kommt zu spät: statx vom Kern, Rest selbst */
+  #include <linux/stat.h>
+  #ifndef RTLD_NEXT
+  #define RTLD_NEXT ((void *)-1l)
+  #endif
+  #ifndef AT_EMPTY_PATH
+  #define AT_EMPTY_PATH 0x1000
+  #endif
+  static long long sp_kennung(const struct statx *s) {
+    unsigned long long k = s->stx_ino, g;
+    if (s->stx_mask & STATX_BTIME) {
+      g = (unsigned long long)s->stx_btime.tv_sec * 1000000000ULL + s->stx_btime.tv_nsec;
+      g = (g ^ (g >> 30)) * 0xbf58476d1ce4e5b9ULL; g = (g ^ (g >> 27)) * 0x94d049bb133111ebULL;
+      k ^= g ^ (g >> 31);
+    }
+    k &= 0x7fffffffffffffffULL;
+    return k ? (long long)k : 1;
   }
-  int sp_lstat(const char *p, long long *z) { struct stat s; int e = lstat(p, &s); if (e == 0) sp_stat_fuellen(&s, z); return e; }
-  int sp_fstat(int fd, long long *z) { struct stat s; int e = fstat(fd, &s); if (e == 0) sp_stat_fuellen(&s, z); return e; }
+  static int sp_statx(int fd, const char *p, int flags, long long *z) {
+    struct statx s;
+    if (syscall(SYS_statx, fd, p, flags, STATX_BASIC_STATS | STATX_BTIME, &s) != 0) return -1;
+    z[0] = (long long)makedev(s.stx_dev_major, s.stx_dev_minor); z[1] = s.stx_mode; z[2] = s.stx_nlink; z[3] = sp_kennung(&s);
+    z[4] = s.stx_uid; z[5] = s.stx_gid; z[6] = s.stx_mtime.tv_sec; z[7] = s.stx_mtime.tv_nsec;
+    z[8] = (s.stx_mask & STATX_BTIME) ? s.stx_btime.tv_sec : s.stx_mtime.tv_sec; z[9] = s.stx_size; z[10] = 0;
+    return 0;
+  }
+  int sp_lstat(const char *p, long long *z) { return sp_statx(AT_FDCWD, p, AT_SYMLINK_NOFOLLOW, z); }
+  int sp_fstat(int fd, long long *z) { return sp_statx(fd, "", AT_EMPTY_PATH, z); }
+  /* PureBasic 6.50 für Linux: Der ZIP-Leser (libarchive) rechnet als UTF-8 markierte Namen immer nach ASCII um; beim ersten
+     Umlaut endet die Liste ohne Fehler. Das Programm fängt die Umrechnung ab und lässt UTF-8 stehen. Nur für Aufrufe aus dem
+     eigenen Programm (dort steckt libarchive fest drin); GTK, GLib und andere Bibliotheken bekommen immer das Original. */
+  extern char __executable_start, etext;
+  iconv_t iconv_open(const char *nach, const char *von) {
+    char *rufer = (char *)__builtin_return_address(0);
+    iconv_t (*echt)(const char *, const char *) = (iconv_t (*)(const char *, const char *))dlsym(RTLD_NEXT, "iconv_open");
+    if (!echt) { errno = EINVAL; return (iconv_t)-1; }
+    if (rufer >= &__executable_start && rufer < &etext && nach && von && !strcmp(nach, "ANSI_X3.4-1968") && !strcmp(von, "UTF-8")) nach = "UTF-8";
+    return echt(nach, von);
+  }
   int sp_open_excl(const char *p, int modus) { return open(p, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, modus); }
   int sp_open_lesen(const char *p) { return open(p, O_RDONLY | O_NOFOLLOW | O_CLOEXEC); }
   int sp_open_sperre(const char *p) { return open(p, O_RDWR | O_CREAT | O_CLOEXEC, 0600); }

@@ -1,4 +1,4 @@
-﻿# SimpliNcPB · SimpliNC als PureBasic-App (Ersatz für die Python-Fassung)
+# SimpliNcPB · SimpliNC als PureBasic-App (Ersatz für die Python-Fassung)
 
 **Für die nächste Instanz:** Diese Datei ist die vollständige Übergabe. Danach lesen: `FUNKTIONSLISTE.md` (Soll),
 `git log --oneline | head -20` (Ist) und das Wiki `~/Projects/Wissen/programmieren/purebasic/README.md`
@@ -85,7 +85,7 @@ src/plattform/posix.pbi     Systemaufrufe: O_EXCL-Anlegen (C-Hülle), RENAME_EXC
                             Papierkorb (NSFileManager), Ortszeit
 src/plattform/mac.pbi       Cocoa: erster Klick wirkt, Drag-Session, Rückruf beim Ziehen, Titelleiste
 src/plattform/dateisymbole.pbi  echte Datei-/Programmsymbole (macOS)
-src/plattform/posix_linux.pbi, linux.pbi  Linux-Gegenstücke, NOCH NIE unter Linux übersetzt
+src/plattform/posix_linux.pbi, linux.pbi  Linux-Gegenstücke, seit 0.5.5 unter Linux übersetzt und getestet
 src/ui/knoepfe.pbi, symbole.pbi  selbst gezeichnete Knöpfe und Vektorsymbole
 src/ui/hintergrund.pbi      Git-Stand/-Menü und Takt der Ordnergrößen
 src/ui/thema.pbi            5 Farbschemata wie Original (Sonnet), Schriften
@@ -104,6 +104,8 @@ FUNKTIONSLISTE.md           Soll: 475 Funktionen des Originals mit Fundstellen +
 - 0.4.25: Datei- und Programmsymbole vom System, abschaltbar; ZIP, 7z, TAR, tar.gz, tar.bz2 mit Enter wie ein Ordner, nur lesend; herauskopieren, ansehen, öffnen; abschaltbar.
 - 0.4.26: beim Ziehen Zielrahmen und „Verschieben/Kopieren nach …“, Ordner springt nach 1 s auf; aus Archiven nur innerhalb der App ziehen.
 - 0.4.27: Git-Stand in der Fußzeile mit Menü (fetch, pull --ff-only, stash), abschaltbar; Ordnergrößen im Hintergrund, ab Werk aus.
+- 0.5.6: Einstellung „Anordnung“ (automatisch / immer nebeneinander / immer untereinander, `AutoAnordnung` 1/0/2). Automatik stapelt im Querformat erst unter etwa 950 statt 1390 Punkten, auf Hochkant-Monitoren wie bisher.
+- 0.5.5: Erste Linux-Fassung (Zorin OS 18.2). Behoben: ZIP mit Umlauten (Fehler im PureBasic-Packer), sichere Dateikennung auf ext4 (`sp_kennung`), Menüleiste/Eingabefelder im dunklen Schema, abgeschnittene Knopfreihe, Filter-Vorschlag. `linux_installieren.sh` übersetzt und legt Starter mit Icon an.
 - 0.5.4: Auf dem Hochkant-Monitor reagierten die gezeichneten Knöpfe nicht (seit 0.4.24) und Fensterlagen lagen 700 Punkte daneben. PureBasic rechnet y nach dem Monitor mit dem Fokus um. Lagen nur noch über `MacFensterY`/`MacFensterSetzen`; `tests/fensterlage_pruefen.sh` verbietet die alten Aufrufe. **Tests im Hintergrund zeigen solche Fehler nicht**, die App muss dafür vorn sein.
 - 0.5.3: Dialoge liegen immer ganz auf dem Monitor des Hauptfensters; Schnellfilter mit Verlauf, grauem Vorschlag und „beim Verlassen zurücksetzen“; Fehlerprotokoll; Meldungen in der Fußzeile des aktiven Fensters; Cursor auf der ersten angekommenen Datei; Tooltip für gekürzte Namen; Liste rollt beim Umschalt+Ziehen am Rand mit; Laufwerke und Orte werden im Hintergrund gelesen.
 - 0.5.2: Start etwa doppelt so schnell (`MacAufbau` in `mac.pbi`): Bis das Fenster zu sehen ist, werden keine Anfragen von Hilfsprogrammen mit Bedienungshilfen-Zugriff bearbeitet.
@@ -133,7 +135,7 @@ Teiler ziehen, Dialoge per Hand, RAR (braucht 7zz), Agenten-Terminal, Datenschut
 Hand, „Anwendung auswählen …“.
 
 ## Offene Punkte – vollständig, nach Wichtigkeit
-**Linux:** vor dem ersten Einsatz dort übersetzen und `tests/test_posix.pb` sowie `tests/test_auftraege.pb` laufen lassen.
+**Linux:** Alltagsprobe mit echter Maus (Ziehen, Dialoge, mehrere Monitore) und Drucken stehen aus.
 
 Die Tabelle in `FUNKTIONSLISTE.md` Abschnitt 11 stammt von **0.3.0**. Viele Zeilen sind inzwischen erledigt (siehe
 oben). **Erste Aufgabe der nächsten Instanz:** den Abgleich für 0.4.0 neu machen (Helfer mit derselben Vorgabe,
@@ -259,3 +261,4 @@ Abschnitt 11 aktualisieren). Bekannt offen sind:
 - 22.12.2026 · Claude · 0.5.2 · README ehrlicher: nur noch gleich gemessene Vergleiche, Speicher „etwa gleich“ samt Spitzen; überholtes Vergleichs-PDF entfernt (in der Git-Historie bis `d8f69c0`).
 - 22.12.2026 · Claude (Tests: Sonnet) · 0.5.3 · Dialoge auf dem richtigen Monitor, wirkungslose Einstellungen verdrahtet, Meldungen in der Fußzeile, Orte im Hintergrund. Nicht committet.
 - 22.12.2026 · Claude · 0.5.4 · Knöpfe und Fensterlagen auf dem Hochkant-Monitor (Mikes Meldung; 0.5.3 hatte nur einen Nebenfall behoben). Nicht committet.
+- 22.12.2026 · Claude · 0.5.5 · Erste Linux-Fassung, Starter auf dem Zorin-Schreibtisch, Fahrplan 0.5.6–1.0 in PLAN.md.
