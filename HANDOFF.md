@@ -1,7 +1,7 @@
 # HANDOFF — SimpliNcPB (`SimpliNC PB`)
 
 - **Date:** 2026-12-22 · **Version:** `0.5.2` · **Repo:** `https://github.com/mikewanne/SimpliNcPB` (MIT, public)
-- **Last request:** Mike (2026-12-22): re-measure against the Python app under equal conditions, correct the README, optimise what is slow. Done.
+- **Last request:** Mike (2026-12-22): README and GitHub description must not embellish anything; speed is the real advantage. Done: only like-for-like measurements in the comparison, memory stated as about equal (with peaks), outdated comparison PDF removed (still in git history up to `d8f69c0`).
 
 ## Goal & decisions
 - **Objective:** Native PureBasic 6.50 (C-backend, arm64) replacement for Python/PySide6 `SimpliNC` (~3.3 MB app, 0 external libs, ~3.5 ms redraw for 1,000 files), keeping new modules Linux-portable (Zorin OS / Ubuntu).
@@ -19,7 +19,7 @@
 
 ## State & changes
 - **Implemented:**
-  - `0.4.6–0.4.11`: Natural-width bottom bar (`AnoKnopfleiste`), dynamic stacked heights (`AnoHoehenPassen`), Cocoa `NSDraggingSession`, custom `.icns` icon, background queue window (`#Fenster_Auftraege`), detachable titlebar pill, public GitHub showcase (`README.md`, MIT `LICENSE`, `docs/Vergleich-PureBasic-vs-Python.pdf`, 7 neutral screenshots via `MacFensterFoto`).
+  - `0.4.6–0.4.11`: Natural-width bottom bar (`AnoKnopfleiste`), dynamic stacked heights (`AnoHoehenPassen`), Cocoa `NSDraggingSession`, custom `.icns` icon, background queue window (`#Fenster_Auftraege`), detachable titlebar pill, public GitHub showcase (`README.md`, MIT `LICENSE`, comparison PDF (removed 2026-12-22, outdated numbers), 7 neutral screenshots via `MacFensterFoto`).
   - `0.4.12` (`929c573`): `/System/Applications[/Utilities]` merge + symlink `.app` detection (`VollPfad`).
   - `0.4.13` (`c365cd1`): Settings live preview + 3-way unsaved guard (`#EI_FrageFenster`) with rollback.
   - `0.4.14` (`c14b5ce`, P1+P2): Compact icons (`11×9 pt`), `Map Korb.q()` byte-sum in footer, colored disk-usage bar (`LFreiBelegt`), live macOS Dark/Light follow, lazy font loading, clickable breadcrumbs (`~ › A › B`), inline path input (`Cmd+L`/right click, `#G_PfadEingabe`), path context menu.

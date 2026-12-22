@@ -257,3 +257,4 @@ Abschnitt 11 aktualisieren). Bekannt offen sind:
 - 20.12.2026 · Claude · Ordner und Übergabe angelegt, Funktionsumfang von SimpliNC gesichtet (README, 10.133 Zeilen Python).
 - 22.12.2026 · Claude · 0.5.1 · Vorschau: Zoom-Knöpfe, Trackpad-Spreizen, Knopf für das eigene Fenster; README und Bilder erneuert (Fotomodus blendet Laufwerke und Dienste des Rechners aus).
 - 22.12.2026 · Claude · 0.5.2 · Start beschleunigt (0,57 → 0,24 s), Messwerte im README unter gleichen Bedingungen neu erhoben.
+- 22.12.2026 · Claude · 0.5.2 · README ehrlicher: nur noch gleich gemessene Vergleiche, Speicher „etwa gleich“ samt Spitzen; überholtes Vergleichs-PDF entfernt (in der Git-Historie bis `d8f69c0`).

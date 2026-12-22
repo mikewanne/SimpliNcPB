@@ -5,8 +5,8 @@
 <h1 align="center">SimpliNC PB</h1>
 
 <p align="center">
-  <strong>Ultraleichter, nativer Zweispalten-Dateimanager in PureBasic 6.50 (C-Backend)</strong><br>
-  <em>Zwei oder drei Dateifenster · eingebaute Vorschau mit PDF-Zoom · Archive wie Ordner · Git-Stand · nur 3,8 MB, 0 externe Bibliotheken</em>
+  <strong>Kleiner, schnell startender Zweispalten-Dateimanager in PureBasic 6.50 (C-Backend)</strong><br>
+  <em>Zwei oder drei Dateifenster · eingebaute Vorschau mit PDF-Zoom · Archive wie Ordner · Git-Stand · 3,8 MB groß</em>
 </p>
 
 <p align="center">
@@ -25,33 +25,34 @@
 - 👀 **Vorschau mit der Leertaste:** Bilder, PDF, Text, Hex, Archive und Ordner – mit Zoom, Drucken und auf Wunsch im eigenen Fenster.
 - 📦 **Archive wie Ordner öffnen:** `Enter` auf ZIP, 7z oder TAR, hineinschauen, einzelne Dateien herauskopieren.
 - 🪟 **Zwei Dateifenster nebeneinander oder bis zu drei untereinander**; passt sich Hochkant-Monitoren an.
-- 🛡️ **Sicher kopieren:** nichts wird still überschrieben, beim Verschieben wird zurückgelesen und verglichen.
+- 🛡️ **Sicher kopieren:** nichts wird still überschrieben, beim Verschieben auf ein anderes Laufwerk wird zurückgelesen und verglichen.
 - 🌿 **Git-Stand** in der Fußzeile, 🎨 **fünf Farbschemata** plus System-Automatik, eigene Knöpfe und Symbole.
-- 🪶 **3,8 MB, 4 Dateien, keine fremden Bibliotheken.**
+- 🚀 **Schneller Start:** Das Fenster ist im Mittel nach 0,25 s da, bei der Python-Version nach 0,49 s.
+- 🪶 **3,8 MB auf der Platte, 4 Dateien, keine mitgelieferten Bibliotheken.** Der Arbeitsspeicher ist nicht kleiner als bei der Python-Version (siehe unten).
 
 > **Stand 0.5.2:** läuft auf macOS mit Apple Silicon. Linux ist vorbereitet, aber noch nie dort übersetzt.
 
 ---
 
-## Warum PureBasic statt Python / Qt oder Electron?
+## Vergleich mit der Python-Version
 
-**SimpliNC PB** ist der direkte native Nachbau des ursprünglich in Python/PySide6 geschriebenen Dateimanagers **SimpliNC** – mit identischem Funktionskonzept, gemessen auf demselben Apple-Silicon-Mac (macOS 27 arm64). Größe, Speicher, Start, Build und Zeichnen sind am 22.12.2026 mit 0.5.2 gemessen, der Kopierdurchsatz am 21.12.2026 mit 0.4.11:
+**SimpliNC PB** ist der native Nachbau des in Python/PySide6 geschriebenen Dateimanagers **SimpliNC**. Beide Apps wurden am 22.12.2026 auf demselben Mac gemessen (Apple Silicon, macOS 27; SimpliNC PB 0.5.2 gegen SimpliNC 0.5.38):
 
-| Messwert (echte Messung auf Apple Silicon) | PureBasic 6.50 (`SimpliNC PB`) | Python / PySide6 (`SimpliNC`) | Vorteil |
+| | PureBasic (`SimpliNC PB`) | Python / PySide6 (`SimpliNC`) | Ergebnis |
 |---|---:|---:|---|
-| **Fertige App (.app-Bundle)** | **3,8 MB** (Binary 3,4 MB + Icon) | 101,5 MB (PyInstaller + Qt6) | **rund 27× kleiner** |
-| **Dateien im App-Bundle** | **4 Dateien** (0 fremde Libs) | 251 Dateien | **63× weniger Dateien** |
-| **Entwicklungsumgebung** | PureBasic.app (~85 MB) | `.venv` **1,2 GB** | **14× schlanker** |
-| **Speicherverbrauch (Physical Footprint, nach gut 20 s)** | 115–126 MB | 118–150 MB | etwa gleich |
-| **Start bis sichtbares Fenster** | **0,22 – 0,25 s** | 0,48 – 0,57 s | **rund 2× schneller** |
-| **Komplett-Build (.app signiert)** | **unter 1 s** | ~15 – 45 s (PyInstaller) | **deutlich schneller** |
-| **Dateiliste zeichnen (1.000 Einträge)** | **4,4 ms** (Retina) | Qt `QTableView` | nicht verglichen |
-| **Kopierdurchsatz (NVMe/SSD)** | **252 – 366 MB/s** (POSIX, kein GIL) | ~200 – 320 MB/s | **volle Disk-Speed** |
+| **Start bis sichtbares Fenster** (Median aus 9 Starts) | **0,25 s** (0,22–0,41) | 0,49 s (0,48–0,57) | **etwa doppelt so schnell** |
+| **Größe der App** | **3,8 MB** | 101,5 MB | **rund 27× kleiner** |
+| **Dateien in der App** | **4** | 251 | weniger |
+| **Arbeitsspeicher nach gut 20 s** (4 Starts) | 115–126 MB | 118–150 MB | **etwa gleich** |
+| **Arbeitsspeicher, Spitze kurz nach dem Start** | rund 250 MB | 119–151 MB | **Python ist besser** |
 
-> Je vier Starts im Wechsel, gleiche Ordner und gleiche Fenstergröße (1280 × 792), wiederholte Starts ohne Neustart des Macs. Gleich nach dem Start belegt die PureBasic-App für einige Sekunden rund 250 MB, weil macOS dann Grafikspeicher vorhält.
+**Was die Zahlen nicht sagen:**
 
-> 📄 **Ausführlicher 3-seitiger Praxisvergleich (Programmieren, Größe, Geschwindigkeit, Portabilität) als PDF (Stand 0.4.11, Speicher- und Startwerte dort überholt):**  
-> **[docs/Vergleich-PureBasic-vs-Python.pdf](docs/Vergleich-PureBasic-vs-Python.pdf)**
+- **Klein heißt hier: klein auf der Platte.** Schon ein leeres PureBasic-Fenster dieser Größe belegt auf demselben Mac 63 MB Arbeitsspeicher, mit einer fenstergroßen Zeichenfläche 107 MB. Ein Terminal-Programm wie der Midnight Commander kommt mit wenigen MB aus.
+- **Beim Benutzen schwankt der Arbeitsspeicher:** Zeichnet die App ihr Fenster neu, steigt er für einige Sekunden auf 200 MB und mehr und fällt dann wieder auf den Ruhewert.
+- **Gemessen wurden wiederholte Starts** mit gleichen Ordnern und gleicher Fenstergröße (1280 × 792). Der erste Start nach einem Neustart des Macs dauert länger und wurde nicht gemessen.
+- **Kopiertempo und Zeichnen der Liste** sind nicht unter gleichen Bedingungen gegen die Python-Version gemessen. Deshalb steht hier kein Vergleich.
+- **Python/Qt hat eigene Stärken:** Derselbe Quelltext läuft auch unter Linux und Windows. Diese App läuft bisher nur auf macOS.
 
 ---
 
@@ -83,7 +84,7 @@ Die **Leertaste** (oder `F3`) zeigt die Datei unter dem Cursor: Bilder, PDF, Tex
 
 ## Kopieren im Hintergrund & Warteschlange
 
-Alle Dateiaktionen (**Kopieren, Verschieben, Packen, Auspacken**) laufen **standardmäßig immer im Hintergrund** – kein modales Fenster blockiert deine Arbeit.
+Alle Dateiaktionen (**Kopieren, Verschieben, Packen, Auspacken**) laufen **standardmäßig immer im Hintergrund** – du kannst währenddessen weiterarbeiten. Nur bei Rückfragen (Datei schon vorhanden, Fehler) hält ein Dialog an, bis du antwortest.
 
 - Oben rechts in der **Titelleiste** zeigt die klickbare Pille live Prozent, `MB/s`, Restzeit und wartende Aufträge (`Kopieren 64 % · 279 MB/s · noch 15 s · +1 ▾`).
 - **Ein Klick auf die Pille** öffnet das kompakte, nichtmodale **Aufträge & Fortschritt**-Fenster mit automatischer Höhenanpassung:
@@ -110,7 +111,7 @@ Neben **Dunkel** (oben) und **System (hell/dunkel automatisch)** bringt SimpliNC
 
 ## Portierbarkeit auf Linux (und Windows)
 
-PureBasic 6.50 übersetzt denselben Quelltext nativ für **macOS (arm64/x64)**, **Linux (x64/arm64, GTK3/Qt)** und **Windows (x64/x86)** – jeweils in eine einzelne, kleine, abhängigkeitsfreie Binärdatei (~3 MB).
+PureBasic gibt es für macOS, Linux und Windows. Von selbst läuft diese App dort aber nicht: Vieles ist direkt für macOS geschrieben und muss je System ersetzt werden.
 
 **SimpliNC PB** ist dafür in Schichten getrennt. **Stand 0.5.2: Linux ist vorbereitet, aber ungetestet** – der Linux-Teil wurde noch nie unter Linux übersetzt, geprüft ist nur die PureBasic-Syntax auf dem Mac. Eine Linux-App gibt es also noch nicht; zu Windows gibt es keine Vorbereitung.
 
@@ -124,11 +125,11 @@ PureBasic 6.50 übersetzt denselben Quelltext nativ für **macOS (arm64/x64)**, 
 
 ## Funktionsumfang im Überblick
 
-- **Sicherer Kopiermotor (`src/kern/auftraege.pbi`):** Exklusives Anlegen von Zwischendateien (`O_EXCL`), `RENAME_EXCL` (`renamex_np`), CRC32-Rückleseprüfung beim Verschieben, Absturz-Journal, Konflikt- und Fehlerdialoge – keine Datei wird still überschrieben.
+- **Sicherer Kopiermotor (`src/kern/auftraege.pbi`):** Exklusives Anlegen von Zwischendateien (`O_EXCL`), `RENAME_EXCL` (`renamex_np`), CRC32-Rückleseprüfung beim Verschieben auf ein anderes Laufwerk, Absturz-Journal, Konflikt- und Fehlerdialoge – keine Datei wird still überschrieben.
 - **Eingebaute Vorschau (`Leertaste`/`F3`):** Bilder, PDF, Text/Code, Hex, Archiv- und Ordnerinhalt im Farbschema der App; folgt mit `↑`/`↓` dem Cursor, `←`/`→` blättert im PDF, Zoom per Knopf, Trackpad, Mausrad oder Taste. Erscheint über allen Dateifenstern, an der Stelle eines Dateifensters oder als eigenes Fenster und kann Dateien öffnen, als Kopie speichern und drucken.
 - **Bis zu drei Dateifenster untereinander**, Höhe auf Wunsch nach Dateianzahl; von Hand gezogene Höhen gelten bis zum nächsten Ordnerwechsel.
 - **Natives macOS Drag & Drop:** Eigene `NSDraggingSession` direkt aus dem `CanvasGadget` mit Dateinamen-Vorschaukarte – zwischen den Fenstern (Verschieben, mit `Option` Kopieren), in Ordner/`..`, in die Seitenleiste oder nach außen in den Finder (nur Kopieren). Beim Ziehen zeigen ein Zielrahmen und „Verschieben/Kopieren nach …“, wohin abgelegt wird; nach 1 s Verweilen springt der Ordner auf (Einstellung). Dateien aus Archiven lassen sich nur innerhalb der App ziehen.
-- **Archive:** Packen (ZIP) und Auspacken (ZIP mit Zip-Slip- und Symlink-Schutz, 7z, TAR, RAR mit `7zz`). ZIP, 7z, TAR, tar.gz und tar.bz2 lassen sich mit `Enter` wie ein Ordner öffnen – nur lesend: ansehen, öffnen, herauskopieren (abschaltbar).
+- **Archive:** Packen (ZIP) und Auspacken (ZIP mit Zip-Slip- und Symlink-Schutz, 7z, TAR, RAR nur mit zusätzlich installiertem `7zz`). ZIP, 7z, TAR, tar.gz und tar.bz2 lassen sich mit `Enter` wie ein Ordner öffnen – nur lesend: ansehen, öffnen, herauskopieren (abschaltbar).
 - **Git-Stand in der Fußzeile:** Zweig und offene Änderungen, Menü für `fetch`, `pull --ff-only` und `stash` (abschaltbar).
 - **Ordnergrößen:** auf Wunsch im Hintergrund gezählt (ab Werk aus).
 - **Eigene Optik:** selbst gezeichnete Knöpfe und Vektorsymbole in den Farben des Schemas; echte Datei- und Programmsymbole vom System (abschaltbar).
@@ -167,7 +168,7 @@ simplinc_pb.pb                  Hauptprogramm: Fenster, Layout, Ereignisse, Drag
 simplinc_pb.info.plist          macOS Info.plist (App-Icon & Ordner-Zugriffstexte)
 build.sh                        Build-Skript (Compile, Icon, Info.plist, Signatur)
 assets/                         Vektor-Icon (SVG) und macOS-App-Icon (.icns)
-docs/                           Screenshots & 3-seitiger PDF-Vergleich PureBasic vs. Python
+docs/                           Screenshots
 src/
   werkzeugkasten.pbi            Grundfunktionen (Min/Max/Clamp, Split/Join, StartsWith …)
   kern/                         Einträge, Sortierung, Filter, Layout-Rechnung, Einstellungen,
@@ -184,8 +185,6 @@ tests/                          204 PureUnit-Tests + GUI-Selbsttest
 
 - **Mensch (`mikewanne`):** Idee, Anforderungen aus dem eigenen Alltag, Design- und Bedienentscheidungen, echtes Durchtesten auf macOS, Fehlerberichte mit Screenshots und die finale Abnahme jeder Version.
 - **KI-Assistenten:** Umsetzung des PureBasic-6.50-Quelltexts, macOS/Cocoa- und POSIX-Anbindung, automatisierte PureUnit- und GUI-Selbsttests sowie Architektur- und Sicherheits-Reviews (u. a. mit Claude, Gemini und DeepSeek als Zweitmeinung).
-
-Gerade das zeigt, was heute mit moderner KI-Unterstützung und einer kompakten, nativen Sprache wie **PureBasic** möglich ist: ein schneller, ressourcenschonender 3,8-MB-Dateimanager statt eines 100-MB-Skriptpakets.
 
 ## Lizenz
 
