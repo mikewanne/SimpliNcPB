@@ -24,7 +24,7 @@
 
 - 👀 **Vorschau mit der Leertaste:** Bilder, PDF, Text, Hex, Archive und Ordner – mit Zoom, Drucken und auf Wunsch im eigenen Fenster.
 - 📦 **Archive wie Ordner öffnen:** `Enter` auf ZIP, 7z oder TAR, hineinschauen, einzelne Dateien herauskopieren.
-- 🪟 **Zwei oder drei Dateifenster**, neben- oder untereinander; passt sich Hochkant-Monitoren an.
+- 🪟 **Zwei Dateifenster nebeneinander oder bis zu drei untereinander**; passt sich Hochkant-Monitoren an.
 - 🛡️ **Sicher kopieren:** nichts wird still überschrieben, beim Verschieben wird zurückgelesen und verglichen.
 - 🌿 **Git-Stand** in der Fußzeile, 🎨 **fünf Farbschemata** plus System-Automatik, eigene Knöpfe und Symbole.
 - 🪶 **3,8 MB, 4 Dateien, keine fremden Bibliotheken.**
