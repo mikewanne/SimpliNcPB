@@ -11,6 +11,9 @@ und `PLAN.md` (Fahrplan). Entwickelt wird nur auf dem Mac.
   gleichzeitig (rund 1 Minute). Einzeln: `bau`, `tests`, `selbsttest`, `maus`, `maus2`, `dialog 3 5` (Reiter fotografieren).
   Fotos landen in `build/linux/` und werden **angesehen**. Den Rechner nennt `~/.config/simplinc-pb-linux`.
 
+- **Tempo, vor jeder neuen Version (Mike, 22.12.2026):** `./tests/tempo_start.sh` misst Start, Arbeitsspeicher und Größe gegen die letzte
+  veröffentlichte Version (rund 1 Minute, Fenster blitzen kurz auf). Bei „MERKLICH SCHLECHTER“ erst die Ursache suchen, dann bauen. Mike die Werte nennen.
+
 ## Mit simulierter Maus prüfen
 Der Selbsttest ruft Prozeduren direkt auf. Ob eine echte Maus sie überhaupt auslöst, zeigt er nicht. So blieb bis 0.5.6 unbemerkt,
 dass Linux auf dem Canvas kein `DragStart` meldet. Darum bekommt **jede neue Mausbedienung** einen Schritt in `maus()` in

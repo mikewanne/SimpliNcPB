@@ -55,7 +55,7 @@
 **Was die Zahlen nicht sagen:**
 
 - **Klein heißt hier: klein auf der Platte.** Schon ein leeres PureBasic-Fenster dieser Größe belegt auf demselben Mac 63 MB Arbeitsspeicher, mit einer fenstergroßen Zeichenfläche 107 MB. Ein Terminal-Programm wie der Midnight Commander kommt mit wenigen MB aus.
-- **Mehr Funktionen, gleicher Speicher:** 0.5.7 und 1.2.0 direkt verglichen (je 2 Starts, 1000 Dateien je Fenster, nach 12 s): 132–133 MB gegen 133–135 MB. Diese Werte liegen höher als in der Tabelle, weil früher nach dem Start gemessen wurde.
+- **Mehr Funktionen, gleiches Tempo:** 0.5.7 und 1.2.0 am 22.12.2026 abwechselnd gemessen (`./tests/tempo_start.sh`, Median aus 9 Starts, Mac nebenbei ausgelastet): Start 280 gegen 287 ms, Arbeitsspeicher in Ruhe 126 gegen 127 MB, App 3,6 gegen 4,0 MB. Bei offenem Brief, großer Suche oder beim Umwandeln ist der Speicherbedarf höher; das ist nicht gemessen.
 - **Beim Benutzen schwankt der Arbeitsspeicher:** Zeichnet die App ihr Fenster neu, steigt er für einige Sekunden auf 200 MB und mehr und fällt dann wieder auf den Ruhewert.
 - **Gemessen wurden wiederholte Starts** mit gleichen Ordnern und gleicher Fenstergröße (1280 × 792). Der erste Start nach einem Neustart des Macs dauert länger und wurde nicht gemessen.
 - **Kopiertempo und Zeichnen der Liste** sind nicht unter gleichen Bedingungen gegen die Python-Version gemessen. Deshalb steht hier kein Vergleich.

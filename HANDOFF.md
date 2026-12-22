@@ -57,6 +57,7 @@
 
 ## Checks & blockers
 - **Verified (`1.2.0`):** 29 suites (351 tests) on both systems, GUI self-test (macOS 287, Linux 263), `dialog_probe.pb`, `fensterlage_pruefen.sh`, simulated mouse on Linux incl. creating and running a backup job. By hand on macOS with throwaway disk images: 4.8 GB backup (4.1 s, read by 7zz/unzip/Python), full drive, space calculation with three backups, drive pulled mid-write (backup and copy), process killed mid-write: nothing half left after reattaching. Letter line breaks equal print on macOS in 6 of 6 cases, on Linux 5 of 6 (one word off).
+- **Speed (`tests/tempo_start.sh`, run before every new version, Mike's rule; macOS only, compares with the latest `v*` tag):** `0.5.7` → `1.2.0`: start 280 → 287 ms, resting memory 126 → 127 MB, app 3.6 → 4.0 MB. Mutation check: a 100 ms delay is reported.
 - **Unverified (`1.2.0`):** real external SSD and real stick; ExFAT/FAT on Linux may keep an orphaned temp file after a power cut (inode numbers change per mount); everything by hand on both systems.
 - **Verified (`1.1.0`):** 27 suites (334 tests) on both systems, GUI self-test (macOS 273, Linux 249), `dialog_probe.pb`, `fensterlage_pruefen.sh`, simulated mouse on Linux incl. new `maus2` (eject click on a fake stick, dock/undock); a throwaway disk image really ejected on macOS. Visual review `deepseek-flash`: `revise`; clearer dock icon and larger eject icon adopted.
 - **Unverified (`1.1.0`):** ejecting a real USB stick by click on either system; eject of network shares; everything by hand.
