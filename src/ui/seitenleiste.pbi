@@ -1,7 +1,13 @@
 ﻿; seitenleiste.pbi – Seitenleiste auf einem CanvasGadget: Laufwerke, Orte, Favoriten (Claude, 20.12.2026)
-; Ein Klick liefert den Pfad; das Hauptprogramm öffnet ihn in der aktiven Seite. Filterfeld und Frei-Anzeige sind
-; fertige Gadgets darunter (StringGadget/TextGadget) und gehören dem Hauptprogramm.
+; Linksklick öffnet in der aktiven Seite (#LSA_Oeffnen), Rechtsklick meldet den getroffenen Eintrag (#LSA_Kontext).
+; Filterfeld und Frei-Anzeige sind fertige Gadgets darunter (StringGadget/TextGadget) und gehören dem Hauptprogramm.
 EnableExplicit
+
+Enumeration LeisteAktion
+  #LSA_Nichts
+  #LSA_Oeffnen
+  #LSA_Kontext
+EndEnumeration
 
 Global SchriftLeiste.i              ; eigene Schrift der Seitenleiste (0 = wie Programm)
 
@@ -12,9 +18,17 @@ Structure Seitenleiste
   AktuellerPfad.s
   S.d
   MausEinheit.i
+  ZeileH.i                  ; zuletzt gezeichnete Zeilenhöhe (Pixel)
+  HoverIndex.i              ; -1 = keiner, sonst 0-basierter Index in Treffer*()
+  KlickPfad.s
+  KontextPfad.s
+  KontextName.s
+  KontextGruppe.i           ; -1 = freie Fläche, sonst #Gruppe_*
   ; Trefferliste der letzten Zeichnung (Pixel-y-Bereiche)
   List TrefferY.i()
   List TrefferPfad.s()
+  List TrefferName.s()
+  List TrefferGruppe.i()
   Inhaltshoehe.i
 EndStructure
 
@@ -22,10 +36,25 @@ Procedure LeisteNeu(*b.Seitenleiste, gadget.i)
   *b\Gadget = gadget
   *b\S = 1
   *b\MausEinheit = -1
+  *b\HoverIndex = -1
+  *b\KontextGruppe = -1
+EndProcedure
+
+Procedure.s LeisteTextKurz(text.s, maxB.i)
+  Protected unten.i, oben.i, mitte.i
+  If maxB <= 0 : ProcedureReturn "" : EndIf
+  If TextWidth(text) <= maxB : ProcedureReturn text : EndIf
+  If TextWidth("…") > maxB : ProcedureReturn "" : EndIf
+  unten = 1 : oben = Len(text) - 1
+  While unten < oben
+    mitte = (unten + oben + 1) / 2
+    If TextWidth(Left(text, mitte) + "…") <= maxB : unten = mitte : Else : oben = mitte - 1 : EndIf
+  Wend
+  ProcedureReturn Left(text, unten) + "…"
 EndProcedure
 
 Procedure LeisteZeichnen(*b.Seitenleiste)
-  Protected S.d, y, h, gruppe, g, titel.s, w, aktiv, zeichen.s
+  Protected S.d, y, h, gruppe, g, titel.s, w, aktiv, zeichen.s, idx, anzeige.s
   If Not IsGadget(*b\Gadget) : ProcedureReturn : EndIf
   If Not StartDrawing(CanvasOutput(*b\Gadget)) : ProcedureReturn : EndIf
   w = OutputWidth()
@@ -35,8 +64,10 @@ Procedure LeisteZeichnen(*b.Seitenleiste)
   DrawingMode(#PB_2DDrawing_Transparent)
   DrawingFont(FontID(IIfI(Bool(SchriftLeiste <> 0), SchriftLeiste, SchriftNormal)))
   h = TextHeight("Ägy") + Int(10 * S)
-  ClearList(*b\TrefferY()) : ClearList(*b\TrefferPfad())
+  *b\ZeileH = h
+  ClearList(*b\TrefferY()) : ClearList(*b\TrefferPfad()) : ClearList(*b\TrefferName()) : ClearList(*b\TrefferGruppe())
   y = Int(6 * S) - *b\Oben
+  idx = 0
   For g = #Gruppe_Laufwerke To #Gruppe_Favoriten
     Select g
       Case #Gruppe_Laufwerke : titel = "Laufwerke"
@@ -48,20 +79,28 @@ Procedure LeisteZeichnen(*b.Seitenleiste)
       If *b\Orte()\Gruppe <> g : Continue : EndIf
       If Not gruppe
         DrawingFont(FontID(IIfI(Bool(SchriftLeiste <> 0), SchriftLeiste, SchriftNormal)))
-        DrawText(Int(12 * S), y + Int(6 * S), titel, Farbe\Gruppe)
+        DrawText(Int(12 * S), y + Int(6 * S), LeisteTextKurz(titel, w - Int(20 * S)), Farbe\Gruppe)
         y + h
         gruppe = #True
       EndIf
       aktiv = Bool(PfadNormal(*b\Orte()\Pfad) = PfadNormal(*b\AktuellerPfad))
-      If aktiv : RoundBox(Int(6 * S), y, w - Int(12 * S), h, Int(5 * S), Int(5 * S), Farbe\Auswahl) : EndIf
+      If aktiv
+        RoundBox(Int(6 * S), y, w - Int(12 * S), h, Int(5 * S), Int(5 * S), Farbe\Auswahl)
+      ElseIf idx = *b\HoverIndex
+        RoundBox(Int(6 * S), y, w - Int(12 * S), h, Int(5 * S), Int(5 * S), Farbe\Hover)
+      EndIf
       zeichen = ""
       Select g
         Case #Gruppe_Laufwerke : zeichen = "⛁ "
         Case #Gruppe_Favoriten : zeichen = "★ "
       EndSelect
-      DrawText(Int(14 * S), y + (h - TextHeight("Ä")) / 2, zeichen + *b\Orte()\Name, Farbe\Text)
+      anzeige = LeisteTextKurz(zeichen + *b\Orte()\Name, w - Int(24 * S))
+      DrawText(Int(14 * S), y + (h - TextHeight("Ä")) / 2, anzeige, IIfI(aktiv, Farbe\CursorText, Farbe\Text))
       AddElement(*b\TrefferY()) : *b\TrefferY() = y
       AddElement(*b\TrefferPfad()) : *b\TrefferPfad() = *b\Orte()\Pfad
+      AddElement(*b\TrefferName()) : *b\TrefferName() = *b\Orte()\Name
+      AddElement(*b\TrefferGruppe()) : *b\TrefferGruppe() = g
+      idx + 1
       y + h
     Next
     If gruppe : y + Int(4 * S) : EndIf
@@ -70,35 +109,72 @@ Procedure LeisteZeichnen(*b.Seitenleiste)
   StopDrawing()
 EndProcedure
 
-; Ereignis des Canvas. Rückgabe: angeklickter Pfad oder "".
-Procedure.s LeisteEreignis(*b.Seitenleiste, fenster.i, typ.i)
-  Protected my, h, d, S.d = *b\S
+Procedure.i LeisteMausY(*b.Seitenleiste, fenster.i)
+  Protected my = GetGadgetAttribute(*b\Gadget, #PB_Canvas_MouseY), S.d = *b\S
+  If S > 1.2
+    Protected py = WindowMouseY(fenster) - GadgetY(*b\Gadget, #PB_Gadget_WindowCoordinate)
+    If *b\MausEinheit = -1 And py > 20
+      If Abs(my - py * S) < Abs(my - py) : *b\MausEinheit = 1 : Else : *b\MausEinheit = 0 : EndIf
+    EndIf
+    If *b\MausEinheit <> 1 : my = Int(my * S) : EndIf
+  EndIf
+  ProcedureReturn my
+EndProcedure
+
+; Liefert den 0-basierten Index des getroffenen Eintrags oder -1.
+Procedure.i LeisteTrefferBei(*b.Seitenleiste, my.i)
+  Protected h = *b\ZeileH, idx = 0
+  If h <= 0 : ProcedureReturn -1 : EndIf
+  ForEach *b\TrefferY()
+    If my >= *b\TrefferY() And my < *b\TrefferY() + h
+      ProcedureReturn idx
+    EndIf
+    idx + 1
+  Next
+  ProcedureReturn -1
+EndProcedure
+
+; Ereignis des Canvas. Rückgabe: #LSA_*
+Procedure.i LeisteEreignis(*b.Seitenleiste, fenster.i, typ.i)
+  Protected my, idx, d, S.d = *b\S
   Select typ
     Case #PB_EventType_LeftClick
-      my = GetGadgetAttribute(*b\Gadget, #PB_Canvas_MouseY)
-      ; Punkte oder Pixel? (siehe ListeMaus) – hier genügt der Vergleich mit der Fensterposition
-      If S > 1.2
-        Protected py = WindowMouseY(fenster) - GadgetY(*b\Gadget, #PB_Gadget_WindowCoordinate)
-        If *b\MausEinheit = -1 And py > 20
-          If Abs(my - py * S) < Abs(my - py) : *b\MausEinheit = 1 : Else : *b\MausEinheit = 0 : EndIf
-        EndIf
-        If *b\MausEinheit <> 1 : my = Int(my * S) : EndIf
+      my = LeisteMausY(*b, fenster)
+      idx = LeisteTrefferBei(*b, my)
+      If idx >= 0 And SelectElement(*b\TrefferPfad(), idx)
+        *b\KlickPfad = *b\TrefferPfad()
+        ProcedureReturn #LSA_Oeffnen
       EndIf
-      StartDrawing(CanvasOutput(*b\Gadget))
-      DrawingFont(FontID(IIfI(Bool(SchriftLeiste <> 0), SchriftLeiste, SchriftNormal)))
-      h = TextHeight("Ägy") + Int(10 * S)
-      StopDrawing()
-      ResetList(*b\TrefferPfad())
-      ForEach *b\TrefferY()
-        NextElement(*b\TrefferPfad())
-        If my >= *b\TrefferY() And my < *b\TrefferY() + h
-          ProcedureReturn *b\TrefferPfad()
-        EndIf
-      Next
+    Case #PB_EventType_RightButtonDown
+      my = LeisteMausY(*b, fenster)
+      idx = LeisteTrefferBei(*b, my)
+      If idx >= 0 And SelectElement(*b\TrefferPfad(), idx) And SelectElement(*b\TrefferName(), idx) And SelectElement(*b\TrefferGruppe(), idx)
+        *b\KontextPfad = *b\TrefferPfad()
+        *b\KontextName = *b\TrefferName()
+        *b\KontextGruppe = *b\TrefferGruppe()
+      Else
+        *b\KontextPfad = ""
+        *b\KontextName = ""
+        *b\KontextGruppe = -1
+      EndIf
+      ProcedureReturn #LSA_Kontext
+    Case #PB_EventType_MouseMove
+      my = LeisteMausY(*b, fenster)
+      idx = LeisteTrefferBei(*b, my)
+      SetGadgetAttribute(*b\Gadget, #PB_Canvas_Cursor, IIfI(Bool(idx >= 0), #PB_Cursor_Hand, #PB_Cursor_Default))
+      If idx <> *b\HoverIndex
+        *b\HoverIndex = idx
+        LeisteZeichnen(*b)
+      EndIf
+    Case #PB_EventType_MouseLeave
+      If *b\HoverIndex <> -1
+        *b\HoverIndex = -1
+        LeisteZeichnen(*b)
+      EndIf
     Case #PB_EventType_MouseWheel
       d = GetGadgetAttribute(*b\Gadget, #PB_Canvas_WheelDelta)
       *b\Oben = ClampI(*b\Oben - d * Int(30 * S), 0, MaxI(0, *b\Inhaltshoehe - Int(GadgetHeight(*b\Gadget) * S)))
       LeisteZeichnen(*b)
   EndSelect
-  ProcedureReturn ""
+  ProcedureReturn #LSA_Nichts
 EndProcedure

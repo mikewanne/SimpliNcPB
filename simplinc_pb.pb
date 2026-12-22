@@ -3,7 +3,7 @@
 ; Ziel: genauer Ersatz für SimpliNC (nur macOS). Dateiaktionen laufen im Hintergrund (src/kern/auftraege.pbi).
 EnableExplicit
 
-#VERSION$ = "0.4.15"
+#VERSION$ = "0.4.16"
 #APPNAME$ = "SimpliNC PB"
 
 XIncludeFile "src/werkzeugkasten.pbi"
@@ -61,6 +61,7 @@ Enumeration Gadgets
   #G_Auspacken
   #G_TitelFortschritt
   #G_PfadEingabe
+  #G_LeisteGriff
   ; Einstellungsfenster
   #E_Thema
   #E_SchriftName
@@ -81,6 +82,7 @@ Enumeration Menues
   #M_Kontext
   #M_Sterne
   #M_PfadKontext
+  #M_LeisteKontext
 EndEnumeration
 
 Enumeration MenuePunkte 100
@@ -107,6 +109,15 @@ Enumeration MenuePunkte 100
   #MP_PfadDirektKopieren
   #MP_PfadEingabeOk
   #MP_PfadEingabeAbbruch
+  #MP_LeisteAktiv
+  #MP_LeisteAndere
+  #MP_LeisteFinder
+  #MP_LeisteAuswerfen
+  #MP_LeisteFavUmbenennen
+  #MP_LeisteFavWeg
+  #MP_LeisteFavHinzu
+  #MP_LeisteAktualisieren
+  #MP_ServerVerbinden
 EndEnumeration
 #MP_Favorit = 1000          ; + Index
 #MP_FavoritWeg = 2000       ; + Index
@@ -118,7 +129,17 @@ Global Aktiv.i                    ; 0 links/oben, 1 rechts/unten
 Global Anordnung.i = #Anordnung_Neben
 Global ManuellAnordnung.i = -1    ; -1 = Automatik, sonst #Anordnung_* (nur für diese Sitzung)
 Global Dim Ausstehend.s(1)        ; Cursorname nach dem nächsten Einlesen
-Global GriffZiehen.i
+#Ereignis_Ausgeworfen = #PB_Event_FirstCustomValue + 40
+
+Structure AuswerfenErgebnis
+  Pfad.s
+  Name.s
+  Ok.i
+  Fehler.s
+EndStructure
+
+Global GriffZiehen.i, LeisteGriffZiehen.i
+Global LetzteLaufwerkSig.s
 Global Selbsttest.i, SelbsttestOrdner.s, SelbsttestSchritt.i, SelbsttestFehler.i
 Global Beenden.i
 Global MitteB.i = 50                  ; Breite des Mittelstegs (Original: groß 50, klein 46; aus = 0)
@@ -132,6 +153,7 @@ Global EreignisProtokoll.i = Bool(GetEnvironmentVariable("SIMPLINC_PB_EREIGNISSE
 #UntenLuecke = 4
 MitteB = 46
 #GriffB = 7
+#LeisteGriffB = 5
 
 ; --- Hilfen ----------------------------------------------------------------------------------------------------------
 Global FreiText.s
@@ -188,6 +210,7 @@ Procedure OrteNeu()
     Leiste\Orte()\Gruppe = #Gruppe_Favoriten
   Next
   Leiste\AktuellerPfad = Seite(Aktiv)\Pfad
+  LetzteLaufwerkSig = OrtLaufwerkeSignatur()
   LeisteZeichnen(@Leiste)
 EndProcedure
 
@@ -422,12 +445,13 @@ Procedure AnordnenInnen()
   MitteB = IIfI(Einst\ZeigeMittelsteg, IIfI(Bool(Einst\KnopfGroesse = "small"), 46, 50), 0)
   Protected fb = WindowWidth(#Fenster), fh = WindowHeight(#Fenster), lb, x0, w, h, lw, th, nutzH, schmal, breit, gewollt
   Protected Dim u.i(5), Dim uk.AnoKnopf(5), i, untenH, knopfH
-  lb = IIfI(Einst\ZeigeSeitenleiste, Einst\SeitenleisteBreite, 0)
-  HideGadget(#G_Leiste, Bool(lb = 0)) : HideGadget(#G_Filter, Bool(lb = 0)) : HideGadget(#G_Frei, Bool(lb = 0))
+  lb = IIfI(Einst\ZeigeSeitenleiste, ClampI(Einst\SeitenleisteBreite, 120, 420), 0)
+  HideGadget(#G_Leiste, Bool(lb = 0)) : HideGadget(#G_Filter, Bool(lb = 0)) : HideGadget(#G_Frei, Bool(lb = 0)) : HideGadget(#G_LeisteGriff, Bool(lb = 0))
   If lb
     ResizeGadget(#G_Leiste, 0, 0, lb, fh - #LeisteFilterH - #LeisteFreiH - 12)
     ResizeGadget(#G_Filter, 8, fh - #LeisteFilterH - #LeisteFreiH - 8, lb - 16, #LeisteFilterH)
     ResizeGadget(#G_Frei, 10, fh - #LeisteFreiH - 4, lb - 16, #LeisteFreiH)
+    ResizeGadget(#G_LeisteGriff, lb, 0, #LeisteGriffB, fh)
   EndIf
   ; Anordnung bestimmen
   If ManuellAnordnung >= 0
@@ -441,7 +465,7 @@ Procedure AnordnenInnen()
   Anordnung = gewollt
   SetGadgetText(#G_Ansicht, IIfS(Bool(Anordnung = #Anordnung_Neben), "↕", "↔"))
   GadgetToolTip(#G_Ansicht, IIfS(Bool(Anordnung = #Anordnung_Neben), "Dateiseiten untereinander anzeigen", "Dateiseiten nebeneinander anzeigen"))
-  x0 = lb + IIfI(lb, 4, 0)
+  x0 = lb + IIfI(lb, #LeisteGriffB, 0)
   w = fb - x0 - 4
   ; untere Funktionsleiste: textbreiter Umbruch wie im Original (F-33 / ButtonBar.reflow) statt fixer 118 px je Knopf
   u(0) = #G_Info : u(1) = #G_Editor : u(2) = #G_NeuOrdner : u(3) = #G_NeuDatei : u(4) = #G_Packen : u(5) = #G_Auspacken
@@ -482,6 +506,11 @@ Procedure AnordnenInnen()
   If leisteH <> GadgetHeight(#G_Leiste) Or leisteB <> GadgetWidth(#G_Leiste) Or leisteThema <> Farbe\Fenster
     leisteH = GadgetHeight(#G_Leiste) : leisteB = GadgetWidth(#G_Leiste) : leisteThema = Farbe\Fenster
     LeisteZeichnen(@Leiste)
+    If lb > 0 And StartDrawing(CanvasOutput(#G_LeisteGriff))
+      Box(0, 0, OutputWidth(), OutputHeight(), Farbe\Fenster)
+      Line(OutputWidth() / 2, 0, 1, OutputHeight(), Farbe\Trenner)
+      StopDrawing()
+    EndIf
   EndIf
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
     If MacTitelSichtbar = #True : TitelPilleZeichnen(#True) : EndIf
@@ -520,7 +549,7 @@ Procedure ThemaAnwenden()
   SetWindowColor(#Fenster, Farbe\Fenster)
   MacFensterFaerben(#Fenster, Farbe\Fenster)
   MacGadgetFaerben(#G_ListeL, Farbe\Liste) : MacGadgetFaerben(#G_ListeR, Farbe\Liste)
-  MacGadgetFaerben(#G_Leiste, Farbe\Leiste) : MacGadgetFaerben(#G_Griff, Farbe\Fenster)
+  MacGadgetFaerben(#G_Leiste, Farbe\Leiste) : MacGadgetFaerben(#G_LeisteGriff, Farbe\Fenster) : MacGadgetFaerben(#G_Griff, Farbe\Fenster)
   MacGadgetFaerben(#G_TitelFortschritt, Farbe\KopfAktiv)
   SetGadgetColor(#G_Frei, #PB_Gadget_FrontColor, Farbe\TextGedimmt)
   SetGadgetColor(#G_Frei, #PB_Gadget_BackColor, Farbe\Leiste)
@@ -575,6 +604,68 @@ Procedure EinstFensterOeffnen()
 EndProcedure
 
 ; --- Menüs -----------------------------------------------------------------------------------------------------------
+Procedure AuswerfenThread(*e.AuswerfenErgebnis)
+  Protected f.String
+  *e\Ok = OrtAuswerfen(*e\Pfad, @f)
+  *e\Fehler = f\s
+  PostEvent(#Ereignis_Ausgeworfen, #Fenster, 0, 0, *e)
+EndProcedure
+
+Procedure AuswerfenStarten(pfad.s, name.s)
+  Protected p.s = PfadNormal(pfad), s, *e.AuswerfenErgebnis
+  If p = "" Or p = "/" : ProcedureReturn : EndIf
+  ; Seiten, die im auszuwerfenden Laufwerk stehen, zuerst ins Home-Verzeichnis holen (sonst „Resource busy“)
+  For s = 0 To 1
+    If PfadNormal(Seite(s)\Pfad) = p Or StartsWith(PfadNormal(Seite(s)\Pfad), p + "/")
+      Gehe(s, GetHomeDirectory())
+    EndIf
+  Next
+  MeldungZeigen("Werfe „" + name + "“ aus …", 5000)
+  *e = AllocateStructure(AuswerfenErgebnis)
+  *e\Pfad = p : *e\Name = name
+  CreateThread(@AuswerfenThread(), *e)
+EndProcedure
+
+Procedure ServerVerbindenDialog()
+  Protected url.s
+  DialogOffen = #True
+  url = Trim(DialogEingabe("Mit Server verbinden", "Server-Adresse (z. B. smb://nas/daten oder smb://192.168.1.10):", "smb://"))
+  DialogOffen = #False
+  If url = "" Or url = "smb://" : ProcedureReturn : EndIf
+  If FindString(url, "://") = 0 : url = "smb://" + url : EndIf
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    RunProgram("/usr/bin/open", PfadArg(url), "")
+  CompilerElse
+    RunProgram("gio", "mount " + PfadArg(url), "")
+  CompilerEndIf
+  MeldungZeigen("Verbinde mit " + url + " (erscheint nach dem Einhängen automatisch links)", 5000)
+EndProcedure
+
+Procedure LeisteKontextMenue()
+  If IsMenu(#M_LeisteKontext) : FreeMenu(#M_LeisteKontext) : EndIf
+  CreatePopupMenu(#M_LeisteKontext)
+  If Leiste\KontextPfad <> ""
+    MenuItem(#MP_LeisteAktiv, "Im aktiven Fenster öffnen")
+    MenuItem(#MP_LeisteAndere, "Im anderen Fenster öffnen")
+    MenuItem(#MP_LeisteFinder, IIfS(Bool(#PB_Compiler_OS = #PB_OS_MacOS), "Im Finder zeigen", "Im Dateimanager zeigen"))
+    If Leiste\KontextGruppe = #Gruppe_Laufwerke And PfadNormal(Leiste\KontextPfad) <> "/"
+      MenuBar()
+      MenuItem(#MP_LeisteAuswerfen, "„" + Leiste\KontextName + "“ auswerfen")
+    ElseIf Leiste\KontextGruppe = #Gruppe_Favoriten
+      MenuBar()
+      MenuItem(#MP_LeisteFavUmbenennen, "Favorit umbenennen …")
+      MenuItem(#MP_LeisteFavWeg, "Aus Favoriten entfernen")
+    Else
+      MenuBar()
+      MenuItem(#MP_LeisteFavHinzu, "Als Favorit merken")
+    EndIf
+    MenuBar()
+  EndIf
+  MenuItem(#MP_LeisteAktualisieren, "Laufwerke aktualisieren")
+  MenuItem(#MP_ServerVerbinden, "Mit Server verbinden …")
+  DisplayPopupMenu(#M_LeisteKontext, WindowID(#Fenster))
+EndProcedure
+
 Procedure SterneMenue()
   Protected i = 0
   If IsMenu(#M_Sterne) : FreeMenu(#M_Sterne) : EndIf
@@ -682,6 +773,60 @@ Procedure MenueEreignis(m.i)
       MeldungZeigen("Pfad kopiert: " + Seite(PfadKontextSeite)\Pfad, 3000)
     Case #MP_PfadEingabeOk : PfadEingabeBestaetigen()
     Case #MP_PfadEingabeAbbruch : PfadEingabeSchliessen()
+    Case #MP_LeisteAktiv
+      If Leiste\KontextPfad <> "" : Gehe(Aktiv, Leiste\KontextPfad) : EndIf
+    Case #MP_LeisteAndere
+      If Leiste\KontextPfad <> "" : Gehe(1 - Aktiv, Leiste\KontextPfad) : EndIf
+    Case #MP_LeisteFinder
+      If Leiste\KontextPfad <> ""
+        CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+          RunProgram("/usr/bin/open", "-R " + PfadArg(Leiste\KontextPfad), "")
+        CompilerElse
+          RunProgram("xdg-open", PfadArg(Leiste\KontextPfad), "")
+        CompilerEndIf
+      EndIf
+    Case #MP_LeisteAuswerfen
+      If Leiste\KontextPfad <> "" : AuswerfenStarten(Leiste\KontextPfad, Leiste\KontextName) : EndIf
+    Case #MP_LeisteFavUmbenennen
+      If Leiste\KontextPfad <> ""
+        Protected neuerFav.s
+        DialogOffen = #True
+        neuerFav = Trim(DialogName("Favorit umbenennen", "Neuer Name für den Favoriten:", Leiste\KontextName))
+        DialogOffen = #False
+        If neuerFav <> ""
+          ForEach Einst\Lesezeichen()
+            If PfadNormal(Einst\Lesezeichen()\Pfad) = PfadNormal(Leiste\KontextPfad)
+              Einst\Lesezeichen()\Name = neuerFav : Break
+            EndIf
+          Next
+          Speichern() : OrteNeu()
+        EndIf
+      EndIf
+    Case #MP_LeisteFavWeg
+      If Leiste\KontextPfad <> ""
+        ForEach Einst\Lesezeichen()
+          If PfadNormal(Einst\Lesezeichen()\Pfad) = PfadNormal(Leiste\KontextPfad)
+            DeleteElement(Einst\Lesezeichen()) : Break
+          EndIf
+        Next
+        Speichern() : OrteNeu()
+      EndIf
+    Case #MP_LeisteFavHinzu
+      If Leiste\KontextPfad <> ""
+        p = PfadNormal(Leiste\KontextPfad)
+        Protected schonDa = #False
+        ForEach Einst\Lesezeichen()
+          If PfadNormal(Einst\Lesezeichen()\Pfad) = p : schonDa = #True : Break : EndIf
+        Next
+        If Not schonDa
+          AddElement(Einst\Lesezeichen())
+          Einst\Lesezeichen()\Pfad = p
+          Einst\Lesezeichen()\Name = IIfS(Bool(Leiste\KontextName <> ""), Leiste\KontextName, PfadName(p))
+          Speichern() : OrteNeu()
+        EndIf
+      EndIf
+    Case #MP_LeisteAktualisieren : OrteNeu() : MeldungZeigen("Laufwerke aktualisiert", 2500)
+    Case #MP_ServerVerbinden : ServerVerbindenDialog()
     Case #PB_Menu_Preferences, #MP_Einstellungen : EinstFensterOeffnen()
     Case #PB_Menu_About
       MessageRequester(#APPNAME$, #APPNAME$ + " " + #VERSION$ + #LF$ + "Zweispalten-Dateimanager in PureBasic" + #LF$ + "Schwester von SimpliNC")
@@ -834,6 +979,11 @@ Procedure GriffDragStartGebunden()
   GriffVerfolgen()
 EndProcedure
 
+Declare LeisteGriffVerfolgen()
+Procedure LeisteGriffDragStartGebunden()
+  LeisteGriffVerfolgen()
+EndProcedure
+
 Procedure.i OptionGedrueckt()
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
     ProcedureReturn Bool(CocoaMessage(0, 0, "NSEvent modifierFlags") & (1 << 19))
@@ -974,7 +1124,7 @@ Procedure GriffEreignis(typ.i)
       SetGadgetAttribute(#G_Griff, #PB_Canvas_Cursor, IIfI(Bool(Anordnung = #Anordnung_Neben), #PB_Cursor_LeftRight, #PB_Cursor_UpDown))
     Case #PB_EventType_MouseMove
       If GriffZiehen
-        lb = IIfI(Einst\ZeigeSeitenleiste, Einst\SeitenleisteBreite + 4, 0)
+        lb = IIfI(Einst\ZeigeSeitenleiste, ClampI(Einst\SeitenleisteBreite, 120, 420) + #LeisteGriffB, 0)
         mx = WindowMouseX(#Fenster) : my = WindowMouseY(#Fenster)
         If Anordnung = #Anordnung_Neben
           w = WindowWidth(#Fenster) - lb - 4 - MitteB - #GriffB
@@ -986,6 +1136,47 @@ Procedure GriffEreignis(typ.i)
         Anordnen()
       EndIf
   EndSelect
+EndProcedure
+
+Global LeisteGriffAltX.i
+Procedure LeisteGriffEreignis(typ.i)
+  Protected mx, maxB
+  Select typ
+    Case #PB_EventType_LeftButtonDown : LeisteGriffZiehen = #True
+    Case #PB_EventType_LeftButtonUp : LeisteGriffZiehen = #False : Speichern()
+    Case #PB_EventType_MouseEnter
+      SetGadgetAttribute(#G_LeisteGriff, #PB_Canvas_Cursor, #PB_Cursor_LeftRight)
+    Case #PB_EventType_MouseMove
+      If LeisteGriffZiehen
+        mx = WindowMouseX(#Fenster)
+        maxB = MinI(420, MaxI(160, WindowWidth(#Fenster) - 340))
+        If mx >= 0
+          Einst\SeitenleisteBreite = ClampI(mx, 120, maxB)
+          Anordnen()
+        EndIf
+      EndIf
+  EndSelect
+EndProcedure
+
+Procedure LeisteGriffVerfolgen()
+  LeisteGriffZiehen = #True
+  LeisteGriffAltX = -99999
+  AddWindowTimer(#Fenster, 8, 10)
+EndProcedure
+
+Procedure LeisteGriffTakt()
+  Protected mx
+  If CocoaMessage(0, 0, "NSEvent pressedMouseButtons") & 1
+    mx = WindowMouseX(#Fenster)
+    If mx <> LeisteGriffAltX
+      LeisteGriffAltX = mx
+      LeisteGriffEreignis(#PB_EventType_MouseMove)
+    EndIf
+  Else
+    RemoveWindowTimer(#Fenster, 8)
+    LeisteGriffZiehen = #False
+    Speichern()
+  EndIf
 EndProcedure
 
 ; --- Hintergrund-Ergebnisse ------------------------------------------------------------------------------------------
@@ -1282,6 +1473,7 @@ Procedure Starten()
   DialogHaupt = #Fenster
 
   CanvasGadget(#G_Leiste, 0, 0, 10, 10)
+  CanvasGadget(#G_LeisteGriff, 0, 0, 5, 10)
   StringGadget(#G_Filter, 0, 0, 10, 10, "")
   SetGadgetAttribute(#G_Filter, #PB_String_MaximumLength, 200)
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
@@ -1338,6 +1530,7 @@ Procedure Starten()
     CompilerEndIf
     MenuItem(#MP_Aktualisieren, "Aktualisieren")
     MenuItem(#MP_PfadEingabeOeffnen, "Pfad eingeben …" + #TAB$ + IIfS(Bool(#PB_Compiler_OS = #PB_OS_MacOS), "Cmd+L", "Ctrl+L"))
+    MenuItem(#MP_ServerVerbinden, "Mit Server verbinden …")
     MenuItem(#MP_Auftraege, "Aufträge …")
   EndIf
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
@@ -1351,6 +1544,7 @@ Procedure Starten()
   BindGadgetEvent(#G_ListeL, @ListeMausBewegtGebunden(), #PB_EventType_MouseMove)
   BindGadgetEvent(#G_ListeR, @ListeMausBewegtGebunden(), #PB_EventType_MouseMove)
   BindGadgetEvent(#G_Griff, @GriffDragStartGebunden(), #PB_EventType_DragStart)
+  BindGadgetEvent(#G_LeisteGriff, @LeisteGriffDragStartGebunden(), #PB_EventType_DragStart)
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
     MacDragEndeHandler = @DragBeendet()
   CompilerEndIf
@@ -1442,6 +1636,8 @@ Procedure Verarbeite(ev.i)
         RemoveWindowTimer(#Fenster, 3) : Meldung = "" : AktionTitel()
       ElseIf EventTimer() = 5
         GriffTakt()
+      ElseIf EventTimer() = 8
+        LeisteGriffTakt()
       ElseIf EventTimer() = 6
         RemoveWindowTimer(#Fenster, 6)
         TitelPilleZeichnen(#True)
@@ -1491,6 +1687,13 @@ Procedure Verarbeite(ev.i)
             ThemaAnwenden() : Anordnen() : LeisteZeichnen(@Leiste) : MacJetztAnzeigen(#Fenster)
           EndIf
         EndIf
+        ; Laufwerke live abgleichen (USB, DMG, Finder-gemountete NAS/Server erscheinen/verschwinden innerhalb 2 s)
+        If Not Selbsttest And Not DialogOffen And GetWindowState(#Fenster) <> #PB_Window_Minimize
+          Protected lwSig.s = OrtLaufwerkeSignatur()
+          If lwSig <> LetzteLaufwerkSig
+            OrteNeu()
+          EndIf
+        EndIf
         For g = 0 To 1                               ; stilles Neuladen dauert länger als 1 s → doch „lädt …“ zeigen
           If Seite(g)\Laedt And Seite(g)\LaedtStill And ElapsedMilliseconds() - Seite(g)\LaedtSeit > 1000
             Seite(g)\LaedtStill = #False : ListeZeichnen(@Seite(g))
@@ -1519,6 +1722,17 @@ Procedure Verarbeite(ev.i)
       AddElement(FragenOffen()) : FragenOffen() = EventData()
     Case #Ereignis_AuftragFertig
       AktionAuftragFertig(EventData())
+    Case #Ereignis_Ausgeworfen
+      Protected *ae.AuswerfenErgebnis = EventData()
+      If *ae
+        If *ae\Ok
+          MeldungZeigen("„" + *ae\Name + "“ wurde sicher ausgeworfen.", 4000)
+        Else
+          MeldungZeigen("Auswerfen fehlgeschlagen: " + *ae\Fehler, 6000)
+        EndIf
+        OrteNeu()
+        FreeStructure(*ae)
+      EndIf
     Case #PB_Event_Gadget
       If DialogOffen : ProcedureReturn : EndIf
       g = EventGadget() : typ = EventType()
@@ -1540,9 +1754,14 @@ Procedure Verarbeite(ev.i)
             Case #G_ListeL : ListenEreignis(0, typ)
             Case #G_ListeR : ListenEreignis(1, typ)
             Case #G_Griff : GriffEreignis(typ)
+            Case #G_LeisteGriff : LeisteGriffEreignis(typ)
             Case #G_Leiste
-              ziel = LeisteEreignis(@Leiste, #Fenster, typ)
-              If ziel <> "" : Gehe(Aktiv, ziel) : SetActiveGadget(Seite(Aktiv)\Gadget) : EndIf
+              Select LeisteEreignis(@Leiste, #Fenster, typ)
+                Case #LSA_Oeffnen
+                  If Leiste\KlickPfad <> "" : Gehe(Aktiv, Leiste\KlickPfad) : SetActiveGadget(Seite(Aktiv)\Gadget) : EndIf
+                Case #LSA_Kontext
+                  LeisteKontextMenue()
+              EndSelect
             Case #G_Filter
               If typ = #PB_EventType_Change
                 Seite(Aktiv)\Filter = GetGadgetText(#G_Filter)

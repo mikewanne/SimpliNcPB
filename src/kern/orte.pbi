@@ -66,9 +66,68 @@ Procedure OrtLaufwerke(List o.Ort())
   CompilerEndIf
 EndProcedure
 
-; Feste Orte (nur, wenn vorhanden) und die Favoriten aus den Einstellungen.
+; Schnelle Signatur der aktuell eingehängten Laufwerke (ohne Inhalte der Laufwerke anzufassen → hängt nie bei NAS).
+Procedure.s OrtLaufwerkeSignatur()
+  Protected NewList namen.s(), name.s, zeile.s, punkt.s, d, sig.s
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    d = ExamineDirectory(#PB_Any, "/Volumes/", "*")
+    If d
+      While NextDirectoryEntry(d)
+        name = DirectoryEntryName(d)
+        If Left(name, 1) <> "."
+          AddElement(namen()) : namen() = name
+        EndIf
+      Wend
+      FinishDirectory(d)
+    EndIf
+  CompilerElse
+    d = ReadFile(#PB_Any, "/proc/mounts")
+    If d
+      While Not Eof(d)
+        zeile = ReadString(d)
+        punkt = ReplaceString(StringField(zeile, 2, " "), "\040", " ")
+        If StartsWith(punkt, "/media/") Or StartsWith(punkt, "/run/media/") Or StartsWith(punkt, "/mnt/")
+          AddElement(namen()) : namen() = punkt
+        EndIf
+      Wend
+      CloseFile(d)
+    EndIf
+  CompilerEndIf
+  SortList(namen(), #PB_Sort_Ascending | #PB_Sort_NoCase)
+  ForEach namen()
+    sig + namen() + #LF$
+  Next
+  ProcedureReturn sig
+EndProcedure
+
+; Schöner Anzeigename für Ordner in ~/Library/CloudStorage/ (GoogleDrive-..., OneDrive-..., Dropbox..., Nextcloud...).
+Procedure.s OrtCloudName(ordnerName.s)
+  Protected rest.s
+  If StartsWithNC(ordnerName, "GoogleDrive-")
+    rest = Mid(ordnerName, 13)
+    If rest <> "" : ProcedureReturn "Google Drive (" + rest + ")" : EndIf
+    ProcedureReturn "Google Drive"
+  ElseIf StartsWithNC(ordnerName, "OneDrive-")
+    rest = Mid(ordnerName, 10)
+    If rest <> "" And LCase(rest) <> "personal" : ProcedureReturn "OneDrive (" + rest + ")" : EndIf
+    ProcedureReturn "OneDrive"
+  ElseIf StartsWithNC(ordnerName, "Dropbox")
+    rest = Trim(Mid(ordnerName, 8), "-_ ")
+    If rest <> "" : ProcedureReturn "Dropbox (" + rest + ")" : EndIf
+    ProcedureReturn "Dropbox"
+  ElseIf StartsWithNC(ordnerName, "Nextcloud")
+    ProcedureReturn "Nextcloud"
+  ElseIf StartsWithNC(ordnerName, "pCloud")
+    ProcedureReturn "pCloud"
+  ElseIf StartsWithNC(ordnerName, "Box")
+    ProcedureReturn "Box"
+  EndIf
+  ProcedureReturn ordnerName
+EndProcedure
+
+; Feste Orte (nur, wenn vorhanden) und alle Cloud-Ordner (macOS ~/Library/CloudStorage/* + Linux-Standardorte).
 Procedure OrtStandard(List o.Ort())
-  Protected heim.s = GetHomeDirectory(), p.s, name.s
+  Protected heim.s = GetHomeDirectory(), p.s, name.s, d
   OrtHinzu(o(), "Persönlicher Ordner", heim, #Gruppe_Orte)
   OrtHinzu(o(), "Dokumente", GetUserDirectory(#PB_Directory_Documents), #Gruppe_Orte)
   OrtHinzu(o(), "Bilder", GetUserDirectory(#PB_Directory_Pictures), #Gruppe_Orte)
@@ -79,16 +138,66 @@ Procedure OrtStandard(List o.Ort())
   OrtHinzu(o(), "Sync (Syncthing)", heim + "Sync/", #Gruppe_Orte)
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
     OrtHinzu(o(), "iCloud Drive", heim + "Library/Mobile Documents/com~apple~CloudDocs/", #Gruppe_Orte)
-    ; Dropbox liegt seit dem FileProvider unter ~/Library/CloudStorage/Dropbox…
-    If ExamineDirectory(1, heim + "Library/CloudStorage/", "Dropbox*")
-      While NextDirectoryEntry(1)
-        name = DirectoryEntryName(1)
-        OrtHinzu(o(), "Dropbox", heim + "Library/CloudStorage/" + name + "/", #Gruppe_Orte)
+    ; Alle FileProvider-Cloud-Ordner unter ~/Library/CloudStorage/* (Dropbox, Google Drive, OneDrive, Nextcloud, pCloud …)
+    d = ExamineDirectory(#PB_Any, heim + "Library/CloudStorage/", "*")
+    If d
+      Protected NewList clouds.s()
+      While NextDirectoryEntry(d)
+        name = DirectoryEntryName(d)
+        If Left(name, 1) <> "." And DirectoryEntryType(d) = #PB_DirectoryEntry_Directory
+          AddElement(clouds()) : clouds() = name
+        EndIf
       Wend
-      FinishDirectory(1)
+      FinishDirectory(d)
+      SortList(clouds(), #PB_Sort_Ascending | #PB_Sort_NoCase)
+      ForEach clouds()
+        OrtHinzu(o(), OrtCloudName(clouds()), heim + "Library/CloudStorage/" + clouds() + "/", #Gruppe_Orte)
+      Next
     EndIf
+  CompilerElse
+    OrtHinzu(o(), "Nextcloud", heim + "Nextcloud/", #Gruppe_Orte)
+    OrtHinzu(o(), "pCloud", heim + "pCloudDrive/", #Gruppe_Orte)
+    OrtHinzu(o(), "OneDrive", heim + "OneDrive/", #Gruppe_Orte)
+    OrtHinzu(o(), "Google Drive", heim + "Google Drive/", #Gruppe_Orte)
   CompilerEndIf
   OrtHinzu(o(), "Dropbox", heim + "Dropbox/", #Gruppe_Orte)
+EndProcedure
+
+; Wirft ein externes Laufwerk / DMG / Netzlaufwerk aus (blockiert bis fertig – im Hintergrund-Thread aufrufen).
+Procedure.i OrtAuswerfen(pfad.s, *fehler.String)
+  Protected p, ausgabe.s, err.s, ok = #False
+  *fehler\s = ""
+  If PfadNormal(pfad) = "/" Or pfad = ""
+    *fehler\s = "Das Startlaufwerk kann nicht ausgeworfen werden."
+    ProcedureReturn #False
+  EndIf
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    p = RunProgram("/usr/sbin/diskutil", "eject " + PfadArg(pfad), "", #PB_Program_Open | #PB_Program_Read | #PB_Program_Error | #PB_Program_Hide)
+  CompilerElse
+    p = RunProgram("/bin/umount", PfadArg(pfad), "", #PB_Program_Open | #PB_Program_Read | #PB_Program_Error | #PB_Program_Hide)
+  CompilerEndIf
+  If p = 0
+    *fehler\s = "Auswerfen-Befehl konnte nicht gestartet werden."
+    ProcedureReturn #False
+  EndIf
+  While ProgramRunning(p) Or AvailableProgramOutput(p)
+    If AvailableProgramOutput(p)
+      ausgabe + ReadProgramString(p) + #LF$
+    Else
+      err = ReadProgramError(p)
+      If err <> "" : *fehler\s + err + " " : Else : Delay(10) : EndIf
+    EndIf
+  Wend
+  While #True
+    err = ReadProgramError(p)
+    If err = "" : Break : EndIf
+    *fehler\s + err + " "
+  Wend
+  ok = Bool(ProgramExitCode(p) = 0)
+  CloseProgram(p)
+  *fehler\s = Trim(*fehler\s)
+  If Not ok And *fehler\s = "" : *fehler\s = Trim(ausgabe) : EndIf
+  ProcedureReturn ok
 EndProcedure
 
 ; Wertet die Ausgabe von `df -Pk <pfad>` aus (Kopfzeile + eine Datenzeile). Dateisystem- und Einhängenamen dürfen

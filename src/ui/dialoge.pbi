@@ -113,6 +113,28 @@ Procedure.s DialogName(titel.s, frage.s, vorgabe.s, ohneEndung.i = #False)
   ProcedureReturn ergebnis
 EndProcedure
 
+; Freie Texteingabe ohne Dateinamen-Prüfung (z. B. für Server-URLs smb://…). Rückgabe "" bei Abbruch.
+Procedure.s DialogEingabe(titel.s, frage.s, vorgabe.s)
+  Protected g, ergebnis.s
+  DialogOeffnen(titel, 460, 130)
+  TextGadget(#D_Text, 16, 14, 428, 20, frage)
+  StringGadget(#D_Eingabe, 16, 38, 428, 24, vorgabe)
+  ButtonGadget(#D_Abbrechen, 234, 84, 100, 28, "Abbrechen")
+  ButtonGadget(#D_Ok, 344, 84, 100, 28, "Verbinden", #PB_Button_Default)
+  AddKeyboardShortcut(#D_Fenster, #PB_Shortcut_Return, 1)
+  AddKeyboardShortcut(#D_Fenster, #PB_Shortcut_Escape, 2)
+  SetActiveGadget(#D_Eingabe)
+  Repeat
+    g = DialogWarten()
+    Select g
+      Case -1, #D_Abbrechen : ergebnis = "" : Break
+      Case #D_Ok : ergebnis = Trim(GetGadgetText(#D_Eingabe)) : Break
+    EndSelect
+  ForEver
+  DialogSchliessen()
+  ProcedureReturn ergebnis
+EndProcedure
+
 ; Frage mit bis zu vier Knöpfen (von rechts nach links: k1 = Standard). Rückgabe 1..4, 0 = geschlossen.
 Procedure.i DialogWahl(titel.s, text.s, k1.s, k2.s = "", k3.s = "", k4.s = "", hoehe.i = 170)
   Protected g, w = 520, x, ergebnis = 0, i

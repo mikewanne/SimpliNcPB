@@ -46,3 +46,13 @@ ProcedureUnit Orte_und_Laufwerke()
   Assert(heim, "Persönlicher Ordner vorhanden")
   Assert(wurzel, "Startlaufwerk zeigt auf /")
 EndProcedureUnit
+
+ProcedureUnit Cloud_Namen_und_Laufwerk_Signatur()
+  Assert(OrtCloudName("GoogleDrive-mike@example.com") = "Google Drive (mike@example.com)")
+  Assert(OrtCloudName("OneDrive-Personal") = "OneDrive")
+  Assert(OrtCloudName("OneDrive-Firma") = "OneDrive (Firma)")
+  Assert(OrtCloudName("Dropbox") = "Dropbox")
+  Assert(OrtCloudName("Nextcloud-Privat") = "Nextcloud")
+  Assert(OrtCloudName("EigeneCloud") = "EigeneCloud")
+  Assert(OrtLaufwerkeSignatur() <> "", "Laufwerks-Signatur nicht leer")
+EndProcedureUnit
