@@ -2,7 +2,7 @@
 
 **Für die nächste Instanz:** Diese Datei ist die vollständige Übergabe. Danach lesen: `FUNKTIONSLISTE.md` (Soll),
 `git log --oneline | head -20` (Ist) und das Wiki `~/Projects/Wissen/programmieren/purebasic/README.md`
-(Werkzeug `pb`, Fallen). Stand: **22.12.2026, Version 0.5.7**, letzter Bearbeiter Claude.
+(Werkzeug `pb`, Fallen). Stand: **22.12.2026, Version 0.7.0**, letzter Bearbeiter Claude.
 
 ## Auftrag (Mike, wörtlich)
 - 20.12.2026: „erstelle dafür ein Verzeichnis … und ich würde gerne diesen Dateimanager umgesetzt haben mit allen
@@ -99,12 +99,19 @@ tests/                      PureUnit-Tests + selbsttest.sh
 FUNKTIONSLISTE.md           Soll: 475 Funktionen des Originals mit Fundstellen + Abgleich (Stand 0.3.0!)
 ```
 
-## Stand (0.5.7)
+## Stand (1.2.0)
 **Neu seit 0.4.23** (Selbsttest und Tests, nicht alles von Hand erprobt):
 - 0.4.24: selbst gezeichnete Knöpfe und Vektorsymbole (auch Seitenleiste).
 - 0.4.25: Datei- und Programmsymbole vom System, abschaltbar; ZIP, 7z, TAR, tar.gz, tar.bz2 mit Enter wie ein Ordner, nur lesend; herauskopieren, ansehen, öffnen; abschaltbar.
 - 0.4.26: beim Ziehen Zielrahmen und „Verschieben/Kopieren nach …“, Ordner springt nach 1 s auf; aus Archiven nur innerhalb der App ziehen.
 - 0.4.27: Git-Stand in der Fußzeile mit Menü (fetch, pull --ff-only, stash), abschaltbar; Ordnergrößen im Hintergrund, ab Werk aus.
+- 1.2.0: Ordner sichern (`src/kern/sichern.pbi`, `src/ui/sichern.pbi`, Auftragsart `#Art_Sichern`): Jobs in `Einst\Sicherungen()`, alle Prüfungen in `SichVorpruefen`, dann `SichAlteWeg` (Mikes Entscheidung: älteste zuerst löschen), packen, zurücklesen, umbenennen. Eigene Stände = ZIP-Kommentar mit Job-Id UND Datum im Namen. Eigener ZIP-Schreiber `src/kern/zipschreiben.pbi` (zlib, ZIP64), auch fürs normale Packen, weil `ClosePack` ein volles Laufwerk nicht meldet. Journal: nur Name + Inode, Einträge für abgezogene Laufwerke warten in `JournalAlt` (`dev:ino:seit`, ein halbes Jahr), Nachholen im Thread beim Start, bei Laufwerkswechsel und vor jedem Auftrag; Zwischendateien immer über `JournalWegwerfen` löschen. Brief als A4-Blatt: `BrBlattLegen`, `BrMass` = Punkte je mm, genaue Schriftgröße über `TfSchriftNeu`; Linux rundet Buchstabenbreiten, `TfRundung` misst das und passt die Blattbreite an.
+- 1.1.0: Briefliste im Hauptfenster anstelle der Laufwerke (`BrPlatz(…, leisteB, leisteH)`, Überschrift `BrListeK`), der Werkzeuge-Knopf bleibt darunter. „Eigenes Fenster“/„Einrasten“ fest neben ✕ bei Briefen, auch im Taschenrechner-Fenster (`#WzA_EigenesFenster` in beiden Flächen). Auswurf-Symbol in der Seitenleiste (`Ort\Auswerfbar`, `#LSA_Auswerfen`): `OrtAuswerfbare` fragt nur `getfsstat(MNT_NOWAIT)`, nie das Laufwerk; `OrtDarfRaus` schließt die Startplatte und Verstecktes aus. Linux: nur `/media` und `/run/media`, nicht `/mnt`.
+- 1.0.0: Ordner vergleichen (`src/kern/vergleich.pbi`, `src/ui/vergleich.pbi`): Thread liest beide Bäume, `VglEinordnen` ordnet ein, `VglErlaubt` sperrt gefährliche Taten, `AbgleichAuftrag` prüft jede Datei direkt vorher noch einmal (`VglNochSo`: Inode, Zeiten samt `ctime`, Größe; Ordner mit Prüfsumme über den Baum). Ersetztes geht über `AuftragErsetzenMitKorb` in den Papierkorb. Kopiermotor allgemein: Eine Antwort gilt nur für die Fassung, die beim Fragen da war (`AuftragNochDa`), überall dort, wo eine Rückfrage offen stehen kann. `SysOrtszeit` rechnet mit der Sommerzeit des jeweiligen Tages.
+- 0.9.0: Umwandeln (`src/kern/umwandeln.pbi`, `src/plattform/bildwandel.pbi`, `src/ui/umwandeln.pbi`): Auftragsart `#Art_Umwandeln`, höchstens eine gleichzeitig, läuft neben dem Kopieren. Fehlt ffmpeg, bietet das Fenster die Installation im Terminal an. Behoben: Bei offenem Auftragsfenster wurden Dateien mehrfach bearbeitet (gemeinsamer Lesezeiger der Quellenliste, auch in 0.5.7) – die Anzeige liest jetzt nur `Quelle1`/`QuellenZahl`.
+- 0.8.0: Briefe (`src/kern/brief.pbi`, `src/plattform/briefsatz.pbi`, `src/plattform/textfeld.pbi`, `src/ui/briefe.pbi`): TXT plus versteckte Formatdatei, Satz nach DIN 5008 Form B, PDF und Drucken aus demselben Satz.
+- 0.7.0: Werkzeugleiste (`src/ui/werkzeuge.pbi`): `WzHaupt\Modus` 0 aus / 1 Liste / 2 Rechner, liegt als eigene Canvas über der Seitenleiste; `WzMalen` zeichnet auch das eigene Rechnerfenster (`#Fenster_Rechner`), der Rechenstand ist gemeinsam (`src/kern/rechner.pbi`). Eigene Programme: Listenlogik `src/kern/verknuepfung.pbi`, finden/starten/Symbol `src/plattform/programme.pbi`; ob es sie noch gibt, prüft ein Thread. Ampel für Prozessor und Speicher: messen `src/plattform/last.pbi`, zeigen `src/ui/lastanzeige.pbi`, ab Werk aus. Die Titelleisten-Funktionen in `mac.pbi` kennen jetzt zwei Teile (`MacPille`, `MacLast`), die Pille hat Vorrang. `SIMPLINC_PB_STARTPROBE` = Datei: Prüfskripte schreiben Starts nur auf.
+- 0.6.0: Eigene Suche (`src/kern/suche.pbi`, `src/ui/suche.pbi`): Cmd/Strg+F, Menü, Knopf „Suchen“; je Suche ein Thread, Treffer alle 250 ms abgeholt, höchstens 20.000. `Seite\Suche` <> "" heißt Trefferliste, `Seite\Pfad` bleibt der Startordner, jeder Treffer trägt `VollPfad` und `Ort`. Nach Aufträgen wird nicht neu gesucht, nur Verschwundenes entfernt. Packen lehnt gleich heißende Einträge aus verschiedenen Ordnern ab. Abschaltbar (Leistung).
 - 0.5.7: Seitenleiste: Gruppen klappen, Orte ausblenden (Rechtsklick), Orte und Favoriten mit der Maus umsortieren, automatische Breite; Knopfgröße „Automatisch“; Einstellungsseite „Leistung“; Info zählt große Ordner im Hintergrund fertig. Linux: Ziehen im eigenen Programm verschiebt jetzt wie auf dem Mac (bis 0.5.6 wurde kopiert), Rollen am Rand lag um die Menüzeile daneben.
 - 0.5.6: Einstellung „Anordnung“ (automatisch / immer nebeneinander / immer untereinander, `AutoAnordnung` 1/0/2). Automatik stapelt im Querformat erst unter etwa 950 statt 1390 Punkten, auf Hochkant-Monitoren wie bisher.
 - 0.5.5: Erste Linux-Fassung (Zorin OS 18.2). Behoben: ZIP mit Umlauten (Fehler im PureBasic-Packer), sichere Dateikennung auf ext4 (`sp_kennung`), Menüleiste/Eingabefelder im dunklen Schema, abgeschnittene Knopfreihe, Filter-Vorschlag. `linux_installieren.sh` übersetzt und legt Starter mit Icon an.
@@ -261,6 +268,9 @@ Abschnitt 11 aktualisieren). Bekannt offen sind:
 - 22.12.2026 · Claude · 0.5.1 · Vorschau: Zoom-Knöpfe, Trackpad-Spreizen, Knopf für das eigene Fenster; README und Bilder erneuert (Fotomodus blendet Laufwerke und Dienste des Rechners aus).
 - 22.12.2026 · Claude · 0.5.2 · Start beschleunigt (0,57 → 0,24 s), Messwerte im README unter gleichen Bedingungen neu erhoben.
 - 22.12.2026 · Claude · 0.5.2 · README ehrlicher: nur noch gleich gemessene Vergleiche, Speicher „etwa gleich“ samt Spitzen; überholtes Vergleichs-PDF entfernt (in der Git-Historie bis `d8f69c0`).
-- 22.12.2026 · Claude (Tests: Sonnet) · 0.5.3 · Dialoge auf dem richtigen Monitor, wirkungslose Einstellungen verdrahtet, Meldungen in der Fußzeile, Orte im Hintergrund. Nicht committet.
-- 22.12.2026 · Claude · 0.5.4 · Knöpfe und Fensterlagen auf dem Hochkant-Monitor (Mikes Meldung; 0.5.3 hatte nur einen Nebenfall behoben). Nicht committet.
+- 22.12.2026 · Claude (Tests: Sonnet) · 0.5.3 · Dialoge auf dem richtigen Monitor, wirkungslose Einstellungen verdrahtet, Meldungen in der Fußzeile, Orte im Hintergrund.
+- 22.12.2026 · Claude · 0.5.4 · Knöpfe und Fensterlagen auf dem Hochkant-Monitor (Mikes Meldung; 0.5.3 hatte nur einen Nebenfall behoben).
 - 22.12.2026 · Claude · 0.5.5 · Erste Linux-Fassung, Starter auf dem Zorin-Schreibtisch, Fahrplan 0.5.6–1.0 in PLAN.md.
+- 22.12.2026 · Claude (Tests teils Sonnet, Review DeepSeek Flash) · 0.6.0–1.0.0 · Suche, Werkzeugleiste, Ampel, Briefe, Umwandeln, Ordner vergleichen.
+- 22.12.2026 · Claude (Tests teils DeepSeek Flash, Bildprüfung DeepSeek Flash) · 1.1.0 · Briefliste in der Seitenleiste, Einrasten, Auswurf-Symbol.
+- 22.12.2026 · Claude (Tests DeepSeek Flash, Code-Review DeepSeek Flash) · 1.2.0 · Ordner sichern, Brief als A4-Blatt, Reste auf abgezogenen Laufwerken, ZIP mit Umlauten von Windows/Python auch auf dem Mac.

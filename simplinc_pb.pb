@@ -3,7 +3,7 @@
 ; Ziel: genauer Ersatz für SimpliNC (nur macOS). Dateiaktionen laufen im Hintergrund (src/kern/auftraege.pbi).
 EnableExplicit
 
-#VERSION$ = "0.5.7"
+#VERSION$ = "1.2.0"
 #APPNAME$ = "SimpliNC PB"
 
 XIncludeFile "src/werkzeugkasten.pbi"
@@ -11,21 +11,33 @@ XIncludeFile "src/kern/pfade.pbi"
 XIncludeFile "src/kern/format.pbi"
 XIncludeFile "src/kern/eintraege.pbi"
 XIncludeFile "src/kern/anordnung.pbi"
+XIncludeFile "src/kern/verknuepfung.pbi"
 XIncludeFile "src/kern/einstellungen.pbi"
 XIncludeFile "src/kern/orte.pbi"
 XIncludeFile "src/kern/leistenordnung.pbi"
+XIncludeFile "src/kern/rechner.pbi"
 XIncludeFile "src/kern/leser.pbi"
 XIncludeFile "src/kern/cache.pbi"
 XIncludeFile "src/plattform/posix.pbi"
+XIncludeFile "src/kern/suche.pbi"
 XIncludeFile "src/kern/auftraege.pbi"
+XIncludeFile "src/kern/vergleich.pbi"
+XIncludeFile "src/kern/sichern.pbi"
 XIncludeFile "src/kern/beobachter.pbi"
 XIncludeFile "src/kern/vorschau.pbi"
 XIncludeFile "src/kern/archiv.pbi"
 XIncludeFile "src/plattform/pdf.pbi"
 XIncludeFile "src/plattform/bild.pbi"
+XIncludeFile "src/kern/umwandeln.pbi"
+XIncludeFile "src/plattform/bildwandel.pbi"
 XIncludeFile "src/plattform/dateisymbole.pbi"
 XIncludeFile "src/plattform/drucken.pbi"
+XIncludeFile "src/kern/brief.pbi"
+XIncludeFile "src/plattform/briefsatz.pbi"
+XIncludeFile "src/plattform/textfeld.pbi"
 XIncludeFile "src/plattform/mac.pbi"
+XIncludeFile "src/plattform/last.pbi"
+XIncludeFile "src/plattform/programme.pbi"
 XIncludeFile "src/kern/git.pbi"
 XIncludeFile "src/kern/gitlauf.pbi"
 XIncludeFile "src/kern/groessen.pbi"
@@ -69,12 +81,18 @@ Enumeration Gadgets
   #G_Papierkorb
   #G_Zahnrad
   #G_Ansicht
+  #G_Umwandeln                 ; Knöpfe müssen zwischen #G_Stop und #G_WzKnopf stehen, sonst löst schon das Darüberfahren aus
   #G_Info
   #G_Editor
   #G_NeuOrdner
   #G_NeuDatei
   #G_Packen
   #G_Auspacken
+  #G_Suchen
+  #G_WzKnopf
+  #G_Werkzeuge
+  #G_RechnerFenster
+  #G_Last
   #G_TitelFortschritt
   #G_PfadEingabe
   #G_LeisteGriff
@@ -92,6 +110,12 @@ Enumeration Gadgets
   #E_Schliessen
   #E_Hinweis
   #G_FilterTipp                ; grauer Rest des Filter-Vorschlags
+  #G_BrKopf
+  #G_BrListe
+  #G_BrText
+  #G_BrBlatt
+  #G_BrFlaeche                 ; Schreibtisch hinter dem Blatt, darin Rahmen, darin das Textfeld
+  #G_BrRahmen
 EndEnumeration
 
 Enumeration Menues
@@ -102,6 +126,8 @@ Enumeration Menues
   #M_LeisteKontext
   #M_ZielWahl
   #M_Git
+  #M_Werkzeuge
+  #M_Briefe
 EndEnumeration
 
 Enumeration MenuePunkte 100
@@ -141,6 +167,24 @@ Enumeration MenuePunkte 100
   #MP_OrteFolgeWeg
   #MP_LeisteAutoBreite
   #MP_ServerVerbinden
+  #MP_Suchen
+  #MP_Werkzeuge
+  #MP_Rechner
+  #MP_WzStarten
+  #MP_WzHoch
+  #MP_WzRunter
+  #MP_WzWeg
+  #MP_Briefe
+  #MP_BrUmbenennen
+  #MP_BrZeigen
+  #MP_BrPapierkorb
+  #MP_Umwandeln
+  #MP_Vergleichen
+  #MP_SiNeu
+  #MP_SiStarten
+  #MP_SiZeigen
+  #MP_SiAendern
+  #MP_SiWeg
   #MP_ZielFenster0            ; Zielwahl: + Seite
   #MP_ZielFenster1
   #MP_ZielFenster2
@@ -162,6 +206,9 @@ Enumeration MenuePunkte 100
 EndEnumeration
 #MP_Favorit = 1000          ; + Index
 #MP_FavoritWeg = 2000       ; + Index
+#MP_BrSchrift = 4000        ; + 0…2
+#MP_BrGroesse = 4100        ; + Punkt
+#MP_BrTab = 4200            ; + Millimeter
 #MP_OrtHaken = 3000         ; + Index in OrteMenue()
 
 Global Einst.Einstellungen
@@ -191,7 +238,6 @@ Global Beenden.i
 Global MitteB.i = 50                  ; Breite des Mittelstegs (Original: groß 50, klein 46; aus = 0)
 Global PfadEingabeSeite.i = -1        ; -1 = aus, 0/1 = direkte Pfadeingabe aktiv auf dieser Seite
 Global PfadKontextSeite.i = 0         ; Seite des letzten Rechtsklicks auf die Pfadzeile
-Global EreignisProtokoll.i = Bool(GetEnvironmentVariable("SIMPLINC_PB_EREIGNISSE") = "1")
 
 #LeisteFilterH = 26
 #LeisteFreiH = 22
@@ -203,8 +249,9 @@ Global GriffB.i = 7                    ; Abstand/Teiler zwischen den Dateifenste
 
 ; --- Hilfen ----------------------------------------------------------------------------------------------------------
 Global FreiText.s
-Procedure Titel()
+Procedure Titel(lauf.s = "")
   Protected t.s = #APPNAME$ + " " + #VERSION$
+  If lauf <> "" : t + "  —  " + lauf : EndIf
   If Einst\PfadImTitel : t + "  —  " + Seite(Aktiv)\Pfad : EndIf
   If Not Einst\ZeigeFusszeilen And Einst\FreiAnzeige = "title" And FreiText <> "" : t + "  ·  " + FreiText : EndIf
   SetWindowTitle(#Fenster, t)
@@ -380,6 +427,22 @@ EndProcedure
 ; --- Seitenleiste: Laufwerke und Orte ---
 ; Ob ein Ordner da ist, wird in einem Thread geprüft: Ein hängendes Netz- oder Cloud-Laufwerk hält die Oberfläche nicht an.
 ; Es läuft höchstens ein Thread; solange er hängt, bleibt die letzte bekannte Liste stehen. Favoriten kommen ungeprüft dazu.
+; Reste abgebrochener Läufe löschen, sobald ihr Laufwerk da ist. Im Thread: Ein hängendes Netzlaufwerk darf nichts anhalten.
+#Ereignis_Reste = #PB_Event_FirstCustomValue + 43              ; EventData() = Anzahl
+Global ResteLaeuft.i
+Procedure ResteThread(dummy.i)
+  Protected n = JournalNachholen()
+  ResteLaeuft = #False
+  If n And IsWindow(#Fenster) : PostEvent(#Ereignis_Reste, #Fenster, 0, 0, n) : EndIf
+EndProcedure
+
+Procedure ResteSuchen()
+  Protected n
+  LockMutex(JournalMutex) : n = MapSize(JournalAlt()) : UnlockMutex(JournalMutex)
+  If n = 0 Or ResteLaeuft : ProcedureReturn : EndIf
+  ResteLaeuft = #True : If CreateThread(@ResteThread(), 0) = 0 : ResteLaeuft = #False : EndIf
+EndProcedure
+
 #Ereignis_Orte = #PB_Event_FirstCustomValue + 42            ; EventData() = *OrteAuftrag
 Structure OrteAuftrag
   List Orte.Ort()
@@ -460,6 +523,7 @@ Procedure OrteFertig(*o.OrteAuftrag)
   If Not *o\Unveraendert
     CopyList(*o\Orte(), OrteStand()) : LetzteLaufwerkSig = *o\Sig
     OrteAnzeigen()
+    ResteSuchen()                                          ; ein Laufwerk kam oder ging
   EndIf
   FreeStructure(*o)
   If OrteNochmal : OrteNochmal = #False : OrteStarten(#False) : EndIf
@@ -490,10 +554,19 @@ Declare GitVergessen(s.i)
 Global Dim CursorZeigen.i(2)
 ; zeigen: Die Zeile cursorName nach dem Laden ins Bild holen (neu angelegt, umbenannt). Das automatische Aktualisieren
 ; ruft mit #False – dort bleibt die Rollposition stehen.
+Declare SucheVergessen(s.i)
+Declare SucheAuffrischen(s.i, cursorName.s)
+Declare.i SucheKennt(s.i, name.s)
+Declare SucheBeenden(s.i)
 Procedure Gehe(s.i, pfad.s, cursorName.s = "", zeigen.i = #True)
   Protected still.i
   pfad = PfadNormal(pfad)
   If pfad = "" : pfad = "/" : EndIf
+  If Seite(s)\Suche <> ""
+    If PfadNormal(Seite(s)\Pfad) = pfad And (Not zeigen Or (cursorName <> "" And SucheKennt(s, cursorName))) : SucheAuffrischen(s, cursorName) : ProcedureReturn : EndIf   ; Treffer bleiben stehen
+    SucheVergessen(s)                              ; Ordner angewählt, oder hier ist etwas Neues entstanden: Ordner zeigen
+    If PfadNormal(Seite(s)\Pfad) = pfad : Seite(s)\Pfad = "" : EndIf
+  EndIf
   If VsAlle() And Seite(s)\Pfad <> "" And PfadNormal(Seite(s)\Pfad) <> pfad : VsSchliessen() : EndIf     ; den neuen Ordner auch zeigen
   If PfadNormal(Seite(s)\Pfad) <> pfad
     FilterZuruecksetzen(s)
@@ -552,6 +625,7 @@ Procedure AlleAktualisieren()
 EndProcedure
 
 Procedure Hoch(s.i)
+  If Seite(s)\Suche <> "" : SucheBeenden(s) : ProcedureReturn : EndIf
   If ListeIstWurzel(@Seite(s)) : ProcedureReturn : EndIf
   Gehe(s, PfadEltern(Seite(s)\Pfad), PfadName(Seite(s)\Pfad))
 EndProcedure
@@ -631,8 +705,14 @@ Procedure SeiteAktivieren(s.i)
   FokusListe()
 EndProcedure
 
+Global EreignisProtokoll.i = Bool(GetEnvironmentVariable("SIMPLINC_PB_EREIGNISSE") = "1")
+Declare LastZeigen()
+Declare LastWeichen()
 XIncludeFile "src/ui/aktionen.pbi"
 XIncludeFile "src/ui/vorschau.pbi"
+XIncludeFile "src/ui/lastanzeige.pbi"
+XIncludeFile "src/ui/werkzeuge.pbi"
+XIncludeFile "src/ui/briefe.pbi"
 
 ; --- Anordnung -------------------------------------------------------------------------------------------------------
 Global GrenzSchrift.i, GrenzName.i, GrenzM.i          ; Textbreiten je Schrift gemerkt (nicht bei jedem Ziehen messen)
@@ -660,27 +740,27 @@ Global KnopfB.i = 42                                      ; Kantenlänge bei Kno
 Procedure MitteKnoepfe(x.i, y.i, senkrecht.i, laenge.i)
   ; Reihenfolge wie SimpliNC: Stop · Kopieren · Verschieben | Anfang · Ende | Stern · Aufträge | Papierkorb | Zahnrad · Ansicht
   ; Bei schmalem/niedrigem Fenster schrumpfen erst Abstände, dann Knopfgröße, damit Zahnrad & Ansicht nie abgeschnitten werden.
-  Protected Dim g.i(9), i, p, b = 42, h = 40, luecke = 6, abs = 14, rand = 8, dimHaupt, bedarf, rest
+  Protected Dim g.i(10), n = 10 + Bool(Einst\UwKnopf), gruppen = 4 + Bool(Einst\UwKnopf), i, p, b = 42, h = 40, luecke = 6, abs = 14, rand = 8, dimHaupt, bedarf, rest
   If Einst\KnopfGroesse = "small" : b = 32 : h = 32 : EndIf
   If Einst\KnopfGroesse = "auto" : b = KnopfB : h = KnopfB - 2 : EndIf
   dimHaupt = IIfI(senkrecht, h, b)
-  bedarf = 2 * rand + 10 * dimHaupt + 9 * luecke + 4 * abs
+  bedarf = 2 * rand + n * dimHaupt + (n - 1) * luecke + gruppen * abs
   If laenge > 0 And bedarf > laenge
     rand = 4 : luecke = 3 : abs = 6
-    bedarf = 2 * rand + 10 * dimHaupt + 9 * luecke + 4 * abs
+    bedarf = 2 * rand + n * dimHaupt + (n - 1) * luecke + gruppen * abs
     If bedarf > laenge
       rand = 2 : luecke = 2 : abs = 4
-      rest = laenge - (2 * rand + 9 * luecke + 4 * abs)
-      dimHaupt = ClampI(rest / 10, 24, dimHaupt)
+      rest = laenge - (2 * rand + (n - 1) * luecke + gruppen * abs)
+      dimHaupt = ClampI(rest / n, 24, dimHaupt)
       If senkrecht : h = dimHaupt : Else : b = dimHaupt : EndIf
     EndIf
   EndIf
   g(0) = #G_Stop : g(1) = #G_Kopieren : g(2) = #G_Verschieben : g(3) = #G_Anfang : g(4) = #G_Ende
-  g(5) = #G_Stern : g(6) = #G_Auftraege : g(7) = #G_Papierkorb : g(8) = #G_Zahnrad : g(9) = #G_Ansicht
+  g(5) = #G_Stern : g(6) = #G_Auftraege : g(7) = #G_Papierkorb : g(8) = #G_Zahnrad : g(9) = #G_Ansicht : g(10) = #G_Umwandeln
   p = rand
-  For i = 0 To 9
-    If i = 3 Or i = 5 Or i = 7 Or i = 8 : p + abs : EndIf
-    HideGadget(g(i), Bool(MitteB = 0 Or VsAlle()))
+  For i = 0 To 10
+    If i = 3 Or i = 5 Or i = 7 Or i = 8 Or i = 10 : p + abs : EndIf
+    HideGadget(g(i), Bool(MitteB = 0 Or VsAlle() Or BrImHaupt() Or i >= n))
     If senkrecht
       KnopfPlatz(g(i), x + (MitteB - b) / 2, y + p, b, h)
     Else
@@ -820,15 +900,31 @@ Procedure AnordnenInnen()
   KnopfB = LoKnopfGroesse(WindowHeight(#Fenster) - MenuHeight())
   MitteB = IIfI(Einst\ZeigeMittelsteg, IIfI(Bool(Einst\KnopfGroesse = "small"), 46, IIfI(Bool(Einst\KnopfGroesse = "auto"), MaxI(46, KnopfB + 8), 50)), 0)
   Protected fb = WindowWidth(#Fenster), fh = WindowHeight(#Fenster) - MenuHeight(), lb, x0, w, h, lw, th, nutzH, schmal, breit, gewollt
-  Protected Dim u.i(5), Dim uk.AnoKnopf(5), Dim h3.i(2), i, untenH, knopfH, zahl, y
+  Protected Dim u.i(6), Dim uk.AnoKnopf(6), unten = 5 + Bool(Einst\Suche), Dim h3.i(2), i, untenH, knopfH, zahl, y
   Static Dim versteckt.i(4)
   If Einst\LeisteAuto And LeisteWunschB > 0 : Einst\SeitenleisteBreite = LoBreite(LeisteWunschB, fb) : EndIf      ; gemerkt: der nächste Start beginnt richtig
-  lb = IIfI(Einst\ZeigeSeitenleiste, ClampI(Einst\SeitenleisteBreite, 120, 420), 0)
-  HideGadget(#G_Leiste, Bool(lb = 0)) : HideGadget(#G_Filter, Bool(lb = 0)) : HideGadget(#G_Frei, Bool(lb = 0)) : HideGadget(#G_LeisteGriff, Bool(lb = 0))
+  Protected zu, wk, lz, br = BrImHaupt()
+  If Not Einst\Werkzeuge : WzHaupt\Modus = #Wz_Aus : EndIf
+  lb = IIfI(Bool(Einst\ZeigeSeitenleiste Or WzHaupt\Modus Or br), ClampI(Einst\SeitenleisteBreite, 120, 420), 0)
+  If WzHaupt\Modus : lb = MaxI(lb, 200) : ElseIf br : lb = #Br_ListeB : EndIf       ; Taschenrechner braucht Platz; beim Schreiben gehört er dem Blatt
+  zu = Bool(lb = 0 Or WzHaupt\Modus Or br)                 ; Werkzeugleiste oder Briefliste stehen anstelle der Laufwerke
+  wk = IIfI(Einst\Werkzeuge, KnopfHoehe() + 6, 0)
+  CompilerIf #PB_Compiler_OS = #PB_OS_Linux
+    lz = IIfI(Einst\LastAnzeige, #LastZeileH, 0)
+    HideGadget(#G_Last, Bool(lb = 0 Or lz = 0))
+    If lb And lz : ResizeGadget(#G_Last, 0, fh - lz, lb, lz) : LastZeichnen() : EndIf
+  CompilerEndIf
+  HideGadget(#G_Leiste, zu) : HideGadget(#G_Filter, zu) : HideGadget(#G_Frei, zu) : HideGadget(#G_LeisteGriff, Bool(lb = 0))
+  HideGadget(#G_WzKnopf, Bool(lb = 0 Or WzHaupt\Modus Or wk = 0)) : HideGadget(#G_Werkzeuge, Bool(WzHaupt\Modus = #Wz_Aus))
+  If zu : HideGadget(#G_FilterTipp, #True) : EndIf
   If lb
-    ResizeGadget(#G_Leiste, 0, 0, lb, fh - #LeisteFilterH - #LeisteFreiH - 12)
-    ResizeGadget(#G_Filter, 8, fh - #LeisteFilterH - #LeisteFreiH - 8, lb - 16, #LeisteFilterH)
-    ResizeGadget(#G_Frei, 10, fh - #LeisteFreiH - 4, lb - 16, #LeisteFreiH)
+    ResizeGadget(#G_Leiste, 0, 0, lb, fh - lz - wk - #LeisteFilterH - #LeisteFreiH - 12)
+    If wk : KnopfPlatz(#G_WzKnopf, 8, fh - lz - wk - IIfI(br, 0, #LeisteFilterH + #LeisteFreiH + 8), lb - 16, wk - 6) : EndIf
+    ResizeGadget(#G_Filter, 8, fh - lz - #LeisteFilterH - #LeisteFreiH - 8, lb - 16, #LeisteFilterH)
+    ResizeGadget(#G_Frei, 10, fh - lz - #LeisteFreiH - 4, lb - 16, #LeisteFreiH)
+    If WzHaupt\Modus And (GadgetWidth(#G_Werkzeuge) <> lb Or GadgetHeight(#G_Werkzeuge) <> fh - lz)
+      ResizeGadget(#G_Werkzeuge, 0, 0, lb, fh - lz) : WzMalen(@WzHaupt)
+    EndIf
     ResizeGadget(#G_LeisteGriff, lb, 0, #LeisteGriffB, fh)
   EndIf
   ; Anordnung bestimmen
@@ -858,7 +954,7 @@ Procedure AnordnenInnen()
       Case 4 : y = Bool(zahl <> 3)
       Default : y = Bool(Not SeiteSichtbar(i))
     EndSelect
-    If VsAlle() : y = #True : EndIf
+    If VsAlle() Or BrImHaupt() : y = #True : EndIf
     If versteckt(i) <> y + 1
       versteckt(i) = y + 1
       Select i
@@ -873,12 +969,12 @@ Procedure AnordnenInnen()
   x0 = lb + IIfI(lb, #LeisteGriffB, 0)
   w = fb - x0 - 4
   ; untere Funktionsleiste: textbreiter Umbruch wie im Original (F-33 / ButtonBar.reflow) statt fixer 118 px je Knopf
-  u(0) = #G_Info : u(1) = #G_Editor : u(2) = #G_NeuOrdner : u(3) = #G_NeuDatei : u(4) = #G_Packen : u(5) = #G_Auspacken
+  u(0) = #G_Info : u(1) = #G_Editor : u(2) = #G_NeuOrdner : u(3) = #G_NeuDatei : u(4) = #G_Packen : u(5) = #G_Auspacken : u(6) = #G_Suchen
   knopfH = MaxI(#UntenKnopfH, KnopfHoehe())
-  For i = 0 To 5
+  For i = 0 To unten
     uk(i)\NatBreite = KnopfNatBreite(u(i))
   Next
-  untenH = AnoKnopfleiste(uk(), 6, w, knopfH, #UntenLuecke)
+  untenH = AnoKnopfleiste(uk(), unten + 1, w, knopfH, #UntenLuecke)
   h = fh - untenH - 12
   If zahl = 1
     If Anordnung = #Anordnung_Neben
@@ -914,8 +1010,12 @@ Procedure AnordnenInnen()
     MitteKnoepfe(x0, 4 + th + GriffB, #False, w)
     ResizeGadget(#G_ListeR, x0, 4 + th + GriffB + MitteB, w, MaxI(1, nutzH - th))
   EndIf
-  For i = 0 To 5 : HideGadget(u(i), VsAlle()) : Next
-  If VsAlle()
+  For i = 0 To unten : HideGadget(u(i), Bool(VsAlle() Or BrImHaupt())) : Next
+  If unten < 6 : HideGadget(#G_Suchen, #True) : EndIf
+  If BrImHaupt()
+    HideGadget(#G_BrListe, Bool(WzHaupt\Modus <> #Wz_Aus))
+    BrPlatz(x0, 4, w, MaxI(1, fh - 8), lb, fh - lz - wk - 4)
+  ElseIf VsAlle()
     ResizeGadget(#G_VCanvas, x0, 4, w, MaxI(1, fh - 8))
     VsZeichnen()
   ElseIf VsPlatz >= 0
@@ -923,7 +1023,7 @@ Procedure AnordnenInnen()
     ResizeGadget(#G_VCanvas, GadgetX(i), GadgetY(i), GadgetWidth(i), GadgetHeight(i))
     VsZeichnen()
   EndIf
-  For i = 0 To 5
+  For i = 0 To unten
     KnopfPlatz(u(i), x0 + uk(i)\X, fh - untenH - 4 + uk(i)\Y, uk(i)\Breite, knopfH)
   Next
   ; Griff und Seitenleiste nur neu zeichnen, wenn sich ihre Größe geändert hat (spart Zeit beim Ziehen)
@@ -953,7 +1053,7 @@ Procedure AnordnenInnen()
     EndIf
   EndIf
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
-    If MacTitelSichtbar = #True : TitelPilleZeichnen(#True) : EndIf
+    If MacPille\Sichtbar : TitelPilleZeichnen(#True) : EndIf
   CompilerEndIf
 EndProcedure
 
@@ -1013,7 +1113,7 @@ Procedure ThemaAnwenden()
   MacGadgetFaerben(#G_ListeL, Farbe\Liste) : MacGadgetFaerben(#G_ListeR, Farbe\Liste) : MacGadgetFaerben(#G_ListeM, Farbe\Liste)
   MacGadgetFaerben(#G_Griff2, Farbe\Fenster)
   MacGadgetFaerben(#G_Leiste, Farbe\Leiste) : MacGadgetFaerben(#G_LeisteGriff, Farbe\Fenster) : MacGadgetFaerben(#G_Griff, Farbe\Fenster)
-  MacGadgetFaerben(#G_TitelFortschritt, Farbe\KopfAktiv)
+  MacGadgetFaerben(#G_TitelFortschritt, Farbe\KopfAktiv) : MacGadgetFaerben(#G_Last, IIfI(Bool(#PB_Compiler_OS = #PB_OS_MacOS), Farbe\Flaeche, Farbe\Fenster))
   SetGadgetColor(#G_Frei, #PB_Gadget_FrontColor, Farbe\TextGedimmt)
   SetGadgetColor(#G_Frei, #PB_Gadget_BackColor, Farbe\Leiste)
   CompilerIf #PB_Compiler_OS = #PB_OS_Linux
@@ -1021,10 +1121,13 @@ Procedure ThemaAnwenden()
   CompilerEndIf
   EinstUebernehmenListe()
   AuftraegeFensterThema()
-  For g = #G_Stop To #G_Auspacken : MacGadgetFaerben(g, Farbe\Fenster) : Next
+  For g = #G_Stop To #G_WzKnopf : MacGadgetFaerben(g, Farbe\Fenster) : Next
   KnoepfeMalen()
   VsThema()
+  WzThema()
+  BrThema()
   TitelPilleZeichnen(#True)
+  LastTakt()
 EndProcedure
 
 Procedure EinstLiveAnwenden(*neu.Einstellungen)
@@ -1167,6 +1270,10 @@ Procedure LeisteUmsortieren(vorPfad.s)
   Speichern() : OrteAnzeigen()
 EndProcedure
 
+Procedure.i LeisteAuswerfbar(pfad.s)
+  ForEach Leiste\Orte() : If Leiste\Orte()\Gruppe = #Gruppe_Laufwerke And Leiste\Orte()\Pfad = pfad : ProcedureReturn Leiste\Orte()\Auswerfbar : EndIf : Next
+EndProcedure
+
 Procedure LeisteKontextMenue()
   If IsMenu(#M_LeisteKontext) : FreeMenu(#M_LeisteKontext) : EndIf
   CreatePopupMenu(#M_LeisteKontext)
@@ -1187,7 +1294,7 @@ Procedure LeisteKontextMenue()
       Next
     EndIf
     MenuItem(#MP_LeisteFinder, IIfS(Bool(#PB_Compiler_OS = #PB_OS_MacOS), "Im Finder zeigen", "Im Dateimanager zeigen"))
-    If Leiste\KontextGruppe = #Gruppe_Laufwerke And PfadNormal(Leiste\KontextPfad) <> "/"
+    If Leiste\KontextGruppe = #Gruppe_Laufwerke And LeisteAuswerfbar(Leiste\KontextPfad)
       MenuBar()
       MenuItem(#MP_LeisteAuswerfen, "„" + Leiste\KontextName + "“ auswerfen")
     ElseIf Leiste\KontextGruppe = #Gruppe_Favoriten
@@ -1261,6 +1368,10 @@ Procedure KontextMenue()
 EndProcedure
 
 XIncludeFile "src/ui/hintergrund.pbi"
+XIncludeFile "src/ui/suche.pbi"
+XIncludeFile "src/ui/umwandeln.pbi"
+XIncludeFile "src/ui/vergleich.pbi"
+XIncludeFile "src/ui/sichern.pbi"
 XIncludeFile "src/ui/kontext.pbi"
 
 Procedure MenueEreignis(m.i)
@@ -1394,6 +1505,12 @@ Procedure MenueEreignis(m.i)
     Case #MP_LeisteAktualisieren : OrteNeu() : MeldungZeigen("Laufwerke aktualisiert", 2500)
     Case #MP_GitInfo To #MP_GitTerminal : GitMenueEreignis(m)
     Case #MP_ServerVerbinden : ServerVerbindenDialog()
+    Case #MP_Suchen : SucheDialogZeigen()
+    Case #MP_Werkzeuge To #MP_WzWeg : WzMenue(m)
+    Case #MP_Umwandeln : AktionUmwandeln()
+    Case #MP_Vergleichen : AktionVergleichen()
+    Case #MP_SiNeu To #MP_SiWeg : SiMenue(m)
+    Case #MP_Briefe To #MP_BrPapierkorb, #MP_BrSchrift To #MP_BrTab + 40 : BrMenue(m)
     Case #PB_Menu_Preferences, #MP_Einstellungen : EinstFensterOeffnen()
     Case #PB_Menu_About
       MessageRequester(#APPNAME$, #APPNAME$ + " " + #VERSION$ + #LF$ + "Zweispalten-Dateimanager in PureBasic" + #LF$ + "Schwester von SimpliNC")
@@ -1609,7 +1726,7 @@ Procedure AblegeBestimmen(ziel.i, y.i, intern.i, List q.s(), *z.AblegeZiel)
   ; Zeile unter dem Mauszeiger (Ordner oder „..“) – Regeln wie Original P-85/P-86
   zeile = ListeZeileBei(*zl, Int(y * *zl\S))
   If zeile >= 0 And zeile < *zl\Anzahl
-    If *zl\Zeile(zeile)\Typ = #Typ_Hoch And Not ListeIstWurzel(*zl) And Not *zl\Laedt
+    If *zl\Zeile(zeile)\Typ = #Typ_Hoch And *zl\Suche = "" And Not ListeIstWurzel(*zl) And Not *zl\Laedt
       ordner = PfadEltern(*zl\Pfad)
     ElseIf *zl\Zeile(zeile)\Typ = #Typ_Ordner
       ordner = ListeEintragPfad(*zl, @*zl\Zeile(zeile))
@@ -1778,7 +1895,8 @@ Procedure ListenEreignis(s.i, typ.i)
     Case #LA_ZiehenStart : ZiehenStarten(s)
     Case #LA_PfadSprung
       SeiteAktivieren(s)
-      If Seite(s)\PfadKlickZiel <> "" : Gehe(s, Seite(s)\PfadKlickZiel) : EndIf
+      If Seite(s)\Suche <> "" And PfadNormal(Seite(s)\PfadKlickZiel) = PfadNormal(Seite(s)\Pfad) : SucheBeenden(s)
+      ElseIf Seite(s)\PfadKlickZiel <> "" : Gehe(s, Seite(s)\PfadKlickZiel) : EndIf
     Case #LA_GitMenue : SeiteAktivieren(s) : GitMenue(s)
     Case #LA_PfadEingabe : PfadEingabeOeffnen(s)
     Case #LA_PfadKontext : SeiteAktivieren(s) : PfadKontextMenue(s)
@@ -1906,13 +2024,14 @@ Procedure OrdnerGelesen(*a.LeseAuftrag)
   Protected s = *a\Seite
   If LeserAktuell(*a)
     If *a\Fehler <> "" And *a\Fehler <> Seite(s)\Fehler : ProtokollFehler("Ordner lesen", *a\Pfad + " – " + *a\Fehler) : EndIf    ; nur beim ersten Mal
+    Seite(s)\SuchePruefNr = 0
     ListeUebernehmen(@Seite(s), *a, Ausstehend(s))
     If CursorZeigen(s) : ListeCursorZeigen(@Seite(s)) : CursorZeigen(s) = #False : EndIf
     SigBasis(s) = *a\Signatur                      ; Signatur aus demselben Lauf = Basis (Original K-83)
     Ausstehend(s) = ""
     ListeZeichnen(@Seite(s))
     StapelhoehenNachziehen()
-    GitAbfragen(s)
+    If Seite(s)\Suche = "" : GitAbfragen(s) : EndIf
   EndIf
   LeserFreigeben(*a)
 EndProcedure
@@ -2486,11 +2605,12 @@ Procedure.i FarbAbstand(a.i, b.i)
   ProcedureReturn Abs(Red(a) - Red(b)) + Abs(Green(a) - Green(b)) + Abs(Blue(a) - Blue(b))
 EndProcedure
 
-Procedure SelbsttestVsFoto(nr.i)
+Procedure SelbsttestVsFoto(nr.i, fenster.i = -1)
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
     If GetEnvironmentVariable("SIMPLINC_PB_VORSCHAU_FOTO") <> ""
-      MacJetztAnzeigen(VsFenster())
-      MacFensterFoto(VsFenster(), GetEnvironmentVariable("SIMPLINC_PB_VORSCHAU_FOTO") + "-" + Str(nr) + ".png")
+      If fenster < 0 : fenster = VsFenster() : EndIf
+      MacJetztAnzeigen(fenster)
+      MacFensterFoto(fenster, GetEnvironmentVariable("SIMPLINC_PB_VORSCHAU_FOTO") + "-" + Str(nr) + ".png")
     EndIf
   CompilerEndIf
 EndProcedure
@@ -2806,11 +2926,360 @@ Procedure SelbsttestVorschau(schritt.i, d.s)
   EndSelect
 EndProcedure
 
+Procedure SelbsttestSucheDatei(pfad.s, inhalt.s)
+  If CreateFile(0, pfad) : WriteString(0, inhalt, #PB_UTF8) : CloseFile(0) : EndIf
+EndProcedure
+
+Procedure.i SelbsttestTreffer(name.s)                       ; Zeile im linken Fenster oder -1
+  Protected i
+  For i = 0 To Seite(0)\Anzahl - 1 : If Seite(0)\Zeile(i)\Name = name : ProcedureReturn i : EndIf : Next
+  ProcedureReturn -1
+EndProcedure
+
+Procedure SelbsttestSuche(schritt.i, d.s)
+  Protected i, o.s = d + "/suchen", *l.Liste = @Seite(0)
+  Select schritt
+    Case 1
+      CreateDirectory(o) : CreateDirectory(o + "/unter") : CreateDirectory(o + "/unter/tief") : CreateDirectory(d + "/suchziel")
+      SelbsttestSucheDatei(o + "/Bericht.txt", "x") : SelbsttestSucheDatei(o + "/unter/Bericht 2024.txt", "xx")
+      SelbsttestSucheDatei(o + "/unter/tief/alter bericht.md", "xxx") : SelbsttestSucheDatei(o + "/unter/notiz.txt", "Hier steht der Schlüsselsatz.")
+      SeiteAktivieren(0) : Gehe(0, o) : Gehe(1, d + "/suchziel")
+    Case 2 : Pruefe(SucheStarten(0, "bericht", #False), "Suche gestartet")
+    Case 3
+      i = SelbsttestTreffer("alter bericht.md")
+      Pruefe(Bool(*l\Anzahl = 4 And *l\Pfad = o And i > 0), "drei Treffer aus drei Ebenen, Ordner des Fensters bleibt (" + Str(*l\Anzahl - 1) + ")")
+      If i > 0 : Pruefe(Bool(*l\Zeile(i)\Ort = "unter/tief" And ListeEintragPfad(*l, @*l\Zeile(i)) = o + "/unter/tief/alter bericht.md"), "Treffer kennt Unterordner und vollen Pfad") : EndIf
+      SelbsttestVsFoto(30)
+      If i > 0 : *l\Cursor = i : AktionAuftrag(#Art_Kopieren) : EndIf
+    Case 5
+      Pruefe(Bool(FileSize(d + "/suchziel/alter bericht.md") = 3 And *l\Suche = "bericht" And *l\Anzahl = 4), "Treffer kopiert, die Trefferliste bleibt stehen")
+      DeleteFile(o + "/unter/Bericht 2024.txt") : AlleAktualisieren()
+    Case 6
+      Pruefe(Bool(*l\Anzahl = 3 And SelbsttestTreffer("Bericht 2024.txt") = -1), "verschwundener Treffer fällt heraus")
+      SucheStarten(0, "SCHLÜSSELSATZ", #True)
+    Case 7
+      Pruefe(Bool(*l\Anzahl = 2 And SelbsttestTreffer("notiz.txt") = 1), "Suche im Text findet Umlaute, Groß/klein egal")
+      Hoch(0)
+      Pruefe(Bool(*l\Suche = "" And *l\Pfad = o And *l\Laedt), "zurück zum Ordner")
+      Einst\Suche = #False : Anordnen() : i = GadgetY(#G_Suchen) : SucheDialogZeigen()
+      Pruefe(Bool(FindString(Meldung, "ausgeschaltet") And Not DialogOffen), "abgeschaltet: kein Suchdialog")
+      Einst\Suche = #True : Anordnen()
+      Pruefe(Bool(GadgetWidth(#G_Suchen) > 30 And GadgetY(#G_Suchen) + GadgetHeight(#G_Suchen) <= WindowHeight(#Fenster)), "Knopf „Suchen“ steht in der unteren Leiste")
+  EndSelect
+EndProcedure
+
+Procedure SelbsttestWzKlick(*f.WzFlaeche, aktion.i, wert.s = "")   ; findet das Feld und führt es wie ein Klick aus
+  ForEach *f\Feld()
+    If *f\Feld()\Aktion = aktion And *f\Feld()\Wert = wert : WzAktionAusfuehren(*f, aktion, wert) : ProcedureReturn #True : EndIf
+  Next
+  ProcedureReturn #False
+EndProcedure
+
+Procedure.s SelbsttestRechts()                               ; rechtsbündige Zeilen des Briefs als „4,7,“
+  Protected NewMap r.i(), i, t.s
+  TfRechtsLesen(#G_BrText, r())
+  For i = 0 To 60 : If FindMapElement(r(), Str(i)) : t + Str(i) + "," : EndIf : Next
+  ProcedureReturn t
+EndProcedure
+
+Procedure.s SelbsttestUmbruch()                              ; "" = der Schirm bricht um wie der Druck, sonst die erste andere Zeile
+  Protected NewList a.s(), NewList b.s(), y.d = -1, seite
+  TfUmbrueche(#G_BrText, a()) : BsSetzen(BrText(), @BrFormat, BrSatz())
+  ForEach a() : If a() = "" : DeleteElement(a()) : EndIf : Next
+  ForEach BrSatz()
+    If BrSatz()\Y <> y Or BrSatz()\Seite <> seite : AddElement(b()) : y = BrSatz()\Y : seite = BrSatz()\Seite : EndIf
+    b() + BrSatz()\Text
+  Next
+  CompilerIf #PB_Compiler_OS = #PB_OS_Linux                  ; GTK rundet Buchstaben: ein Wort an der Kante darf rutschen
+    If ListSize(a()) >= 15 And Abs(ListSize(a()) - ListSize(b())) <= 1 : ProcedureReturn "" : EndIf
+  CompilerEndIf
+  ForEach a()
+    If SelectElement(b(), ListIndex(a())) = 0 Or Trim(a()) <> Trim(b()) : ProcedureReturn Str(ListIndex(a())) + ": Schirm „" + a() + "“, Druck „" + b() + "“" : EndIf
+  Next
+  If ListSize(a()) < 15 Or ListSize(a()) <> ListSize(b()) : ProcedureReturn Str(ListSize(a())) + " statt " + Str(ListSize(b())) + " Zeilen" : EndIf
+  ProcedureReturn ""
+EndProcedure
+
+Procedure SelbsttestBriefe(schritt.i, d.s)
+  Protected t.s, i, von, bis, e.BriefEntwurf, f.String, st.SysStat, p.s
+  Static gross
+  Select schritt
+    Case 1
+      Einst\BriefOrdner = d + "/briefe" : Einst\Absender = "Erika Muster" + #LF$ + "Weg 1" + #LF$ + "12345 Ort" : Einst\BriefFenster = 0
+      BrOeffnen() : t = BrText()
+      Pruefe(Bool(BrImHaupt() And StartsWith(t, "Erika Muster" + #LF$) And FindString(t, #Bf_PlatzName$)), "Briefe öffnen über den Dateifenstern, neuer Brief mit Absender")
+      TfAuswahlZeilen(#G_BrText, @von, @bis) : Pruefe(Bool(von = 4 And bis = 6), "Empfänger ist markiert (" + Str(von) + "–" + Str(bis) + ")")
+      Pruefe(Bool(SelbsttestRechts() = "8," And StringField(t, 9, #LF$) = BfDatum(Date())), "Datum steht rechts: " + SelbsttestRechts())
+      Pruefe(Bool(GadgetX(#G_BrKopf) > GadgetX(#G_LeisteGriff) And GadgetY(#G_BrFlaeche) + GadgetHeight(#G_BrFlaeche) <= WindowHeight(#Fenster) - MenuHeight() And GadgetX(#G_BrFlaeche) + GadgetWidth(#G_BrFlaeche) <= WindowWidth(#Fenster)), "Fläche passt ins Fenster")
+      Pruefe(Bool(GadgetX(#G_BrListe) = 0 And GadgetY(#G_BrListe) = 0 And GadgetWidth(#G_BrListe) = GadgetX(#G_LeisteGriff) And GadgetX(#G_BrFlaeche) = GadgetX(#G_BrKopf) And GadgetY(#G_WzKnopf) >= GadgetHeight(#G_BrListe)), "Briefliste steht anstelle der Laufwerke, der Text hat die volle Breite (" + Str(GadgetX(#G_BrListe)) + "/" + Str(GadgetY(#G_BrListe)) + "/" + Str(GadgetWidth(#G_BrListe)) + "/" + Str(GadgetX(#G_LeisteGriff)) + "/" + Str(GadgetX(#G_BrText)) + "/" + Str(GadgetX(#G_BrKopf)) + "/" + Str(GadgetY(#G_WzKnopf)) + "/" + Str(GadgetHeight(#G_BrListe)) + ")")
+      Pruefe(Bool(BrF(#Br_Fenster)\Y = BrF(#Br_Zu)\Y And BrF(#Br_Fenster)\X + BrF(#Br_Fenster)\B < BrF(#Br_Zu)\X), "Abkoppeln steht oben neben ✕")
+      WzOeffnen(#Wz_Rechner) : Pruefe(Bool(GadgetWidth(#G_Werkzeuge) = GadgetX(#G_LeisteGriff) And BrOffen()), "Taschenrechner neben dem Brief")
+      WzSchliessen() : Pruefe(SelbsttestFokus(#G_BrText), "danach tippt man im Brief weiter")
+      CompilerIf #PB_Compiler_OS = #PB_OS_MacOS                ; Bearbeiten-Menü: gilt im Textfeld, die Dateiliste behält ihre Tasten
+        von = 0 : bis = 0
+        For i = 1 To 4
+          p = StringField("cut:|copy:|paste:|selectAll:", i, "|")
+          von + Bool(CocoaMessage(0, GadgetID(#G_BrText), "respondsToSelector:", sel_registerName_(p)) & $FF)
+          bis + Bool(CocoaMessage(0, GadgetID(#G_ListeL), "respondsToSelector:", sel_registerName_(p)) & $FF)
+        Next
+        Pruefe(Bool(von = 4 And bis = 0), "Cmd+X/C/V/A wirken im Textfeld (" + Str(von) + ") und nicht in der Dateiliste (" + Str(bis) + ")")
+      CompilerEndIf
+      SelbsttestVsFoto(34)
+    Case 2
+      BrLadend = #True : t = ReplaceString(BrText(), #Bf_PlatzBetreff$, "Kündigung „Zeitung“ 😀") : SetGadgetText(#G_BrText, t) : BrLadend = #False : BrFormatieren()
+      TfZeilenWaehlen(#G_BrText, 8, 8) : BrAusrichten(#True) : BrAenderung(#True)
+      Pruefe(Bool(SelbsttestRechts() = "8," And BrGeaendert), "Zeile mit dem Knopf rechtsbündig gemacht")
+      TfZeilenWaehlen(#G_BrText, 0, 2) : BrAusrichten(#True) : Pruefe(Bool(SelbsttestRechts() = "0,1,2,8,"), "mehrere Zeilen auf einmal: " + SelbsttestRechts())
+      BrAusrichten(#False) : Pruefe(Bool(SelbsttestRechts() = "8,"), "und wieder links")
+      Pruefe(BrEntwurfSichern(), "Zwischensicherung geschrieben")
+      Pruefe(Bool(BfEntwurfLesen(BrEntwurfDatei(), @e) And e\Text = BrText() And ListSize(e\Format\Rechts()) = 1), "und vollständig lesbar")
+      BrAntwort = 0 : Pruefe(Bool(BrSchliessen() = #False And BrOffen()), "Schließen mit Ungespeichertem fragt, Abbrechen bleibt offen")
+      BrBlattZeigen(#True) : Pruefe(Bool(BrSeiten = 1 And ListSize(BrSatz()) > 8), "Ansehen zeigt eine Seite") : SelbsttestVsFoto(35) : BrBlattZeigen(#False)
+    Case 3
+      Pruefe(BrSpeichern(), "Speichern") : p = d + "/briefe/Kündigung Zeitung 😀.txt"
+      t = BfTextLesen(p, @st, @f) : Pruefe(Bool(t = BrText() And t <> "" And Not BrGeaendert), "liegt als Text im Briefordner, Name aus dem Betreff " + f\s)
+      Pruefe(Bool(FileSize(BfFormatPfad(p)) > 20 And FileSize(BrEntwurfDatei()) = -1 And ListSize(BrListe()) = 1), "Formatdatei daneben, Zwischensicherung weg, Liste zeigt den Brief")
+      BrNeu(#False)
+      p = "" : For i = 1 To 150 : t = StringField("Hiermit kündige ich|den Vertrag|zum nächstmöglichen Zeitpunkt,|spätestens aber|zum Jahresende.|Bitte bestätigen Sie mir|den Eingang schriftlich.|Größere Übergänge|(z. B. Straßenschäden)|AVATAR To We", Mod(i * 7, 10) + 1, "|") : p + t + " " : Next
+      BrLadend = #True : SetGadgetText(#G_BrText, p) : BrLadend = #False
+      For i = 0 To 5
+        BrFormat\Schrift = StringField("sans|serif|mono", i % 3 + 1, "|") : BrFormat\Groesse = 11 + 2 * (i / 3) : BrFormatieren() : BrNeuLegen()
+        t = SelbsttestUmbruch() : Pruefe(Bool(t = ""), "Blatt bricht um wie im Druck: " + BrFormat\Schrift + " " + Str(BrFormat\Groesse) + " bei " + StrD(BrMass, 2) + ", Rundung " + StrD(TfRundung(#G_BrText, BrBasis(), BrFormat\Groesse * 25.4 / 72 * BrMass), 3) + ", Blatt " + Str(GadgetWidth(#G_BrText)) + " in " + Str(GadgetWidth(#G_BrFlaeche)) + " " + t)
+      Next
+      SelbsttestVsFoto(40) : BrFormat\Schrift = "sans" : BrFormat\Groesse = 11 : BrFormatieren() : BrNeuLegen()
+      p = d + "/briefe/Kündigung Zeitung 😀.txt" : t = BfTextLesen(p, @st, @f)
+      BrLadend = #True : SetGadgetText(#G_BrText, "Einkauf" + #LF$ + #TAB$ + "Milch") : BrLadend = #False : BrAenderung(#True)
+      BrAntwortName = GetFilePart(p, #PB_FileSystem_NoExtension) : BrAntwort = 1
+      Pruefe(Bool(BrSpeichern() And GetFilePart(BrPfad) = "Kündigung Zeitung 😀 2.txt" And BfTextLesen(p, @st, @f) = t), "belegter Name: beide bleiben erhalten")
+      BrAntwortName = "Einkauf" : BrKontext = BrPfad : BrUmbenennen()
+      Pruefe(Bool(BrPfad = d + "/briefe/Einkauf.txt" And FileSize(BrPfad) > 5 And FileSize(BfFormatPfad(BrPfad)) > 20 And ListSize(BrListe()) = 2), "Umbenennen nimmt die Formatdatei mit")
+    Case 4
+      i = OpenFile(#PB_Any, BrPfad) : FileSeek(i, Lof(i)) : WriteString(i, " von außen", #PB_UTF8) : CloseFile(i)
+      BrAenderung(#True) : BrAntwort = 0
+      Pruefe(Bool(BrSpeichern() = #False And FindString(BfTextLesen(BrPfad, @st, @f), "von außen")), "fremde Änderung wird nicht überschrieben")
+      BrAntwort = 1 : Pruefe(Bool(BrSpeichern() And GetFilePart(BrPfad) = "Einkauf 2.txt"), "als neue Datei gespeichert")
+      Pruefe(Bool(BrLaden(d + "/briefe/Kündigung Zeitung 😀.txt") And SelbsttestRechts() = "8," And BrFormat\Art = 1), "Brief wieder geladen, Datum noch rechts")
+      BrFormatWaehlen(#MP_BrSchrift + 1) : BrFormatWaehlen(#MP_BrGroesse + 14)
+      Pruefe(Bool(BrFormat\Schrift = "serif" And Einst\BriefGroesse = 14 And SelbsttestRechts() = "8,"), "Schrift und Größe gewechselt, Ausrichtung bleibt")
+    Case 5
+      t = BrText() : BrFensterWechseln()
+      SelbsttestVsFoto(37, #Fenster_Briefe)
+      Pruefe(Bool(BrArt = 2 And BrText() = t And BrGeaendert And SelbsttestRechts() = "8," And GadgetWidth(#G_ListeL) > 50), "eigenes Fenster: Text, Ausrichtung und Änderungen ziehen mit")
+      Pruefe(Bool(BsPdf(d + "/brief.pdf", t, @BrFormat) = 1 And FileSize(d + "/brief.pdf") > 1000), "PDF erzeugt")
+      CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+        Pruefe(Bool(DruckStarten(#Vor_Pdf, d + "/brief.pdf", 0, "", "t", @f, d + "/brief-druck.pdf", #True)), "Drucken in Originalgröße (in Datei) " + f\s)
+      CompilerEndIf
+      BrFensterWechseln()
+    Case 6
+      Pruefe(Bool(BrArt = 1 And BrGeaendert), "und zurück ins Hauptfenster")
+      BrEnde() : BrGeaendert = #False : BrFlaecheZu()                 ; wie Programmende mit Ungespeichertem
+      BrOeffnen() : Pruefe(Bool(BrGeaendert And BrFormat\Groesse = 14 And FindString(BrText(), "😀")), "Ungespeichertes ist beim nächsten Öffnen wieder da")
+      BrAntwort = 2 : Pruefe(Bool(BrSchliessen() And Not BrOffen() And FileSize(BrEntwurfDatei()) = -1), "Verwerfen schließt und räumt auf")
+      Pruefe(SelbsttestFokus(Seite(Aktiv)\Gadget), "danach haben die Dateifenster die Tasten")
+  EndSelect
+EndProcedure
+
+Procedure SelbsttestSichern(schritt.i, d.s)                   ; „Ordner sichern“ über die Werkzeugleiste
+  Protected q.s = d + "/sich/quelle", z.s = d + "/sich/ziel", i, NewList n.SichStand(), id.s
+  Select schritt
+    Case 1
+      CreateDirectory(d + "/sich") : CreateDirectory(q) : CreateDirectory(z)
+      For i = 1 To 20 : If CreateFile(0, q + "/Brief ä" + Str(i) + ".txt") : WriteString(0, LSet("", 5000, "Text ")) : CloseFile(0) : EndIf : Next
+      Gehe(Aktiv, q) : Gehe(ZielSeite(Aktiv), z)
+    Case 2
+      WzOeffnen(#Wz_Liste) : SiAntwort = "ja"
+      Pruefe(SelbsttestWzKlick(@WzHaupt, #WzA_SichernNeu), "Werkzeugleiste zeigt „Neuer Job …“") : SiNeu()
+      Pruefe(Bool(ListSize(Einst\Sicherungen()) = 1 And FirstElement(Einst\Sicherungen()) And Einst\Sicherungen()\Name = "quelle" And Einst\Sicherungen()\Quelle = q And Einst\Sicherungen()\Ziel = z), "Vorschlag: aktives Fenster ins andere")
+      SiNeu() : Pruefe(Bool(ListSize(Einst\Sicherungen()) = 2), "zweiter Job")
+      LastElement(Einst\Sicherungen()) : SiKontext = Einst\Sicherungen()\Id : SiMenue(#MP_SiWeg) : Pruefe(Bool(ListSize(Einst\Sicherungen()) = 1), "Job aus der Liste entfernt")
+      FirstElement(Einst\Sicherungen()) : Pruefe(SelbsttestWzKlick(@WzHaupt, #WzA_Sichern, Einst\Sicherungen()\Id), "Klick auf den Job startet")
+    Case 4
+      FirstElement(Einst\Sicherungen()) : id = Einst\Sicherungen()\Id : SichStaende(z, id, n())
+      Pruefe(Bool(ListSize(n()) = 1 And FindString(SiLetzte, "ist gesichert")), "Sicherung liegt im Ziel: " + SiLetzte)
+      Pruefe(Bool(Einst\Sicherungen()\Zuletzt > 0 And SiStandText(@Einst\Sicherungen()) = "heute"), "Leiste zeigt „heute“")
+      WzZeichnen() : SelbsttestVsFoto(41) : SiStarten(id)                             ; dieselbe Minute: darf nichts anfassen
+    Case 6
+      FirstElement(Einst\Sicherungen()) : SichStaende(z, Einst\Sicherungen()\Id, n())
+      Pruefe(Bool(ListSize(n()) >= 1 And ListSize(n()) <= 2 And SelbsttestReste(z) = 0), "noch einmal in derselben Minute: nichts verloren, kein Rest (" + SiLetzte + ")")
+      ClearList(Einst\Sicherungen()) : WzSchliessen() : Gehe(ZielSeite(Aktiv), d) : Gehe(Aktiv, d)
+  EndSelect
+EndProcedure
+
+Procedure SelbsttestUmwandeln(schritt.i, d.s)
+  Protected o.s = d + "/umw", i, *l.Liste = @Seite(Aktiv), *a.Auftrag, b.i, h.i, w.UwOptionen, t.s
+  Static *lauf.Auftrag, film
+  Select schritt
+    Case 1
+      CreateDirectory(o)
+      i = CreateImage(#PB_Any, 2400, 1200, 24, RGB(200, 60, 40)) : SaveImage(i, o + "/foto.png", #PB_ImagePlugin_PNG) : FreeImage(i)
+      i = CreateFile(#PB_Any, o + "/kaputt.jpg") : WriteString(i, "kein Bild") : CloseFile(i)
+      i = CreateFile(#PB_Any, o + "/text.txt") : CloseFile(i)
+      film = UwFilmBereit()
+      If film
+        i = RunProgram(UwProgramm("ffmpeg"), "-nostdin -v error -f lavfi -i testsrc2=s=1920x1080:r=25:d=2 -f lavfi -i sine=d=2 -c:v libx264 -preset ultrafast -c:a ac3 -ac 6 " + PfadArg(o + "/clip.mkv"), "", #PB_Program_Open | #PB_Program_Hide)
+        If i : WaitProgram(i, 20000) : CloseProgram(i) : EndIf
+      Else                                                  ; ohne ffmpeg: Das Fenster muss die Installation anbieten
+        i = CreateFile(#PB_Any, o + "/clip.mkv") : WriteString(i, "x") : CloseFile(i)
+      EndIf
+      Gehe(Aktiv, o)
+    Case 3
+      For i = 0 To *l\Anzahl - 1 : If *l\Zeile(i)\Name = "text.txt" : *l\Cursor = i : EndIf : Next
+      UwKnopfPflegen() : Pruefe(Bool(Knoepfe(Str(#G_Umwandeln))\Gesperrt And GadgetWidth(#G_Umwandeln) > 20), "Knopf „Umwandeln“ ist da und bei Text gesperrt")
+      Pruefe(Bool(#G_Umwandeln > #G_Stop And #G_Umwandeln < #G_WzKnopf), "Knopf reagiert nur auf Klicks")
+      Pruefe(Bool(GadgetY(#G_Umwandeln) + GadgetHeight(#G_Umwandeln) <= WindowHeight(#Fenster) - MenuHeight() And GadgetX(#G_Umwandeln) + GadgetWidth(#G_Umwandeln) <= WindowWidth(#Fenster)), "und liegt im Fenster")
+      For i = 0 To *l\Anzahl - 1 : If *l\Zeile(i)\Typ <> #Typ_Hoch And *l\Zeile(i)\Typ <> #Typ_Ordner : *l\Korb(ListeEintragPfad(*l, @*l\Zeile(i))) = 1 : EndIf : Next
+      UwKnopfPflegen() : Pruefe(Bool(Not Knoepfe(Str(#G_Umwandeln))\Gesperrt), "mit markierten Bildern aktiv")
+      Einst\UwKnopf = #False : Anordnen() : Pruefe(Bool(IsGadget(#G_Umwandeln) And GadgetWidth(#G_Umwandeln) > 0), "Knopf abschaltbar") : Einst\UwKnopf = #True : Anordnen()
+      Einst\UwWahl = "" : UwAntwort = "" : ListeZeichnen(*l)
+      AktionUmwandeln()                                     ; echtes Fenster, die nächsten Schritte laufen in seiner Schleife
+    Case 6
+      Pruefe(Bool(IsWindow(#D_Fenster) And IsGadget(#UG_Liste) And CountGadgetItems(#UG_Liste) = 3), "Fenster zeigt nur Bilder und Videos")
+      If IsGadget(#UG_Liste)
+        For i = 0 To CountGadgetItems(#UG_Liste) - 1 : t + GetGadgetItemText(#UG_Liste, i, 0) + "|" + GetGadgetItemText(#UG_Liste, i, 1) + "|" + GetGadgetItemText(#UG_Liste, i, 2) + #LF$ : Next
+        Pruefe(Bool(FindString(t, "foto.png|2400×1200 · PNG|2400×1200 · JPG") And FindString(t, "kaputt.jpg|nicht lesbar|wird übersprungen")), "je Datei steht da, was sie ist und was daraus wird")
+        If Not film : Pruefe(Bool(FindString(t, "clip.mkv||braucht ffmpeg") And FindString(GetGadgetText(#D_Hinweis), "fehlt") And UwInstallBefehl() <> ""), "ohne ffmpeg: Hinweis und Installation: " + UwInstallBefehl()) : EndIf
+        If film : Pruefe(Bool(FindString(t, "Dolby Digital 5.1|Bild bleibt, Ton Stereo") Or FindString(t, "Dolby Digital 5.1|1920×1080 · Stereo")), "auch bei Videos: " + StringField(t, 1, #LF$)) : EndIf
+        SetGadgetState(#UG_BildGroesse, 1) : PostEvent(#PB_Event_Gadget, #D_Fenster, #UG_BildGroesse)
+        SetGadgetState(#UG_FilmHoehe, 2) : PostEvent(#PB_Event_Gadget, #D_Fenster, #UG_FilmHoehe)
+      EndIf
+    Case 7
+      If IsGadget(#UG_Liste)
+        CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+          If GetEnvironmentVariable("SIMPLINC_PB_VORSCHAU_FOTO") <> "" : MacJetztAnzeigen(#D_Fenster) : MacFensterFoto(#D_Fenster, GetEnvironmentVariable("SIMPLINC_PB_VORSCHAU_FOTO") + "-uw.png") : EndIf
+        CompilerEndIf
+        For i = 0 To CountGadgetItems(#UG_Liste) - 1 : t + GetGadgetItemText(#UG_Liste, i, 2) + "|" : Next
+        Pruefe(Bool(FindString(t, "1920×960 · JPG") And (Not film Or FindString(t, "854×480 · Stereo"))), "Größe gewählt, Liste rechnet neu: " + t)
+        PostEvent(#PB_Event_Gadget, #D_Fenster, #D_Ok)
+      EndIf
+    Case 8
+      LockMutex(AuftragMutex) : LastElement(AuftragListe()) : *lauf = AuftragListe() : UnlockMutex(AuftragMutex)
+      UwOptionenLesen(Einst\UwWahl, @w)
+      Pruefe(Bool(*lauf\Art = #Art_Umwandeln And MapSize(*l\Korb()) = 0 And w\BildKante = 1920 And w\FilmHoehe = 480), "Auftrag läuft, Wahl gemerkt")
+    Case 9 To 40
+      If *lauf And (*lauf\Status = #St_Laeuft Or *lauf\Status = #St_Wartet) And schritt < 40 : ProcedureReturn : EndIf
+      If *lauf = 0 : ProcedureReturn : EndIf
+      t = *lauf\ZielOrdner
+      Pruefe(Bool(BildMasse(t + "/foto.jpg", @b, @h) And b = 1920 And h = 960), "Bild umgewandelt")
+      If film : Pruefe(Bool(FileSize(t + "/clip.mp4") > 1000), "Video umgewandelt") : EndIf
+      Pruefe(Bool(*lauf\Status = #St_Fehler And *lauf\DateienFertig = 1 + film And ListSize(*lauf\Probleme()) = 1), "kaputtes Bild gemeldet, der Rest ist fertig")
+      Pruefe(Bool(FileSize(o + "/foto.png") > 0), "Original bleibt")
+      *lauf = 0
+  EndSelect
+EndProcedure
+
+Global SelbsttestKorbOrdner.s
+Procedure.i SelbsttestKorb(pfad.s)                         ; nie der echte Papierkorb
+  ProcedureReturn Bool(SysUmbenennenOhneUeberschreiben(pfad, SelbsttestKorbOrdner + "/" + PfadName(pfad)) = 0)
+EndProcedure
+
+Procedure SelbsttestVglDatei(pfad.s, inhalt.s, alt.i)
+  Protected f = CreateFile(#PB_Any, pfad) : WriteString(f, inhalt) : CloseFile(f) : SetFileDate(pfad, #PB_Date_Modified, Date(2024, 5, 5, 12, 0, 0) - alt)
+EndProcedure
+
+Procedure SelbsttestVergleichen(schritt.i, d.s)
+  Protected o.s = d + "/vgl", i, t.s, haken.s
+  Static phase, start, *lauf.Auftrag
+  If schritt = 1
+    CreateDirectory(o) : CreateDirectory(o + "/a") : CreateDirectory(o + "/b") : CreateDirectory(o + "/korb") : SelbsttestKorbOrdner = o + "/korb"
+    SelbsttestVglDatei(o + "/a/fehlt.txt", "1", 0) : SelbsttestVglDatei(o + "/a/neu.txt", "neu", 0) : SelbsttestVglDatei(o + "/b/neu.txt", "alt", 9000)
+    SelbsttestVglDatei(o + "/a/alt.txt", "x", 9000) : SelbsttestVglDatei(o + "/b/alt.txt", "y", 0) : SelbsttestVglDatei(o + "/b/weg.txt", "w", 0)
+    Gehe(Aktiv, o + "/a") : Gehe(ZielSeite(Aktiv), o + "/b") : phase = 0
+  ElseIf schritt = 3
+    Pruefe(Bool(Not ZielUnklar()), "zwei Fenster, Vergleichsziel ist klar") : start = VgStart : AuftragTestKorb = @SelbsttestKorb()
+    AktionVergleichen()                                     ; echtes Fenster, die nächsten Schritte laufen in seiner Schleife
+  ElseIf schritt > 3 And phase = 0
+    If (Not IsWindow(#D_Fenster) Or Not IsGadget(#VF_Liste) Or CountGadgetItems(#VF_Liste) = 0) And schritt < 20 : ProcedureReturn : EndIf
+    phase = 1
+    If Not IsGadget(#VF_Liste) : Pruefe(#False, "Vergleichsfenster öffnet sich") : ProcedureReturn : EndIf
+    For i = 0 To CountGadgetItems(#VF_Liste) - 1 : t + GetGadgetItemText(#VF_Liste, i, 0) + "=" + GetGadgetItemText(#VF_Liste, i, 1) + "=" + GetGadgetItemText(#VF_Liste, i, 4) + "|" : Next
+    Pruefe(Bool(FindString(t, "fehlt.txt=fehlt drüben=wird kopiert|") And FindString(t, "neu.txt=hier neuer=wird ersetzt|") And FindString(t, "alt.txt=drüben neuer=bleibt|") And FindString(t, "weg.txt=nur drüben=bleibt|")), "Vergleich: " + t)
+    SetGadgetState(#VF_NurB, 2) : PostEvent(#PB_Event_Gadget, #D_Fenster, #VF_NurB)
+    For i = 0 To CountGadgetItems(#VF_Liste) - 1 : If GetGadgetItemText(#VF_Liste, i, 0) = "alt.txt" : SetGadgetItemState(#VF_Liste, i, #PB_ListIcon_Checked) : EndIf : Next
+  ElseIf phase = 1
+    phase = 2 : PostEvent(#PB_Event_Gadget, #D_Fenster, #VF_Liste)
+  ElseIf phase = 2
+    phase = 3 : If Not IsGadget(#VF_Liste) : ProcedureReturn : EndIf
+    For i = 0 To CountGadgetItems(#VF_Liste) - 1 : If GetGadgetItemState(#VF_Liste, i) & #PB_ListIcon_Checked : haken + GetGadgetItemText(#VF_Liste, i, 0) + "|" : EndIf : t + GetGadgetItemText(#VF_Liste, i, 0) + "=" + GetGadgetItemText(#VF_Liste, i, 4) + "|" : Next
+    Pruefe(Bool(FindString(t, "weg.txt=in den Papierkorb") And FindString(haken, "weg.txt") And Not FindString(haken, "alt.txt") And FindString(t, "alt.txt=bleibt")), "drüben Neueres lässt sich nicht anhaken, „nur drüben“ in den Papierkorb: " + haken)
+    Pruefe(Bool(FindString(GetGadgetText(#VF_Bilanz), "1 kopieren, 1 ersetzen") And FindString(GetGadgetText(#VF_Bilanz), "1 drüben in den Papierkorb")), "Zusammenfassung: " + GetGadgetText(#VF_Bilanz))
+    CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+      If GetEnvironmentVariable("SIMPLINC_PB_VORSCHAU_FOTO") <> "" : MacJetztAnzeigen(#D_Fenster) : MacFensterFoto(#D_Fenster, GetEnvironmentVariable("SIMPLINC_PB_VORSCHAU_FOTO") + "-vgl.png") : EndIf
+    CompilerEndIf
+    PostEvent(#PB_Event_Gadget, #D_Fenster, #D_Ok)
+  ElseIf phase = 3
+    If VgStart = start : If schritt >= 28 : phase = 5 : Pruefe(#False, "„Angleichen“ legt einen Auftrag an") : EndIf : ProcedureReturn : EndIf
+    LockMutex(AuftragMutex) : LastElement(AuftragListe()) : *lauf = AuftragListe() : UnlockMutex(AuftragMutex) : phase = 4
+  ElseIf phase = 4
+    If (*lauf\Status = #St_Laeuft Or *lauf\Status = #St_Wartet) And schritt < 28 : ProcedureReturn : EndIf
+    phase = 5 : AuftragTestKorb = 0
+    Pruefe(Bool(*lauf\Status = #St_Fertig And FileSize(o + "/b/fehlt.txt") = 1 And FileSize(o + "/b/weg.txt") = -1 And FileSize(o + "/korb/weg.txt") = 1 And FileSize(o + "/korb/neu.txt") = 3), "angeglichen, Ersetztes und Gelöschtes liegt im Papierkorb")
+    Pruefe(Bool(FileFingerprint(o + "/a/neu.txt", #PB_Cipher_CRC32) = FileFingerprint(o + "/b/neu.txt", #PB_Cipher_CRC32) And FileFingerprint(o + "/a/alt.txt", #PB_Cipher_CRC32) <> FileFingerprint(o + "/b/alt.txt", #PB_Cipher_CRC32)), "Neueres übernommen, drüben Neueres unberührt")
+  EndIf
+EndProcedure
+
+Procedure SelbsttestWerkzeuge(schritt.i, d.s)
+  Protected i, t.s, w.LastWerte, ok, NewList p.Programm(), v.s
+  Static alt.s
+  Select schritt
+    Case 1
+      Einst\ZeigeSeitenleiste = #True : Anordnen()
+      Pruefe(Bool(GadgetY(#G_WzKnopf) >= GadgetY(#G_Leiste) + GadgetHeight(#G_Leiste) And GadgetY(#G_WzKnopf) + GadgetHeight(#G_WzKnopf) <= GadgetY(#G_Filter)), "Knopf „Werkzeuge“ sitzt zwischen Leiste und Filter")
+      PrgSuchen(p()) : ok = 0
+      ForEach p() : If p()\Name = "" Or Not PrgBrauchbar(p()\Pfad) : ok + 1 : v + p()\Pfad + " " : EndIf : Next
+      Pruefe(Bool(ListSize(p()) > 2 And ok = 0), Str(ListSize(p())) + " installierte Programme gefunden, alle startbar " + v)
+      If FirstElement(p()) : alt = p()\Pfad : VkDazu(Einst\Programme(), #VK_SYSTEM$, p()\Name, alt) : EndIf
+      VkDazu(Einst\Programme(), #VK_SYSTEM$, "Weg", d + "/gibtesnicht") : VkDazu(Einst\Programme(), "anderes", "Fremd", "/fremd")
+      WzOeffnen(#Wz_Liste)
+    Case 2
+      Pruefe(Bool(GadgetWidth(#G_Werkzeuge) = GadgetX(#G_LeisteGriff) And GadgetWidth(#G_Werkzeuge) >= 200 And SelbsttestFokus(#G_Werkzeuge)), "Werkzeugleiste überdeckt die Seitenleiste und bekommt die Tasten")
+      t = "" : ForEach WzHaupt\Feld() : If WzHaupt\Feld()\Aktion = #WzA_Programm : t + WzHaupt\Feld()\Wert + "|" : EndIf : Next
+      Pruefe(Bool(t = alt + "|" And ListSize(Einst\Programme()) = 3 And FindString(Meldung, "„Weg“")), "fehlendes Programm ausgeblendet, einmal gemeldet, nichts gelöscht")
+      WzZeichnen() : SelbsttestVsFoto(31)
+      SelbsttestWzKlick(@WzHaupt, #WzA_Rechner)
+      For i = 1 To 9 : SelbsttestWzKlick(@WzHaupt, #WzA_Taste, Mid("12+3*4,5=", i, 1)) : Next
+      Pruefe(Bool(RechnerAnzeige(@WzRechnen) = "25,5" And WzHaupt\Modus = #Wz_Rechner), "Taschenrechner in der Leiste: 12+3×4,5 = " + RechnerAnzeige(@WzRechnen))
+      SelbsttestVsFoto(32)
+    Case 3
+      SelbsttestWzKlick(@WzHaupt, #WzA_EigenesFenster)
+      Pruefe(Bool(IsWindow(#Fenster_Rechner) And WzHaupt\Modus = 0 And GadgetWidth(#G_Leiste) > 100), "Taschenrechner im eigenen Fenster, Seitenleiste ist zurück")
+      WzTaste("+") : WzTaste("1") : WzTaste("=")
+      Pruefe(Bool(RechnerAnzeige(@WzRechnen) = "26,5" And ListSize(WzRechner\Feld()) = 22), "rechnet dort mit demselben Stand weiter")
+      SelbsttestVsFoto(36, #Fenster_Rechner)
+      SelbsttestWzKlick(@WzRechner, #WzA_EigenesFenster)
+      Pruefe(Bool(Not IsWindow(#Fenster_Rechner) And WzHaupt\Modus = #Wz_Rechner And RechnerAnzeige(@WzRechnen) = "26,5"), "Einrasten: wieder in der Seitenleiste, Ergebnis bleibt")
+      SelbsttestWzKlick(@WzHaupt, #WzA_EigenesFenster) : WzRechnerSchliessen()
+      Pruefe(Bool(Not IsWindow(#Fenster_Rechner)), "und lässt sich schließen")
+    Case 4
+      Einst\LastAnzeige = #True : Anordnen() : LastMessen(@w) : Delay(120) : LastTakt()
+      If Not MacFensterZuSehen(#Fenster) : LastMessen(@LastStand) : EndIf     ; verdeckt misst die App absichtlich nicht
+      Pruefe(Bool(LastStand\Cpu >= 0 And LastStand\Gesamt > 1 << 30 And LastStand\Belegt > 1 << 28 And LastStand\Belegt < LastStand\Gesamt), "Auslastung: " + ReplaceString(LastHinweis(@LastStand), #LF$, " · "))
+      CompilerIf #PB_Compiler_OS = #PB_OS_Linux
+        Pruefe(Bool(GadgetY(#G_Last) + GadgetHeight(#G_Last) = GadgetY(#G_LeisteGriff) + GadgetHeight(#G_LeisteGriff)), "Ampel steht unten in der Seitenleiste")
+      CompilerElse
+        LastDa = #True : LastZeichnen() : LastZeigen()
+        Pruefe(Bool(MacLast\Sichtbar), "Ampel steht in der Titelleiste")
+      CompilerEndIf
+      SelbsttestVsFoto(33)
+      Einst\LastAnzeige = #False : Anordnen() : LastTakt()
+      Pruefe(Bool(Not MacLast\Sichtbar), "und verschwindet beim Abschalten")
+    Case 5
+      Einst\Werkzeuge = #False : Anordnen() : i = GadgetHeight(#G_Leiste) : WzOeffnen(#Wz_Liste)
+      Pruefe(Bool(WzHaupt\Modus = 0 And FindString(Meldung, "ausgeschaltet")), "Werkzeuge abgeschaltet")
+      Einst\Werkzeuge = #True : Anordnen()
+      Pruefe(Bool(GadgetHeight(#G_Leiste) < i), "der Knopf macht der Leiste wieder Platz")
+      Einst\ZeigeSeitenleiste = #False : WzMenue(#MP_Werkzeuge)
+      Pruefe(Bool(GadgetWidth(#G_Werkzeuge) >= 200 And GadgetX(#G_ListeL) >= 200), "auch ohne Seitenleiste über das Menü erreichbar")
+      WzMenue(#MP_Werkzeuge) : Pruefe(Bool(GadgetX(#G_ListeL) < 20), "danach ist der Platz wieder frei")
+      Einst\ZeigeSeitenleiste = #True : ClearList(Einst\Programme()) : Anordnen()
+  EndSelect
+EndProcedure
+
 Procedure SelbsttestWeiter()
   Protected *l.Liste = @Seite(0), i, n, *a.Auftrag, d.s = SelbsttestOrdner
   Protected NewList q.s()
   ; Jeder Schritt wartet, bis beide Seiten gelesen und alle Aufträge fertig sind
   If Seite(0)\Laedt Or Seite(1)\Laedt Or Seite(2)\Laedt Or AuftraegeAktiv() > 0 : ProcedureReturn : EndIf
+  If Seite(0)\SucheLaeuft Or Seite(1)\SucheLaeuft Or SuchePruefend() Or WzPrueft : ProcedureReturn : EndIf
   If VsKopien Or DsLaeuft Or GitWartet(0) Or GitWartet(1) Or GitWartet(2) Or GitAktion : ProcedureReturn : EndIf
   If GroeWarten > ElapsedMilliseconds() And GroeFehlt(d + "/unter") : ProcedureReturn : EndIf
   If VsOffen() And VsPfad <> "" And (Not VsFertig Or VsWunsch Or VsLaufend) : ProcedureReturn : EndIf
@@ -2999,12 +3468,24 @@ Procedure SelbsttestWeiter()
         AuftragKonfliktFuellen(@f, d + "/datei0002.txt", d + "/unter/datei0001.txt")
         DialogOffen = #True : DialogKonflikt(@f) : DialogOffen = #False
       EndIf
+    Case 196 To 200
+      If ProgramParameter(2) <> "--zeigen" And ProgramParameter(3) <> "--dialoge" : SelbsttestWerkzeuge(SelbsttestSchritt - 195, d) : EndIf
+    Case 201 To 206
+      If ProgramParameter(2) <> "--zeigen" And ProgramParameter(3) <> "--dialoge" : SelbsttestBriefe(SelbsttestSchritt - 200, d) : EndIf
+    Case 187 To 189, 191 To 194
+      If ProgramParameter(2) <> "--zeigen" And ProgramParameter(3) <> "--dialoge" : SelbsttestSuche(SelbsttestSchritt - 186, d) : EndIf
     Case 190
       If ProgramParameter(3) = "--dialoge"
         ResizeWindow(#Fenster, #PB_Ignore, #PB_Ignore, 760, 820) : Anordnen()
       EndIf
+    Case 207 To 246
+      If ProgramParameter(2) <> "--zeigen" And ProgramParameter(3) <> "--dialoge" : SelbsttestUmwandeln(SelbsttestSchritt - 206, d) : EndIf
+    Case 247 To 276
+      If ProgramParameter(2) <> "--zeigen" And ProgramParameter(3) <> "--dialoge" : SelbsttestVergleichen(SelbsttestSchritt - 246, d) : EndIf
+    Case 277 To 290
+      If ProgramParameter(2) <> "--zeigen" And ProgramParameter(3) <> "--dialoge" : If SelbsttestSchritt % 2 : SelbsttestSichern((SelbsttestSchritt - 275) / 2, d) : EndIf : EndIf
     Default
-      If SelbsttestSchritt >= IIfI(Bool(ProgramParameter(2) = "--zeigen"), 400, 187)
+      If SelbsttestSchritt >= IIfI(Bool(ProgramParameter(2) = "--zeigen"), 400, 291)
         PrintN(IIfS(Bool(SelbsttestFehler = 0), "SELBSTTEST BESTANDEN", "SELBSTTEST: " + Str(SelbsttestFehler) + " Fehler"))
         Beenden = #True
       EndIf
@@ -3030,7 +3511,7 @@ Procedure Starten()
     MessageRequester(#APPNAME$, #APPNAME$ + " läuft bereits.")
     End 3
   EndIf
-  Global ResteGeloescht = JournalAufraeumen(EinstOrdner() + "journal.json")
+  JournalLaden(EinstOrdner() + "journal.json")
   n = EinstLesezeichenUebernehmen(@Einst)
   If EinstAllesUebernehmen(@Einst) : n + 1 : EndIf          ; einmalig alle SimpliNC-Einstellungen (Ersatz)
   If n Or Not Einst\LesezeichenUebernommen Or Not Einst\AllesUebernommen : EinstSpeichern(@Einst) : EndIf
@@ -3092,18 +3573,25 @@ Procedure Starten()
   KnopfNeu(#G_Papierkorb, #Sym_Papierkorb, "Papierkorb", "In den Papierkorb")
   KnopfNeu(#G_Zahnrad, #Sym_Zahnrad, "Einstellungen", "Einstellungen")
   KnopfNeu(#G_Ansicht, #Sym_Unter, "Anordnung wechseln")
+  KnopfNeu(#G_Umwandeln, #Sym_Umwandeln, "Umwandeln", "Markierte Bilder und Videos umwandeln …")
   KnopfNeu(#G_Info, #Sym_Keins, "Info", "Eigenschaften")
   KnopfNeu(#G_Editor, #Sym_Keins, "Editor", "Im Texteditor öffnen (ohne Datei: neuer Text)")
   KnopfNeu(#G_NeuOrdner, #Sym_Keins, "Neuer Ordner", "Neuer Ordner im aktiven Ordner")
   KnopfNeu(#G_NeuDatei, #Sym_Keins, "Neue Datei", "Neue leere Datei im aktiven Ordner")
   KnopfNeu(#G_Packen, #Sym_Keins, "Packen", "Auswahl als ZIP packen")
   KnopfNeu(#G_Auspacken, #Sym_Keins, "Auspacken", "Archiv in einen neuen Ordner auspacken")
+  KnopfNeu(#G_Suchen, #Sym_Keins, "Suchen", "Im aktiven Ordner und seinen Unterordnern suchen")
+  KnopfNeu(#G_WzKnopf, #Sym_Keins, "Werkzeuge", "Taschenrechner und eigene Programme")
+  CanvasGadget(#G_Werkzeuge, 0, 0, 10, 10, #PB_Canvas_Keyboard) : HideGadget(#G_Werkzeuge, #True)
+  CanvasGadget(#G_Last, 0, 0, 150, 22) : HideGadget(#G_Last, #True)
+  WzNeu()
   CanvasGadget(#G_TitelFortschritt, 0, 0, 260, 22)
   GadgetToolTip(#G_TitelFortschritt, "Aufträge & Fortschritt anzeigen (klicken)")
   StringGadget(#G_PfadEingabe, 0, 0, 100, 22, "")
   HideGadget(#G_PfadEingabe, #True)
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
-    MacTitelleisteEinhaengen(#Fenster, #G_TitelFortschritt, 260)
+    MacTitelleisteEinhaengen(@MacPille, #Fenster, #G_TitelFortschritt, 260)
+    MacTitelleisteEinhaengen(@MacLast, #Fenster, #G_Last, 150)
   CompilerElse
     HideGadget(#G_TitelFortschritt, #True)
   CompilerEndIf
@@ -3121,19 +3609,30 @@ Procedure Starten()
     CompilerEndIf
     MenuItem(#MP_Aktualisieren, "Aktualisieren")
     MenuItem(#MP_PfadEingabeOeffnen, "Pfad eingeben …" + #TAB$ + IIfS(Bool(#PB_Compiler_OS = #PB_OS_MacOS), "Cmd+L", "Ctrl+L"))
+    MenuItem(#MP_Suchen, "Suchen …" + #TAB$ + IIfS(Bool(#PB_Compiler_OS = #PB_OS_MacOS), "Cmd+F", "Ctrl+F"))
     MenuItem(#MP_ServerVerbinden, "Mit Server verbinden …")
     MenuItem(#MP_Auftraege, "Aufträge …")
+    MenuTitle("Werkzeuge")
+    MenuItem(#MP_Werkzeuge, "Werkzeugleiste ein/aus")
+    MenuItem(#MP_Rechner, "Taschenrechner im eigenen Fenster")
+    MenuItem(#MP_Briefe, "Briefe und Notizen")
+    MenuItem(#MP_Umwandeln, "Bilder und Videos umwandeln …")
+    MenuItem(#MP_Vergleichen, "Ordner vergleichen …")
+    MenuItem(#MP_SiNeu, "Ordner sichern: neuer Job …")
     MenuTitle("Vorschau")
     MenuItem(#MP_VorOeffnen, "Datei in der Vorschau öffnen …" + #TAB$ + IIfS(Bool(#PB_Compiler_OS = #PB_OS_MacOS), "Cmd+O", "Ctrl+O"))
     MenuItem(#MP_VorSpeichern, "Kopie speichern unter …" + #TAB$ + IIfS(Bool(#PB_Compiler_OS = #PB_OS_MacOS), "Cmd+S", "Ctrl+S"))
     MenuItem(#MP_VorDrucken, "Drucken …" + #TAB$ + IIfS(Bool(#PB_Compiler_OS = #PB_OS_MacOS), "Cmd+P", "Ctrl+P"))
   EndIf
+  TfBearbeitenMenue() : BrPdfAufraeumen()
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    AddKeyboardShortcut(#Fenster, #PB_Shortcut_Command | #PB_Shortcut_F, #MP_Suchen)
     AddKeyboardShortcut(#Fenster, #PB_Shortcut_Command | #PB_Shortcut_L, #MP_PfadEingabeOeffnen)
     AddKeyboardShortcut(#Fenster, #PB_Shortcut_Command | #PB_Shortcut_O, #MP_VorOeffnen)
     AddKeyboardShortcut(#Fenster, #PB_Shortcut_Command | #PB_Shortcut_S, #MP_VorSpeichern)
     AddKeyboardShortcut(#Fenster, #PB_Shortcut_Command | #PB_Shortcut_P, #MP_VorDrucken)
   CompilerElse
+    AddKeyboardShortcut(#Fenster, #PB_Shortcut_Control | #PB_Shortcut_F, #MP_Suchen)
     AddKeyboardShortcut(#Fenster, #PB_Shortcut_Control | #PB_Shortcut_L, #MP_PfadEingabeOeffnen)
     AddKeyboardShortcut(#Fenster, #PB_Shortcut_Control | #PB_Shortcut_O, #MP_VorOeffnen)
     AddKeyboardShortcut(#Fenster, #PB_Shortcut_Control | #PB_Shortcut_S, #MP_VorSpeichern)
@@ -3205,12 +3704,15 @@ EndProcedure
 
 Procedure Ende()
   VsMerken()
+  BrEnde()
   Speichern()
   LeserAnhalten(2000)
   ArcAufraeumen()
   CacheSchliessen()
-  If Selbsttest : End IIfI(Bool(SelbsttestFehler = 0), 0, 1) : EndIf
-  End 0
+  ; Nicht mit „End“: Steckt ein Thread noch in ExamineDirectory fest (Laufwerk antwortet nicht, macOS wartet auf eine Freigabe), dreht sich
+  ; das Aufräumen von PureBasic (PB_FreeFileSystem) endlos im Kreis, mit voller Prozessorlast. Gespeichert ist hier schon alles.
+  SysAusgabeLeeren(0)
+  SysSofortEnde(IIfI(Bool(Selbsttest And SelbsttestFehler), 1, 0))
 EndProcedure
 
 Procedure SignaturErgebnis(*s.SigAuftrag)
@@ -3247,14 +3749,17 @@ Procedure Verarbeite(ev.i)
       Select EventWindow()
         Case #Fenster_Auftraege : AuftraegeFensterSchliessen()
         Case #Fenster_Vorschau : VsSchliessen()
+        Case #Fenster_Rechner : WzRechnerSchliessen()
+        Case #Fenster_Briefe : If Not DialogOffen : BrSchliessen() : EndIf
         Case #Fenster : If Not DialogOffen : Beenden = #True : EndIf
       EndSelect
     Case #PB_Event_SizeWindow
       If EventWindow() = #Fenster_Auftraege : AuftraegeFensterGroesse() : EndIf
+      If EventWindow() = #Fenster_Rechner : WzRechnerGroesse() : EndIf
     Case #PB_Event_MoveWindow
       If EventWindow() = #Fenster : AddWindowTimer(#Fenster, 9, 100) : EndIf    ; nach dem Loslassen: anderer Monitor?
     Case #PB_Event_Menu
-      If Not DialogOffen : MenueEreignis(EventMenu()) : EndIf
+      If Not DialogOffen And Not BrKuerzel(EventMenu()) : MenueEreignis(EventMenu()) : EndIf
     Case #PB_Event_Timer
       If EventWindow() = #Fenster_Auftraege
         AuftraegeFuellen() : AktionTitel()
@@ -3268,6 +3773,10 @@ Procedure Verarbeite(ev.i)
         SchirmTakt()
       ElseIf EventTimer() = 8
         LeisteGriffTakt()
+      ElseIf EventTimer() = 13
+        BrEntwurfSichern()
+      ElseIf EventTimer() = 12
+        SucheTakt()
       ElseIf EventTimer() = 11
         LeisteZiehTakt()
       ElseIf EventTimer() = 6
@@ -3332,6 +3841,7 @@ Procedure Verarbeite(ev.i)
             ThemaAnwenden() : Anordnen() : LeisteZeichnen(@Leiste) : MacJetztAnzeigen(#Fenster)
           EndIf
         EndIf
+        If Einst\LastAnzeige And Not DialogOffen : LastTakt() : EndIf
         ; Laufwerke live abgleichen (USB, DMG, Finder-gemountete NAS/Server erscheinen/verschwinden innerhalb 2 s)
         If Not Selbsttest And Not DialogOffen And GetWindowState(#Fenster) <> #PB_Window_Minimize
           OrteStarten(#True)
@@ -3346,7 +3856,7 @@ Procedure Verarbeite(ev.i)
           GroeTakt() : If GetActiveWindow() >= 0 : GitTakt() : EndIf
         EndIf
         If GetWindowState(#Fenster) <> #PB_Window_Minimize And AuftraegeAktiv() = 0 And Not DialogOffen
-          SignaturTakt(IIfS(SeiteSichtbar(0), Seite(0)\Pfad, ""), IIfS(SeiteSichtbar(1), Seite(1)\Pfad, ""), IIfS(SeiteSichtbar(2), Seite(2)\Pfad, ""), Bool(GetActiveWindow() >= 0), Seite(0)\Laedt, Seite(1)\Laedt, Seite(2)\Laedt)
+          SignaturTakt(IIfS(Bool(SeiteSichtbar(0) And Seite(0)\Suche = ""), Seite(0)\Pfad, ""), IIfS(Bool(SeiteSichtbar(1) And Seite(1)\Suche = ""), Seite(1)\Pfad, ""), IIfS(Bool(SeiteSichtbar(2) And Seite(2)\Suche = ""), Seite(2)\Pfad, ""), Bool(GetActiveWindow() >= 0), Seite(0)\Laedt, Seite(1)\Laedt, Seite(2)\Laedt)
         EndIf
       ElseIf Selbsttest And EventTimer() = 1
         SelbsttestWeiter()
@@ -3377,7 +3887,8 @@ Procedure Verarbeite(ev.i)
     Case #Ereignis_Groesse
       If GroeFertig(EventData()) : ListenZeichnen() : EndIf
     Case #Ereignis_Dateisymbol
-      If DsFertig(EventData()) : ListenZeichnen() : EndIf
+      If DsFertig(EventData()) : ListenZeichnen() : WzZeichnen() : EndIf
+    Case #Ereignis_Werkzeuge : WzGeprueft(EventData())
     Case #Ereignis_Vorschau
       VsErgebnis(EventData())
     Case #Ereignis_VorschauKopie
@@ -3391,6 +3902,8 @@ Procedure Verarbeite(ev.i)
       AddElement(FragenOffen()) : FragenOffen() = EventData()
     Case #Ereignis_AuftragFertig
       AktionAuftragFertig(EventData())
+    Case #Ereignis_Reste
+      MeldungZeigen(Str(EventData()) + IIfS(Bool(EventData() = 1), " angefangene Datei", " angefangene Dateien") + " aus einem abgebrochenen Lauf entfernt.", 6000)
     Case #Ereignis_Ausgeworfen
       Protected *ae.AuswerfenErgebnis = EventData()
       If *ae
@@ -3418,10 +3931,14 @@ Procedure Verarbeite(ev.i)
               TitelPilleZeichnen(#True)
             Case #G_ASchliessen : AuftraegeFensterSchliessen()
           EndSelect
+        Case #Fenster_Rechner
+          If g = #G_RechnerFenster : WzEreignis(@WzRechner, typ) : EndIf
+        Case #Fenster_Briefe
+          BrEreignis(g, typ)
         Case #Fenster_Vorschau
           If g = #G_VCanvas : VsEreignis(typ) : EndIf
         Default
-          If g >= #G_Stop And g <= #G_Auspacken
+          If g >= #G_Stop And g <= #G_WzKnopf
             If Not KnopfEreignis(g, typ) : ProcedureReturn : EndIf
           EndIf
           Select g
@@ -3429,6 +3946,7 @@ Procedure Verarbeite(ev.i)
             Case #G_ListeR : ListenEreignis(1, typ)
             Case #G_ListeM : ListenEreignis(2, typ)
             Case #G_VCanvas : VsEreignis(typ)
+            Case #G_BrKopf To #G_BrBlatt : BrEreignis(g, typ)
             Case #G_Griff, #G_Griff2
               If Not GriffZiehen : GriffNr = Bool(g = #G_Griff2) : EndIf
               GriffEreignis(typ)
@@ -3436,8 +3954,10 @@ Procedure Verarbeite(ev.i)
             Case #G_Leiste
               Select LeisteEreignis(@Leiste, #Fenster, typ)
                 Case #LSA_Oeffnen
+                  If Leiste\KlickPfad <> "" And BrImHaupt() And Not BrSchliessen() : ProcedureReturn : EndIf
                   If Leiste\KlickPfad <> "" And VsAlle() : VsSchliessen() : EndIf
                   If Leiste\KlickPfad <> "" : Gehe(Aktiv, Leiste\KlickPfad) : FokusListe() : EndIf
+                Case #LSA_Auswerfen : AuswerfenStarten(Leiste\KlickPfad, PfadName(Leiste\KlickPfad))
                 Case #LSA_Ziehen : LeisteDragStartGebunden()
                 Case #LSA_Klappen
                   LeisteKlappen(Leiste\KlickGruppe)
@@ -3456,6 +3976,7 @@ Procedure Verarbeite(ev.i)
             Case #G_Kopieren : AktionAuftrag(#Art_Kopieren)
             Case #G_Verschieben : AktionAuftrag(#Art_Verschieben)
             Case #G_Papierkorb : AktionAuftrag(#Art_Papierkorb)
+            Case #G_Umwandeln : AktionUmwandeln()
             Case #G_Stop : AktionStopp()
             Case #G_Auftraege : AuftraegeFensterOeffnen()
             Case #G_Info : AktionInfo()
@@ -3464,11 +3985,15 @@ Procedure Verarbeite(ev.i)
             Case #G_NeuDatei : AktionNeueDatei()
             Case #G_Packen : AktionPacken()
             Case #G_Auspacken : AktionAuspacken()
+            Case #G_Suchen : SucheDialogZeigen()
+            Case #G_WzKnopf : WzOeffnen(#Wz_Liste)
+            Case #G_Werkzeuge : WzEreignis(@WzHaupt, typ)
+            Case #G_Last : LastEreignis(typ)
             Case #G_TitelFortschritt : TitelPilleEreignis(typ)
             Case #G_PfadEingabe
               If typ = #PB_EventType_LostFocus : PfadEingabeSchliessen() : EndIf
           EndSelect
-          If g >= #G_Stop And g <= #G_Auspacken : KnopfRuhe(g) : FokusListe() : EndIf
+          If g >= #G_Stop And g <= #G_WzKnopf : KnopfRuhe(g) : If g = #G_WzKnopf And WzHaupt\Modus : SetActiveGadget(#G_Werkzeuge) : Else : FokusListe() : EndIf : EndIf
       EndSelect
   EndSelect
 EndProcedure
@@ -3476,11 +4001,10 @@ EndProcedure
 ; --- Ereignisschleife ------------------------------------------------------------------------------------------------
 Starten()
 DialogNebenbei = @Verarbeite()
-If ResteGeloescht > 0
-  DialogWahl(#APPNAME$, Str(ResteGeloescht) + " unvollständige Zwischendatei(en) aus einem abgebrochenen Lauf wurden entfernt.", "OK")
-EndIf
+ResteSuchen()
 Repeat
   Verarbeite(WaitWindowEvent())
+  UwKnopfPflegen()
   FragenAbarbeiten()
   If Beenden And Not Selbsttest
     If Not AktionBeendenErlaubt() : Beenden = #False : EndIf

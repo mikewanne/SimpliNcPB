@@ -56,6 +56,15 @@ Enumeration EinstDialogGadgets 700
   #EI_OrdnerGroessen
   #EI_ArchivOrdner
   #EI_LeisteAuto
+  #EI_Suche
+  #EI_Werkzeuge
+  #EI_LastAnzeige
+  #EI_Absender
+  #EI_BriefOrdner
+  #EI_BriefWahl
+  #EI_BriefStandard
+  #EI_UwKnopf
+  #EI_SicherGrenze
   ; Knöpfe
   #EI_Abbrechen
   #EI_Speichern
@@ -546,6 +555,7 @@ Procedure EinstSeiteLeiste(*k.Einstellungen)
   EinstGruppe("Seitenleiste")
   EinstKasten(#EI_Leiste, "Seitenleiste anzeigen", *k\ZeigeSeitenleiste, "Linke Seitenleiste mit Laufwerken und Favoriten. Ein Klick navigiert immer das aktive Dateifenster dorthin — Ersatz für den Favoriten-Stern bei ausgeblendetem Mittelsteg.")
   EinstKasten(#EI_LeisteAuto, "Breite automatisch an die Namen anpassen", *k\LeisteAuto, "Die Seitenleiste wird so breit wie der längste sichtbare Name. Ziehst du ihren Rand selbst, schaltet sich das aus.")
+  EinstKasten(#EI_Werkzeuge, "Knopf „Werkzeuge“ anzeigen", *k\Werkzeuge, "Öffnet statt der Seitenleiste eine Leiste mit Taschenrechner und deinen eigenen Programmen. ✕ bringt die Seitenleiste zurück.")
   EinstAuswahl(#EI_LeisteSchrift, "Schrift", "Eigene Schriftgröße für Laufwerke, Orte, Favoriten und den Schnellfilter in der Seitenleiste — unabhängig von der Schrift der Dateifenster.")
   EinstGroessenFuellen(#EI_LeisteSchrift, "Wie Programmschrift", *k\SeitenleisteSchrift)
   EinstHinweis("Klick auf „Laufwerke“, „Orte“ oder „Favoriten“ klappt die Gruppe ein und aus. Rechtsklick auf „Orte“: einzelne Orte ein- und ausblenden. Orte und Favoriten lassen sich mit der Maus umsortieren.")
@@ -562,6 +572,28 @@ EndProcedure
 
 Procedure EinstSeiteKopieren(*k.Einstellungen)
   Protected ordner.s = EinstProtokollOrdner()
+  EinstGruppe("Briefe")
+  EinstBeschriftung("Dein Absender", 24)
+  EditorGadget(#EI_Absender, ED_x + 14 + #ED_LabelB, ED_Y, ED_b - 28 - #ED_LabelB, 72)
+  SetGadgetText(#EI_Absender, *k\Absender)
+  GadgetToolTip(#EI_Absender, EinstUmbruch("Name, Straße, Ort – steht in jedem neuen Brief oben. Bleibt nur auf diesem Rechner."))
+  ED_Y + 82
+  EinstFeld(#EI_BriefOrdner, "Briefordner", *k\BriefOrdner, "Dokumente/Briefe", "Hier liegen deine Briefe und Notizen als normale Textdateien. Vorhandene ziehen beim Ändern nicht mit um.", #True)
+  ButtonGadget(#EI_BriefWahl, ED_x + 14 + #ED_LabelB, ED_Y, 180, 28, "Ordner auswählen …")
+  ButtonGadget(#EI_BriefStandard, ED_x + 14 + #ED_LabelB + 188, ED_Y, 110, 28, "Standard")
+  ED_Y + 38
+  EinstGruppeEnde()
+  EinstGruppe("Umwandeln")
+  EinstKasten(#EI_UwKnopf, "Knopf „Umwandeln“ in der Mittelleiste anzeigen", *k\UwKnopf, "Macht aus markierten Bildern und Videos JPG, PNG oder MP4. Steht auch im Rechtsklick-Menü und im Menü „Werkzeuge“.")
+  EinstGruppeEnde()
+  EinstGruppe("Ordner sichern")
+  EinstAuswahl(#EI_SicherGrenze, "Größter Ordner", "Ist ein Ordner größer, wird er nicht gesichert, und du erfährst, was darin so viel Platz braucht. Für Filmsammlungen gibt es „Ordner vergleichen“.")
+  Protected i, g
+  For i = 1 To 5
+    g = i * 5 : AddGadgetItem(#EI_SicherGrenze, -1, Str(g) + " GB") : SetGadgetItemData(#EI_SicherGrenze, i - 1, g)
+    If g <= *k\SicherGrenze Or i = 1 : SetGadgetState(#EI_SicherGrenze, i - 1) : EndIf
+  Next
+  EinstGruppeEnde()
   EinstGruppe("Kopieren und Verschieben")
   EinstKasten(#EI_Ablegen, "Beim Ziehen zwischen Fenstern auch auf Ordner ablegen" + #LF$ + "und Ordner nach 1 s Verweilen öffnen", *k\AufOrdnerAblegen, "", 2)
   EinstKasten(#EI_ArchivOrdner, "Archive mit Enter wie einen Ordner öffnen", *k\ArchivWieOrdner, "ZIP, 7z und TAR ansehen und einzelne Dateien herauskopieren. Aus: Enter öffnet das Archivprogramm.")
@@ -585,6 +617,16 @@ Procedure EinstSeiteLeistung(*k.Einstellungen)
   EinstHinweis("Kostet wenig, und nur in Git-Projekten.", 20)
   EinstKasten(#EI_OrdnerGroessen, "Ordnergrößen im Hintergrund zählen", *k\OrdnerGroessen, "Erscheinen nach und nach in der Spalte Größe. Nicht für System-, Cloud- und Netzordner. macOS kann beim ersten Mal nach Zugriff auf geschützte Ordner fragen.")
   EinstHinweis("Kostet am meisten: Jeder Unterordner wird vollständig gelesen.", 20)
+  EinstKasten(#EI_LastAnzeige, "Prozessor und Arbeitsspeicher als Ampel anzeigen", *k\LastAnzeige, "Grün: alles gut, Gelb: viel zu tun oder Speicher wird eng, Rot: ausgelastet. Mit der Maus darauf stehen die genauen Werte.")
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    EinstHinweis("Rechts in der Titelleiste. Kostet fast nichts, misst alle 2 Sekunden.", 20)
+  CompilerElse
+    EinstHinweis("Unten in der Seitenleiste. Kostet fast nichts, misst alle 2 Sekunden.", 20)
+  CompilerEndIf
+  EinstGruppeEnde()
+  EinstGruppe("Suche")
+  EinstKasten(#EI_Suche, "Suche in Unterordnern anbieten", *k\Suche, "Knopf „Suchen“ unten, Menüpunkt und Cmd+F bzw. Strg+F.")
+  EinstHinweis("Kostet nur etwas, während du suchst. Es läuft kein Suchdienst im Hintergrund.", 20)
   EinstGruppeEnde()
   EinstGruppe("Kopieren und Verschieben")
   EinstKasten(#EI_Schonend, "Schonend arbeiten (geringe Systemlast)", *k\Schonend)
@@ -654,6 +696,8 @@ Procedure EinstDialogLesen(*k.Einstellungen)
   *k\AufOrdnerAblegen = Bool(GetGadgetState(#EI_Ablegen) <> 0)
   *k\Fehlerprotokoll = Bool(GetGadgetState(#EI_Protokoll) <> 0)
   *k\Editor = Trim(GetGadgetText(#EI_Editor))
+  *k\Absender = Trim(ReplaceString(ReplaceString(GetGadgetText(#EI_Absender), #CRLF$, #LF$), #CR$, #LF$), #LF$)
+  *k\BriefOrdner = GetGadgetText(#EI_BriefOrdner)
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
     *k\Terminal = IIfS(Bool(GetGadgetState(#EI_TermITerm) <> 0), "iterm2", "terminal")
   CompilerEndIf                              ; Linux: Wahl gibt es nicht, gespeicherter Wert bleibt
@@ -668,6 +712,11 @@ Procedure EinstDialogLesen(*k.Einstellungen)
   *k\VorschauFenster = ClampI(GetGadgetState(#EI_VorschauOrt), 0, 2)
   *k\KnopfGroesse = StringField("small|large|auto", ClampI(GetGadgetState(#EI_Knoepfe), 0, 2) + 1, "|")
   *k\LeisteAuto = Bool(GetGadgetState(#EI_LeisteAuto) <> 0)
+  *k\Suche = Bool(GetGadgetState(#EI_Suche) <> 0)
+  *k\Werkzeuge = Bool(GetGadgetState(#EI_Werkzeuge) <> 0)
+  *k\LastAnzeige = Bool(GetGadgetState(#EI_LastAnzeige) <> 0)
+  *k\UwKnopf = Bool(GetGadgetState(#EI_UwKnopf) <> 0)
+  *k\SicherGrenze = 5 * (ClampI(GetGadgetState(#EI_SicherGrenze), 0, 4) + 1)
   *k\ZeigeMittelsteg = Bool(GetGadgetState(#EI_Mittelsteg) <> 0)
   *k\FensterAnzahl = GetGadgetState(#EI_Anzahl) + 1
   If *k\FensterAnzahl < 1 Or *k\FensterAnzahl > 3 : *k\FensterAnzahl = 2 : EndIf
@@ -706,6 +755,7 @@ Procedure EinstDialogUebernehmen(*von.Einstellungen, *nach.Einstellungen)
   *nach\AufOrdnerAblegen = *von\AufOrdnerAblegen
   *nach\Fehlerprotokoll = *von\Fehlerprotokoll
   *nach\Editor = *von\Editor
+  *nach\Absender = *von\Absender : *nach\BriefOrdner = *von\BriefOrdner
   *nach\Terminal = *von\Terminal
   *nach\ArgsCodex = *von\ArgsCodex
   *nach\ArgsClaude = *von\ArgsClaude
@@ -716,7 +766,8 @@ Procedure EinstDialogUebernehmen(*von.Einstellungen, *nach.Einstellungen)
   *nach\FensterDeutlich = *von\FensterDeutlich
   *nach\VorschauFenster = *von\VorschauFenster
   *nach\KnopfGroesse = *von\KnopfGroesse
-  *nach\LeisteAuto = *von\LeisteAuto
+  *nach\LeisteAuto = *von\LeisteAuto : *nach\Suche = *von\Suche
+  *nach\Werkzeuge = *von\Werkzeuge : *nach\LastAnzeige = *von\LastAnzeige : *nach\UwKnopf = *von\UwKnopf : *nach\SicherGrenze = *von\SicherGrenze
   *nach\ZeigeMittelsteg = *von\ZeigeMittelsteg
   *nach\FensterAnzahl = *von\FensterAnzahl
   *nach\ZeigeSpaltenkoepfe = *von\ZeigeSpaltenkoepfe
@@ -749,7 +800,7 @@ Procedure.i EinstDialogGeaendert(*a.Einstellungen, *b.Einstellungen)
   If Bool(*a\Schonend <> 0) <> Bool(*b\Schonend <> 0) : ProcedureReturn #True : EndIf
   If Bool(*a\AufOrdnerAblegen <> 0) <> Bool(*b\AufOrdnerAblegen <> 0) : ProcedureReturn #True : EndIf
   If Bool(*a\Fehlerprotokoll <> 0) <> Bool(*b\Fehlerprotokoll <> 0) : ProcedureReturn #True : EndIf
-  If *a\Editor <> *b\Editor : ProcedureReturn #True : EndIf
+  If *a\Editor <> *b\Editor Or *a\Absender <> *b\Absender Or *a\BriefOrdner <> *b\BriefOrdner : ProcedureReturn #True : EndIf
   If *a\Terminal <> *b\Terminal : ProcedureReturn #True : EndIf
   If *a\ArgsCodex <> *b\ArgsCodex : ProcedureReturn #True : EndIf
   If *a\ArgsClaude <> *b\ArgsClaude : ProcedureReturn #True : EndIf
@@ -760,8 +811,11 @@ Procedure.i EinstDialogGeaendert(*a.Einstellungen, *b.Einstellungen)
   If Bool(*a\FensterDeutlich <> 0) <> Bool(*b\FensterDeutlich <> 0) : ProcedureReturn #True : EndIf
   If *a\VorschauFenster <> *b\VorschauFenster : ProcedureReturn #True : EndIf
   If *a\KnopfGroesse <> *b\KnopfGroesse : ProcedureReturn #True : EndIf
-  If Bool(*a\LeisteAuto <> 0) <> Bool(*b\LeisteAuto <> 0) : ProcedureReturn #True : EndIf
+  If Bool(*a\LeisteAuto <> 0) <> Bool(*b\LeisteAuto <> 0) Or Bool(*a\Suche <> 0) <> Bool(*b\Suche <> 0) : ProcedureReturn #True : EndIf
   If Bool(*a\ZeigeMittelsteg <> 0) <> Bool(*b\ZeigeMittelsteg <> 0) : ProcedureReturn #True : EndIf
+  If *a\SicherGrenze <> *b\SicherGrenze : ProcedureReturn #True : EndIf
+  If Bool(*a\UwKnopf <> 0) <> Bool(*b\UwKnopf <> 0) : ProcedureReturn #True : EndIf
+  If Bool(*a\Werkzeuge <> 0) <> Bool(*b\Werkzeuge <> 0) Or Bool(*a\LastAnzeige <> 0) <> Bool(*b\LastAnzeige <> 0) : ProcedureReturn #True : EndIf
   If *a\FensterAnzahl <> *b\FensterAnzahl : ProcedureReturn #True : EndIf
   If Bool(*a\ZeigeSpaltenkoepfe <> 0) <> Bool(*b\ZeigeSpaltenkoepfe <> 0) : ProcedureReturn #True : EndIf
   If Bool(*a\ZeigeSeitenleiste <> 0) <> Bool(*b\ZeigeSeitenleiste <> 0) : ProcedureReturn #True : EndIf
@@ -837,7 +891,7 @@ Procedure.i EinstDialog(*e.Einstellungen)
   PanelGadget(#EI_Reiter, 18, 16, #ED_FensterB - 36, 640)
 
   For seite = 0 To 6
-    AddGadgetItem(#EI_Reiter, -1, StringField("Aussehen|Fenster|Dateiliste|Seitenleiste|Kopieren|Leistung|Programme", seite + 1, "|"))
+    AddGadgetItem(#EI_Reiter, -1, StringField("Aussehen|Fenster|Dateiliste|Seitenleiste|Werkzeuge|Leistung|Programme", seite + 1, "|"))
     iw = GetGadgetAttribute(#EI_Reiter, #PB_Panel_ItemWidth)
     ih = GetGadgetAttribute(#EI_Reiter, #PB_Panel_ItemHeight)
     ED_x = 14 : ED_b = iw - 28 : ED_Y = 14
@@ -911,6 +965,15 @@ Procedure.i EinstDialog(*e.Einstellungen)
         If datei <> "" : SetGadgetText(#EI_Editor, datei) : EndIf
       Case #EI_EditorAuto
         SetGadgetText(#EI_Editor, "")
+      Case #EI_Absender                                     ; Return macht hier eine neue Zeile, sonst speichert es den Dialog
+        If EventType() = #PB_EventType_Focus : RemoveKeyboardShortcut(#D_Fenster, #PB_Shortcut_Return)
+        ElseIf EventType() = #PB_EventType_LostFocus : AddKeyboardShortcut(#D_Fenster, #PB_Shortcut_Return, 1) : EndIf
+      Case #EI_BriefWahl
+        datei = GetGadgetText(#EI_BriefOrdner) : If datei = "" : datei = GetUserDirectory(#PB_Directory_Documents) : EndIf
+        datei = PathRequester("Briefordner auswählen", datei)
+        If datei <> "" : SetGadgetText(#EI_BriefOrdner, PfadNormal(datei)) : EndIf
+      Case #EI_BriefStandard
+        SetGadgetText(#EI_BriefOrdner, "")
     EndSelect
     If g >= #EI_Thema And g <> #EI_Vorschau And g <> #EI_Abbrechen And g <> #EI_Speichern And g <> #D_Ok
       EinstDialogLesen(@k)

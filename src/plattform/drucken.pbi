@@ -3,6 +3,7 @@
 ; Sonst: lp (CUPS) mit der Originaldatei auf dem Standarddrucker – ungetestet. Mit „ausgabe“ wird dort nie gedruckt.
 ;
 ;   DruckStarten(art, pfad, bild, text, titel, @fehler)            #True = gedruckt; #False und fehler = "" → abgebrochen
+;   … , "", #True)                                                Originalgröße statt einpassen (Briefe: das Anschriftfeld muss passen)
 ;   … , ausgabe)                                                   Test: ohne Dialog und Drucker in eine PDF-Datei
 EnableExplicit
 
@@ -13,7 +14,7 @@ CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
   ImportC "-framework PDFKit"
   EndImport
 
-  Procedure.i DruckStarten(art.i, pfad.s, bild.i, text.s, titel.s, *fehler.String, ausgabe.s = "")
+  Procedure.i DruckStarten(art.i, pfad.s, bild.i, text.s, titel.s, *fehler.String, ausgabe.s = "", original.i = #False)
     Protected pool = CocoaMessage(0, 0, "NSAutoreleasePool new"), info, op, doc, view, ok, r.NSRect, g.NSSize, rand.d = 36, gr.d = 9, ziel
     *fehler\s = ""
     info = CocoaMessage(0, CocoaMessage(0, CocoaMessage(0, 0, "NSPrintInfo sharedPrintInfo"), "copy"), "autorelease")
@@ -31,7 +32,7 @@ CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
       ElseIf CocoaMessage(0, doc, "allowsPrinting") & $FF = 0
         *fehler\s = "Das PDF erlaubt kein Drucken."
       Else
-        op = CocoaMessage(0, doc, "printOperationForPrintInfo:", info, "scalingMode:", 1, "autoRotate:", #YES)     ; 1 = einpassen
+        op = CocoaMessage(0, doc, "printOperationForPrintInfo:", info, "scalingMode:", IIfI(original, 0, 1), "autoRotate:", #YES)     ; 0 = Originalgröße, 1 = einpassen
       EndIf
     Else
       If art = #Vor_Bild And ImageWidth(bild) > ImageHeight(bild) : CocoaMessage(0, info, "setOrientation:", 1) : EndIf
@@ -65,12 +66,12 @@ CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
     ProcedureReturn ok
   EndProcedure
 CompilerElse
-  Procedure.i DruckStarten(art.i, pfad.s, bild.i, text.s, titel.s, *fehler.String, ausgabe.s = "")
+  Procedure.i DruckStarten(art.i, pfad.s, bild.i, text.s, titel.s, *fehler.String, ausgabe.s = "", original.i = #False)
     Protected p
     *fehler\s = ""
     If ausgabe <> "" : *fehler\s = "Drucken in eine Datei gibt es hier nicht." : ProcedureReturn #False : EndIf    ; Tests: nie den Drucker nehmen
     If art <> #Vor_Pdf And art <> #Vor_Bild And art <> #Vor_Text : *fehler\s = "Das lässt sich hier nicht drucken." : ProcedureReturn #False : EndIf
-    p = RunProgram("lp", PfadArg(pfad), "", #PB_Program_Open)
+    p = RunProgram("lp", IIfS(original, "-o print-scaling=none ", "") + PfadArg(pfad), "", #PB_Program_Open)
     If p = 0 : *fehler\s = "Der Befehl „lp“ (CUPS) fehlt." : ProcedureReturn #False : EndIf
     CloseProgram(p)
     ProcedureReturn #True

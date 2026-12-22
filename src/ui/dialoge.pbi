@@ -69,6 +69,7 @@ Procedure.i DialogWarten()
       Select ev
         Case #PB_Event_CloseWindow : ProcedureReturn -1
         Case #PB_Event_Gadget : ProcedureReturn EventGadget()
+        Case #PB_Event_Timer : ProcedureReturn -3             ; nur, wenn der Dialog einen Zeitgeber anlegt
         Case #PB_Event_Menu
           If EventMenu() = 1 Or EventMenu() = 3 : ProcedureReturn #D_Ok : EndIf
           If EventMenu() = 2 : ProcedureReturn -1 : EndIf
@@ -261,6 +262,73 @@ Procedure DialogFehler(*f.Frage)
     EndSelect
   ForEver
   DialogSchliessen()
+EndProcedure
+
+; Auswahl aus einer langen Liste mit Suchfeld. Rückgabe: Stelle in namen() ab 0, -1 = Abbruch, -2 = zweiter Knopf („Andere …“).
+Procedure.i DialogListe(titel.s, frage.s, List namen.s(), ok.s, andere.s)
+  Protected g, ergebnis = -1, muster.s, neu = #True, NewList stelle.i()
+  DialogOeffnen(titel, 420, 430)
+  TextGadget(#D_Text, 16, 14, 388, 20, frage)
+  StringGadget(#D_Eingabe, 16, 38, 388, 24, "") : GadgetToolTip(#D_Eingabe, "Tippen grenzt die Liste ein")
+  ListViewGadget(#D_Auswahl, 16, 70, 388, 304)
+  ButtonGadget(#D_Knopf1, 16, 388, 100, 28, andere)
+  ButtonGadget(#D_Abbrechen, 194, 388, 100, 28, "Abbrechen")
+  ButtonGadget(#D_Ok, 304, 388, 100, 28, ok, #PB_Button_Default)
+  AddKeyboardShortcut(#D_Fenster, #PB_Shortcut_Return, 1)
+  AddKeyboardShortcut(#D_Fenster, #PB_Shortcut_Escape, 2)
+  SetActiveGadget(#D_Eingabe)
+  Repeat
+    If neu
+      neu = #False : muster = LCase(SysNFC(Trim(GetGadgetText(#D_Eingabe)))) : ClearGadgetItems(#D_Auswahl) : ClearList(stelle())
+      ForEach namen()
+        If muster = "" Or FindString(LCase(SysNFC(namen())), muster) : AddGadgetItem(#D_Auswahl, -1, namen()) : AddElement(stelle()) : stelle() = ListIndex(namen()) : EndIf
+      Next
+      If ListSize(stelle()) : SetGadgetState(#D_Auswahl, 0) : EndIf
+    EndIf
+    g = DialogWarten()
+    Select g
+      Case -1, #D_Abbrechen : Break
+      Case #D_Knopf1 : ergebnis = -2 : Break
+      Case #D_Eingabe : neu = Bool(EventType() = #PB_EventType_Change)
+      Case #D_Ok, #D_Auswahl
+        If g = #D_Auswahl And EventType() <> #PB_EventType_LeftDoubleClick : Continue : EndIf
+        If SelectElement(stelle(), GetGadgetState(#D_Auswahl)) : ergebnis = stelle() : Break : EndIf
+    EndSelect
+  ForEver
+  DialogSchliessen()
+  ProcedureReturn ergebnis
+EndProcedure
+
+; Suche: Text und Haken „auch im Text“. Rückgabe Suchtext ("" = Abbruch), *imText erhält den Haken.
+Procedure.s DialogSuche(ordner.s, vorgabe.s, *imText.Integer)
+  Protected g, ergebnis.s
+  DialogOeffnen("Suchen", 480, 214)
+  TextGadget(#PB_Any, 16, 14, 448, 20, "In " + ordner + " und allen Unterordnern:")
+  StringGadget(#D_Eingabe, 16, 38, 448, 24, vorgabe)
+  CheckBoxGadget(#D_FuerAlle, 16, 72, 448, 22, "Auch im Text der Dateien suchen (dauert länger)")
+  SetGadgetState(#D_FuerAlle, *imText\i)
+  TextGadget(#D_Hinweis, 16, 100, 448, 56, "Mehrere Wörter: alle müssen im Namen vorkommen. * und ? sind Platzhalter, z. B. *.pdf. Im Text wird die Eingabe als Ganzes gesucht, nicht in PDF- und Office-Dateien.")
+  ButtonGadget(#D_Abbrechen, 254, 172, 100, 28, "Abbrechen")
+  ButtonGadget(#D_Ok, 364, 172, 100, 28, "Suchen", #PB_Button_Default)
+  AddKeyboardShortcut(#D_Fenster, #PB_Shortcut_Return, 1)
+  AddKeyboardShortcut(#D_Fenster, #PB_Shortcut_Escape, 2)
+  SetActiveGadget(#D_Eingabe)
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    Protected editor = CocoaMessage(0, GadgetID(#D_Eingabe), "currentEditor")
+    If editor : CocoaMessage(0, editor, "selectAll:", 0) : EndIf
+  CompilerEndIf
+  Repeat
+    g = DialogWarten()
+    Select g
+      Case -1, #D_Abbrechen : ergebnis = "" : Break
+      Case #D_Ok
+        ergebnis = Trim(GetGadgetText(#D_Eingabe))
+        If ergebnis <> "" : Break : EndIf
+    EndSelect
+  ForEver
+  *imText\i = Bool(GetGadgetState(#D_FuerAlle) <> 0)
+  DialogSchliessen()
+  ProcedureReturn ergebnis
 EndProcedure
 
 ; Packen: Name + Stufe. Rückgabe Name ("" = Abbruch), *stufe erhält 1/6/9.

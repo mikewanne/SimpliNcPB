@@ -11,6 +11,16 @@ Structure Lesezeichen
   Pfad.s
 EndStructure
 
+#Sich_GrenzeGB = 15
+#Sich_HoechstGB = 25
+Structure SicherJob
+  Id.s                      ; zufällig, steht im Kommentar jeder Sicherung dieses Jobs
+  Name.s
+  Quelle.s
+  Ziel.s
+  Zuletzt.q                 ; Ortszeit der letzten gelungenen Sicherung, 0 = noch nie
+EndStructure
+
 Structure Einstellungen
   Version.i                 ; Formatversion dieser Datei
   PfadLinks.s
@@ -91,6 +101,25 @@ Structure Einstellungen
   EchteSymbole.i            ; Dateien und Programme mit dem Symbol des Systems (macOS), sonst selbst gezeichnet
   LeisteZu.i                ; eingeklappte Gruppen der Seitenleiste, Bit = #Gruppe_*
   List OrteAus.s()          ; ausgeblendete Orte (Pfade)
+  Suche.i                   ; Suche anbieten (Knopf, Menü, Cmd/Strg+F)
+  SucheImText.i             ; letzter Stand des Hakens „auch im Text“
+  Werkzeuge.i               ; Knopf „Werkzeuge“ in der Seitenleiste
+  List Sicherungen.SicherJob()     ; Werkzeug „Ordner sichern“
+  SicherGrenze.i            ; größter Ordner in GB (1 … 25)
+  List Programme.Verknuepfung()    ; eigene Programme in der Werkzeugleiste
+  LastAnzeige.i             ; Ampel für Prozessor und Arbeitsspeicher
+  BriefOrdner.s             ; "" = Dokumente/Briefe
+  Absender.s                ; für neue Briefe, mehrere Zeilen
+  BriefFenster.i            ; Briefe im eigenen Fenster statt über den Dateifenstern
+  BriefX.i
+  BriefY.i
+  BriefB.i
+  BriefH.i
+  BriefSchrift.s            ; zuletzt benutzt: "sans" | "serif" | "mono"
+  BriefGroesse.i
+  BriefTab.i
+  UwKnopf.i                 ; Knopf „Umwandeln“ in der Mittelleiste
+  UwWahl.s                  ; letzte Wahl im Fenster „Umwandeln“ (UwOptionen als JSON)
   LeisteAuto.i              ; Breite der Seitenleiste folgt dem längsten Namen; Ziehen am Rand schaltet es aus
   FensterDeutlich.i         ; Barrierefreiheit: Dateifenster deutlich voneinander abheben (Karten, kräftige Kopfzeile, mehr Abstand)
 EndStructure
@@ -130,6 +159,7 @@ Procedure EinstStandard(*e.Einstellungen)
   *e\OrdnerHervorheben = #True
   *e\OrdnerFett = #True
   *e\KnopfGroesse = "large"
+  *e\UwKnopf = #True
   *e\ZeigePfadzeilen = #True
   *e\Terminal = "terminal"
   *e\PfadMitte = GetHomeDirectory()
@@ -142,6 +172,10 @@ Procedure EinstStandard(*e.Einstellungen)
   *e\EchteSymbole = #True
   *e\GitAnzeige = #True
   *e\LeisteAuto = #True
+  *e\Suche = #True
+  *e\Werkzeuge = #True
+  *e\SicherGrenze = #Sich_GrenzeGB
+  *e\BriefSchrift = "sans" : *e\BriefGroesse = 11 : *e\BriefTab = 20
   *e\OrdnerGroessen = #False
   *e\ArchivWieOrdner = #True
 EndProcedure

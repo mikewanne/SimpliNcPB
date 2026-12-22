@@ -60,6 +60,19 @@ HeaderSection
     char p[1024]; ssize_t n = getxattr(von, "com.apple.quarantine", p, sizeof p, 0, 0);
     return n > 0 ? setxattr(nach, "com.apple.quarantine", p, n, 0, 0) : 1;
   }
+  /* PureBasic 6.50: Der ZIP-Leser (libarchive, steckt fest im Programm) rechnet als UTF-8 markierte Namen nach ASCII um; beim ersten
+     Umlaut endet die Liste ohne Fehler. Betrifft ZIPs von Windows und Python (gefunden 22.12.2026, auf Linux schon in posix_linux.pbi
+     behoben). Dieses iconv_open gilt nur im eigenen Programm, Systembibliotheken benutzen weiter ihr eigenes. */
+  #include <dlfcn.h>
+  #include <string.h>
+  void *sp_iconv_open(const char *nach, const char *von) __asm("_iconv_open");
+  void *sp_iconv_open(const char *nach, const char *von) {
+    static void *(*echt)(const char *, const char *);
+    if (!echt) echt = (void *(*)(const char *, const char *))dlsym(RTLD_NEXT, "iconv_open");
+    if (!echt) return (void *)-1;
+    if (von && !strcmp(von, "UTF-8")) nach = "UTF-8";
+    return echt(nach, von);
+  }
   int sp_open_excl(const char *p, int modus) { return open(p, 0x0001 | 0x0200 | 0x0800 | 0x0100 | 0x01000000, modus); }
   int sp_open_lesen(const char *p) { return open(p, 0x0000 | 0x0100 | 0x01000000); }
   int sp_open_sperre(const char *p) { return open(p, 0x0002 | 0x0200 | 0x01000000, 0600); }
@@ -67,6 +80,8 @@ EndHeaderSection
 
 ImportC ""
   SysRead.i(fd.l, *puffer, anzahl.i) As "_read"
+  SysSofortEnde(code.l) As "__exit"
+  SysAusgabeLeeren.l(*strom) As "_fflush"
   SysWrite.i(fd.l, *puffer, anzahl.i) As "_write"
   SysClose.l(fd.l) As "_close"
   SysFsync.l(fd.l) As "_fsync"
@@ -92,7 +107,7 @@ CompilerEndIf
 ; lstat liefert UTC-Sekunden, PureBasic-Datumsbefehle (Date, FormatDate, DirectoryEntryDate) rechnen in Ortszeit.
 ; Umrechnung über den aktuellen Abstand (Sommerzeit-genau genug für Anzeigen; geprüft 20.12.2026).
 Procedure.q SysOrtszeit(utc.q)
-  ProcedureReturn utc + (Date() - SysTime(0))
+  ProcedureReturn ConvertDate(utc, #PB_Date_LocalTime)      ; mit der Sommerzeit des jeweiligen Tages, nicht der von heute
 EndProcedure
 
 Procedure.i SysQuarantaeneUebernehmen(von.s, nach.s)

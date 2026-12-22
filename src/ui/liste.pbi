@@ -39,6 +39,9 @@ Structure Liste
   LaedtStill.i              ; stilles Neuladen desselben Ordners: kein „lädt …“ (flackerte sonst alle 2 s)
   LaedtSeit.q
   Fehler.s
+  Suche.s                   ; Suchtext, solange statt des Ordners Treffer gezeigt werden ("" = normaler Ordner)
+  SucheLaeuft.i
+  SuchePruefNr.i            ; Lesenummer des laufenden Trefferabgleichs, 0 = keiner
   List Alle.Eintrag()       ; gelesen und sortiert (ohne "..")
   Array Zeile.Eintrag(0)    ; sichtbar: ".." + gefilterte Einträge
   Anzahl.i                  ; Zeilen in Zeile()
@@ -133,9 +136,9 @@ EndProcedure
 
 ; Baut Zeile() aus Alle() + Filter neu. Merkt sich den Cursor über den Namen.
 Procedure ListeSichtBauen(*l.Liste, cursorName.s = "")
-  Protected n = 0
+  Protected n = 0, cursorVoll.s
   If cursorName = "" And *l\Cursor >= 0 And *l\Cursor < *l\Anzahl
-    cursorName = *l\Zeile(*l\Cursor)\Name
+    cursorName = *l\Zeile(*l\Cursor)\Name : cursorVoll = *l\Zeile(*l\Cursor)\VollPfad      ; Treffer heißen oft gleich
   EndIf
   ReDim *l\Zeile(ListSize(*l\Alle()) + 1)
   If Not ListeIstWurzel(*l)
@@ -167,7 +170,7 @@ Procedure ListeSichtBauen(*l.Liste, cursorName.s = "")
   If cursorName <> ""
     Protected i
     For i = 0 To n - 1
-      If *l\Zeile(i)\Name = cursorName : *l\Cursor = i : Break : EndIf
+      If *l\Zeile(i)\Name = cursorName And (cursorVoll = "" Or *l\Zeile(i)\VollPfad = cursorVoll) : *l\Cursor = i : Break : EndIf
     Next
   EndIf
   ; Rollposition bleibt beim Neuladen desselben Ordners stehen (Mike 20.12.2026: beim automatischen Aktualisieren sprang
@@ -180,6 +183,31 @@ Procedure ListeSortieren(*l.Liste)
   EtrSortieren(*l\Alle(), *l\SortSpalte, *l\SortAuf)
 EndProcedure
 
+Procedure ListeZaehlen(*l.Liste, *e.Eintrag)
+  Select *e\Typ
+    Case #Typ_Ordner : *l\ZaehlOrdner + 1
+    Case #Typ_Link : *l\ZaehlLinks + 1
+    Default : *l\ZaehlDateien + 1
+  EndSelect
+EndProcedure
+
+Procedure ListeLeeren(*l.Liste)
+  ClearList(*l\Alle())
+  *l\ZaehlOrdner = 0 : *l\ZaehlDateien = 0 : *l\ZaehlLinks = 0
+  *l\SuchOk = #False
+  ListeSichtBauen(*l)
+EndProcedure
+
+; Hängt Treffer einer laufenden Suche an; Cursor und Markierung bleiben auf ihren Dateien
+Procedure ListeErgaenzen(*l.Liste, List neu.Eintrag())
+  ForEach neu()
+    LastElement(*l\Alle()) : AddElement(*l\Alle()) : CopyStructure(@neu(), @*l\Alle(), Eintrag)
+    ListeZaehlen(*l, @neu())
+  Next
+  ListeSortieren(*l)
+  ListeSichtBauen(*l)
+EndProcedure
+
 ; Übernimmt ein Leseergebnis (im Hauptthread). Fehler → Fehlerzeile. Korb verliert verschwundene Einträge des Ordners.
 Procedure ListeUebernehmen(*l.Liste, *a.LeseAuftrag, cursorName.s = "")
   Protected praefix.s, rest.s
@@ -190,11 +218,7 @@ Procedure ListeUebernehmen(*l.Liste, *a.LeseAuftrag, cursorName.s = "")
   ForEach *a\Eintraege()
     AddElement(*l\Alle())
     *l\Alle() = *a\Eintraege()
-    Select *l\Alle()\Typ
-      Case #Typ_Ordner : *l\ZaehlOrdner + 1
-      Case #Typ_Link : *l\ZaehlLinks + 1
-      Default : *l\ZaehlDateien + 1
-    EndSelect
+    ListeZaehlen(*l, @*l\Alle())
   Next
   ; Korb: Einträge dieses Ordners, die es nicht mehr gibt, fallen heraus; Größen vorhandener Dateien auffrischen
   If *l\Fehler = "" And MapSize(*l\Korb()) > 0
@@ -213,7 +237,7 @@ Procedure ListeUebernehmen(*l.Liste, *a.LeseAuftrag, cursorName.s = "")
       rest = MapKey(*l\Korb())
       If FindMapElement(da(), rest)
         *l\Korb() = da()
-      ElseIf StartsWith(rest, praefix) And FindString(Mid(rest, Len(praefix) + 1), "/") = 0
+      ElseIf *l\Suche <> "" Or StartsWith(rest, praefix) And FindString(Mid(rest, Len(praefix) + 1), "/") = 0
         DeleteMapElement(*l\Korb())
       EndIf
     Next
@@ -504,6 +528,7 @@ Procedure ListeZeichnen(*l.Liste, nurRollen.i = #False)
     EndIf
     zusatz = ""
     If *l\Laedt And Not *l\LaedtStill : zusatz + "   · lädt …" : EndIf
+    If *l\Suche <> "" : zusatz + "   · Suche: „" + *l\Suche + "“" + IIfS(*l\SucheLaeuft, " läuft …", "") + " (Esc: zurück)" : EndIf
     If *l\Filter <> "" : zusatz + "   · Filter: " + *l\Filter : EndIf
     zusatzB = IIfI(Bool(zusatz <> ""), TextWidth(zusatz), 0)
     maxB = *l\Breite - sx - Int(8 * S) - zusatzB
@@ -661,6 +686,13 @@ Procedure ListeZeichnen(*l.Liste, nurRollen.i = #False)
     ListeTextKurz(*l\Zeile(i)\Name, xArt - Int((16 + iconB + 8) * S), @k)
     If i = *l\HoverZeile : *l\HoverVoll = IIfS(Bool(k\s <> *l\Zeile(i)\Name), *l\Zeile(i)\Name, "") : EndIf
     DrawText(Int((16 + iconB + 4) * S), ty, k\s, fg)
+    If *l\Zeile(i)\Ort <> ""                              ; Treffer der Suche: Unterordner grau dahinter
+      If i = *l\HoverZeile : *l\HoverVoll = *l\Zeile(i)\VollPfad : EndIf
+      sw = Int((16 + iconB + 14) * S) + LKurzBreite
+      ListeSchrift(SchriftKlein\Id)
+      ListeTextKurz("in " + *l\Zeile(i)\Ort, xArt - sw - Int(8 * S), @k)
+      If Len(k\s) > 5 : DrawText(sw, z + (*l\ZeileH - TextHeight("Äg")) / 2, k\s, vg) : EndIf
+    EndIf
     ListeSchrift(SchriftNormal\Id)
     If *l\Zeile(i)\Typ <> #Typ_Hoch
       If LZeigeArt
@@ -904,7 +936,7 @@ Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
       If *l\PfadH > 0 And my >= 0 And my < *l\PfadH
         hit = ListePfadSegmentBei(*l, mx, my)
         If hit >= 0 And *l\PfadSeg(hit)\Ziel <> ""
-          If PfadNormal(*l\PfadSeg(hit)\Ziel) <> PfadNormal(*l\Pfad)
+          If PfadNormal(*l\PfadSeg(hit)\Ziel) <> PfadNormal(*l\Pfad) Or *l\Suche <> ""
             *l\PfadKlickZiel = *l\PfadSeg(hit)\Ziel
             ProcedureReturn #LA_PfadSprung
           EndIf
@@ -1049,6 +1081,7 @@ Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
         Case #PB_Shortcut_End : *l\Cursor = MaxI(0, *l\Anzahl - 1)
         Case #PB_Shortcut_Return : ProcedureReturn #LA_Oeffnen
         Case #PB_Shortcut_Back : ProcedureReturn #LA_Hoch
+        Case #PB_Shortcut_Escape : If *l\Suche <> "" : ProcedureReturn #LA_Hoch : EndIf
         Case #PB_Shortcut_Tab : ProcedureReturn #LA_SeiteWechseln
         Default : ProcedureReturn #LA_Nichts
       EndSelect

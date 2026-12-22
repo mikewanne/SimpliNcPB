@@ -40,6 +40,8 @@ Structure SysStat
   BSek.q                                ; Erstellungszeit; kennt das Dateisystem keine: Änderungszeit
   Groesse.q
   Flags.q                               ; immer 0
+  CSek.q                                ; letzte Statusänderung
+  CNano.q
 EndStructure
 
 HeaderSection
@@ -81,6 +83,7 @@ HeaderSection
     z[0] = (long long)makedev(s.stx_dev_major, s.stx_dev_minor); z[1] = s.stx_mode; z[2] = s.stx_nlink; z[3] = sp_kennung(&s);
     z[4] = s.stx_uid; z[5] = s.stx_gid; z[6] = s.stx_mtime.tv_sec; z[7] = s.stx_mtime.tv_nsec;
     z[8] = (s.stx_mask & STATX_BTIME) ? s.stx_btime.tv_sec : s.stx_mtime.tv_sec; z[9] = s.stx_size; z[10] = 0;
+    z[11] = s.stx_ctime.tv_sec; z[12] = s.stx_ctime.tv_nsec;
     return 0;
   }
   int sp_lstat(const char *p, long long *z) { return sp_statx(AT_FDCWD, p, AT_SYMLINK_NOFOLLOW, z); }
@@ -129,6 +132,8 @@ EndHeaderSection
 
 ImportC ""
   SysRead.i(fd.l, *puffer, anzahl.i) As "read"
+  SysSofortEnde(code.l) As "_exit"
+  SysAusgabeLeeren.l(*strom) As "fflush"
   SysWrite.i(fd.l, *puffer, anzahl.i) As "write"
   SysClose.l(fd.l) As "close"
   SysFsync.l(fd.l) As "fsync"

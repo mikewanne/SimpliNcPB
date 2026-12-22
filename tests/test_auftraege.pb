@@ -267,6 +267,7 @@ Procedure.i TestFrage(*a.Auftrag, *f.Frage)
       FragePlatzAnz + 1 : FragePlatzText = *f\Text : antwort = FragePlatzAntwort
     Case #F_Endgueltig
       FrageEndgAnz + 1 : FrageEndgText = *f\Text : antwort = FrageEndgAntwort
+      If FrageAendern <> "" : DeleteFile(FrageAendern) : Datei(FrageAendern, "ZWISCHENDURCH-GEAENDERT") : EndIf
   EndSelect
   ProcedureReturn antwort
 EndProcedure
@@ -599,6 +600,41 @@ ProcedureUnit Ziel_hat_sich_seit_der_Frage_geaendert_fragt_erneut()
   Assert(Bool(Inhalt(T + "z/a.txt") = "ZWISCHENDURCH-GEAENDERT"), "das neue Ziel wurde NICHT still überschrieben: " + Inhalt(T + "z/a.txt"))
   Assert(FrageLetzte\ZGroesse = Len("ZWISCHENDURCH-GEAENDERT"), "zweite Frage zeigt das neue Ziel")
   Assert(BaumListe(T + "z") = "F a.txt" + #LF$, "keine Nebenprodukte")
+EndProcedureUnit
+
+; Dieselbe Regel an den übrigen Stellen: Verschieben im selben Laufwerk, Auspacken, Ziel taucht während des Kopierens auf, endgültiges Löschen
+ProcedureUnit Verschieben_und_Auspacken_fragen_bei_neuer_Fassung_erneut()
+  Protected *a.Auftrag, art, NewList q.s()
+  For art = 0 To 1
+    FrageAnzahl = 0 : FrageKonflikte = 0
+    Datei(T + "q/a.txt", "QUELLE") : Datei(T + "z/a.txt", "alt")
+    If art : Sh("cd " + T + "q && rm -f p.zip && zip -q p.zip a.txt") : *a = Neu1(#Art_Auspacken, T + "z", T + "q/p.zip") : Else : *a = Neu1(#Art_Verschieben, T + "z", T + "q/a.txt") : EndIf
+    FrageAendern = T + "z/a.txt" : FrageAntwort = #A_Ersetzen : FrageSkript(2) = #A_Ueberspringen
+    AuftragSofort(*a)
+    Assert(Bool(FrageKonflikte = 2), Str(art) + ": erneut gefragt, Fragen: " + Str(FrageKonflikte) + Probleme(*a))
+    Assert(Bool(Inhalt(T + "z/a.txt") = "ZWISCHENDURCH-GEAENDERT"), Str(art) + ": neue Fassung bleibt: " + Inhalt(T + "z/a.txt"))
+    Assert(Bool(Inhalt(T + "q/a.txt") = "QUELLE"), Str(art) + ": Quelle bleibt")
+  Next
+EndProcedureUnit
+
+Procedure ZielTauchtAuf(*x) : Delay(60) : Datei(T + "z/gross.bin", "fremd") : EndProcedure
+ProcedureUnit Ziel_taucht_waehrend_des_Kopierens_auf_und_aendert_sich_in_der_Frage()
+  Protected *a.Auftrag, th
+  Gross(T + "q/gross.bin", 120 * #Mi, 5) : AuftragSchonend = #True
+  FrageAendern = T + "z/gross.bin" : FrageAntwort = #A_Ersetzen : FrageSkript(2) = #A_Ueberspringen
+  *a = Neu1(#Art_Kopieren, T + "z", T + "q/gross.bin") : th = CreateThread(@ZielTauchtAuf(), 0)
+  AuftragSofort(*a) : WaitThread(th) : AuftragSchonend = #False
+  Assert(Bool(FrageKonflikte = 2), "erneut gefragt, Fragen: " + Str(FrageKonflikte) + Probleme(*a))
+  Assert(Bool(Inhalt(T + "z/gross.bin") = "ZWISCHENDURCH-GEAENDERT"), "neue Fassung bleibt")
+  Assert(Bool(BaumListe(T + "z") = "F gross.bin" + #LF$), "keine Zwischendatei: " + BaumListe(T + "z"))
+EndProcedureUnit
+
+Procedure.i KeinKorb(pfad.s) : ProcedureReturn #False : EndProcedure
+ProcedureUnit Endgueltig_loeschen_gilt_nur_fuer_die_gezeigte_Fassung()
+  Protected *a.Auftrag
+  Datei(T + "z/a.txt", "alt") : Datei(T + "z/b.txt", "alt") : FrageAendern = T + "z/a.txt" : FrageEndgAntwort = #A_Ja
+  AuftragTestKorb = @KeinKorb() : *a = Neu2(#Art_Papierkorb, "", T + "z/a.txt", T + "z/b.txt") : AuftragSofort(*a) : AuftragTestKorb = 0
+  Assert(Bool(Inhalt(T + "z/a.txt") = "ZWISCHENDURCH-GEAENDERT"), "neue Fassung bleibt") : Assert(Bool(FileSize(T + "z/b.txt") = -1 And ListSize(*a\Probleme()) = 1), "die andere ist gelöscht, eine Meldung")
 EndProcedureUnit
 
 ; === Abweisungen =========================================================================================================
@@ -947,7 +983,7 @@ ProcedureUnit Journal_Aufraeumen_loescht_nur_eigene_Reste()
   ; 6. Ordner im Muster mit passender Identität
   CreateDirectory(ordner) : Datei(ordner + "/innen.txt", "INNEN") : JournalOhneFd(ordner)
   ; 7. Eintrag zu einer Datei, die es nicht mehr gibt
-  LockMutex(JournalMutex) : JournalOffen(fehlt) = "9:9" : JournalSchreiben() : UnlockMutex(JournalMutex)
+  LockMutex(JournalMutex) : SysInfo(T, @st) : JournalOffen(fehlt) = Str(st\Dev) + ":9" : JournalSchreiben() : UnlockMutex(JournalMutex)
   Assert(Bool(JournalAnzahl() = 7), "sieben Einträge im Journal, sind " + Str(JournalAnzahl()))
   ; Neustart simulieren: Speicher weg, nur die Journal-Datei bleibt
   LockMutex(JournalMutex) : ClearMap(JournalOffen()) : UnlockMutex(JournalMutex)
@@ -1226,4 +1262,23 @@ ProcedureUnit Rueckgaengig_nach_Verschieben()
   Assert(Bool(Inhalt(T + "q/eins.txt") = "EINS") And Bool(FileSize(T + "z/eins.txt") = -1), "eins zurück am Ursprung")
   Assert(Bool(Inhalt(T + "z/zwei.txt") = "NEU") And Bool(FileSize(T + "q/zwei.txt") = -1), "veränderte zwei bleibt, nichts überschrieben")
   Assert(*u\Status = #St_Fehler And ListSize(*u\Probleme()) = 1, "eine Meldung für zwei")
+EndProcedureUnit
+
+; Bis 0.7.0 verstellte die Anzeige den Lesezeiger der Dateiliste: Bei offenem Auftragsfenster wurde immer wieder von vorn kopiert.
+Global NebenherLief.i, NebenherDrin.i, NebenherZwei.i
+Procedure NebenherUmwandeln(*a.Auftrag) : NebenherDrin + 1 : If NebenherDrin > 1 : NebenherZwei = 1 : EndIf : Delay(250) : NebenherLief + 1 : NebenherDrin - 1 : EndProcedure
+ProcedureUnit Anzeige_waehrend_des_Laufs_und_Umwandeln_nebenher()
+  Protected *a.Auftrag, *u.Auftrag, *u2.Auftrag, NewList q.s(), i, ende.q = ElapsedMilliseconds() + 20000, beide, gelesen, alt = AuftragUmwandeln
+  For i = 1 To 60 : Datei(T + "q/n" + Str(i) + ".txt", "x" + Str(i)) : AddElement(q()) : q() = T + "q/n" + Str(i) + ".txt" : Next
+  AuftragUmwandeln = @NebenherUmwandeln() : AuftragWarteschlange = #True
+  *u = AuftragNeu(#Art_Umwandeln, T + "z", q()) : *u2 = AuftragNeu(#Art_Umwandeln, T + "z", q()) : *a = AuftragNeu(#Art_Kopieren, T + "z", q())
+  AuftraegePlanen()
+  Repeat
+    If *a\Status = #St_Laeuft And *u\Status = #St_Laeuft : beide = #True : EndIf
+    If *a\Quelle1 = T + "q/n1.txt" And *a\QuellenZahl = 60 : gelesen + 1 : EndIf
+    Delay(1) : AuftraegePlanen()
+  Until (*a\Status > #St_Laeuft And *u\Status > #St_Laeuft And *u2\Status > #St_Laeuft) Or ElapsedMilliseconds() > ende
+  WaitThread(*a\Thread) : WaitThread(*u\Thread) : WaitThread(*u2\Thread) : AuftragUmwandeln = alt
+  Assert(Bool(*a\DateienFertig = 60 And *a\Status = #St_Fertig And ListSize(*a\Probleme()) = 0), "jede Datei genau einmal: " + Str(*a\DateienFertig) + " " + Probleme(*a))
+  Assert(Bool(gelesen > 0 And NebenherLief = 2), "Anzeige liest nur Kopien") : Assert(Bool(NebenherZwei = 0), "nie zwei Umwandlungen gleichzeitig") : Assert(Bool(beide), "Umwandeln hält das Kopieren nicht auf")
 EndProcedureUnit

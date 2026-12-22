@@ -9,6 +9,7 @@ CompilerIf #PB_Compiler_OS = #PB_OS_MacOS And #PB_Compiler_Processor = #PB_Proce
   ; struct statfs (macOS arm64, 2168 Bytes): f_bsize uint32 @0, f_blocks uint64 @8, f_bavail uint64 @24
   ImportC ""
     OrtStatfs.l(pfad.p-utf8, *puffer) As "_statfs"
+    OrtGetfsstat.l(*puffer, groesse.l, modus.l) As "_getfsstat"
   EndImport
 CompilerElse
   #ORT_STATFS = #False
@@ -24,6 +25,7 @@ Structure Ort
   Name.s
   Pfad.s
   Gruppe.i
+  Auswerfbar.i              ; Laufwerk mit Auswurf-Symbol in der Seitenleiste
 EndStructure
 
 Procedure OrtHinzu(List o.Ort(), name.s, pfad.s, gruppe.i, nurWennDa.i = #True)
@@ -36,6 +38,36 @@ Procedure OrtHinzu(List o.Ort(), name.s, pfad.s, gruppe.i, nurWennDa.i = #True)
   o()\Name = name
   o()\Pfad = pfad
   o()\Gruppe = gruppe
+EndProcedure
+
+; Gehört das Laufwerk zu denen, die man auswerfen kann? geraet = „/dev/disk8s1“, „//nas/daten“ …, start = Gerät von „/“.
+; Nein bei allem, was auf der Startplatte liegt (z. B. „Recovery“) oder was macOS selbst versteckt.
+Procedure.i OrtDarfRaus(geraet.s, start.s, versteckt.i)
+  Protected g.s = geraet, s.s = start, i
+  If versteckt Or geraet = "" Or geraet = start : ProcedureReturn #False : EndIf
+  If Not StartsWith(g, "/dev/disk") : ProcedureReturn #True : EndIf          ; Netzlaufwerk
+  g = StringField(Mid(g, 10), 1, "s") : s = StringField(Mid(s, 10), 1, "s")  ; „8s1“ → Platte 8
+  ProcedureReturn Bool(g <> s)
+EndProcedure
+
+; Einhängepunkte, die ein Auswurf-Symbol bekommen. Fragt nur den Kern (MNT_NOWAIT), nie die Laufwerke: hängt nicht.
+Procedure OrtAuswerfbare(Map raus.i())
+  CompilerIf #ORT_STATFS
+    ; struct statfs: f_flags uint32 @64, f_mntonname @88, f_mntfromname @1112
+    Protected n = OrtGetfsstat(0, 0, 2), i, *p, start.s
+    If n <= 0 : ProcedureReturn : EndIf
+    n + 8 : *p = AllocateMemory(n * 2168) : If *p = 0 : ProcedureReturn : EndIf
+    n = OrtGetfsstat(*p, n * 2168, 2)
+    For i = 0 To n - 1
+      If PeekS(*p + i * 2168 + 88, -1, #PB_UTF8) = "/" : start = PeekS(*p + i * 2168 + 1112, -1, #PB_UTF8) : EndIf
+    Next
+    If StartsWith(start, "/dev/disk")
+      For i = 0 To n - 1
+        If OrtDarfRaus(PeekS(*p + i * 2168 + 1112, -1, #PB_UTF8), start, PeekL(*p + i * 2168 + 64) & $100000) : raus(PeekS(*p + i * 2168 + 88, -1, #PB_UTF8)) = 1 : EndIf
+      Next
+    EndIf
+    FreeMemory(*p)
+  CompilerEndIf
 EndProcedure
 
 ; Laufwerke. macOS: Einträge in /Volumes (ohne versteckte; „Macintosh HD“ zeigt auf /).
@@ -61,6 +93,9 @@ Procedure OrtLaufwerke(List o.Ort())
     ForEach o()
       If o()\Pfad = "/" : MoveElement(o(), #PB_List_First) : Break : EndIf
     Next
+    Protected NewMap raus.i()
+    OrtAuswerfbare(raus())
+    ForEach o() : If o()\Gruppe = #Gruppe_Laufwerke : o()\Auswerfbar = Bool(FindMapElement(raus(), o()\Pfad) <> 0) : EndIf : Next
   CompilerElse
     OrtHinzu(o(), "System", "/", #Gruppe_Laufwerke, #False)
     d = ReadFile(#PB_Any, "/proc/mounts")
@@ -71,6 +106,7 @@ Procedure OrtLaufwerke(List o.Ort())
         punkt = ReplaceString(punkt, "\040", " ")          ; Leerzeichen sind in /proc/mounts kodiert
         If StartsWith(punkt, "/media/") Or StartsWith(punkt, "/run/media/") Or StartsWith(punkt, "/mnt/")
           OrtHinzu(o(), GetFilePart(punkt), punkt, #Gruppe_Laufwerke, #False)
+          If o()\Pfad = punkt : o()\Auswerfbar = Bool(Not StartsWith(punkt, "/mnt/")) : EndIf      ; /mnt hängt der Verwalter fest ein
         EndIf
       Wend
       CloseFile(d)

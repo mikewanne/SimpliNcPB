@@ -103,9 +103,14 @@ Procedure MacGemeinsam(beginn.i) : EndProcedure
 Procedure MacJetztAnzeigen(fenster.i) : EndProcedure
 
 ; Bedienelement in der Titelleiste gibt es nur auf macOS (der Fortschritt steht hier im Titeltext)
-Procedure MacTitelleisteEinhaengen(fenster.i, gadget.i, breite.i) : EndProcedure
-Procedure MacTitelleisteBreite(gadget.i, breite.i) : EndProcedure
-Procedure MacTitelleisteSichtbar(zeigen.i) : EndProcedure
+Structure MacTitelTeil
+  Sichtbar.i
+EndStructure
+Global MacPille.MacTitelTeil, MacLast.MacTitelTeil
+Procedure MacTitelleisteEinhaengen(*t.MacTitelTeil, fenster.i, gadget.i, breite.i) : EndProcedure
+Procedure.i MacFensterZuSehen(fenster.i) : ProcedureReturn Bool(GetWindowState(fenster) <> #PB_Window_Minimize) : EndProcedure
+Procedure MacTitelleisteBreite(*t.MacTitelTeil, gadget.i, breite.i) : EndProcedure
+Procedure MacTitelleisteSichtbar(*t.MacTitelTeil, zeigen.i) : EndProcedure
 Procedure.i MacFensterFoto(fenster.i, pfad.s) : ProcedureReturn #False : EndProcedure
 
 Procedure.s MacSchirm(fenster.i, *sicht.AnoRahmen, *hoch.Integer)

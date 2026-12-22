@@ -91,8 +91,10 @@ Procedure.i VsAlle()                                      ; verdeckt sie gerade 
 EndProcedure
 
 ; Tasten an die aktive Liste – oder an die Vorschau, wenn sie gerade alle Listen verdeckt
+Declare.i BrImHaupt()
+Declare BrFokus()
 Procedure FokusListe()
-  If VsAlle() : SetActiveGadget(#G_VCanvas) : Else : SetActiveGadget(Seite(Aktiv)\Gadget) : EndIf
+  If BrImHaupt() : BrFokus() : ElseIf VsAlle() : SetActiveGadget(#G_VCanvas) : Else : SetActiveGadget(Seite(Aktiv)\Gadget) : EndIf
 EndProcedure
 
 ; Bei nur einem Dateifenster gibt es kein anderes zu ersetzen → alles überdecken.
@@ -102,7 +104,7 @@ Procedure.i VsModusGewuenscht()
 EndProcedure
 
 Procedure.s VsKnopfName(i.i)
-  If i = #VsK_Fenster And VsEigen : ProcedureReturn "Ins Hauptfenster" : EndIf
+  If i = #VsK_Fenster And VsEigen : ProcedureReturn "Einrasten" : EndIf
   ProcedureReturn StringField("Öffnen …|Speichern …|Drucken …|✕|Eigenes Fenster|−|+|Einpassen|Breite", i + 1, "|")
 EndProcedure
 

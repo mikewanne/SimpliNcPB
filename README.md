@@ -6,14 +6,14 @@
 
 <p align="center">
   <strong>Kleiner, schnell startender Zweispalten-Dateimanager in PureBasic 6.50 (C-Backend)</strong><br>
-  <em>Zwei oder drei Dateifenster · eingebaute Vorschau mit PDF-Zoom · Archive wie Ordner · Git-Stand · 3,8 MB groß</em>
+  <em>Zwei oder drei Dateifenster · eingebaute Vorschau mit PDF-Zoom · Archive wie Ordner · Git-Stand · 4,0 MB groß</em>
 </p>
 
 <p align="center">
   <img alt="Platform" src="https://img.shields.io/badge/macOS-arm64%20(Apple%20Silicon)-0ea5e9">
   <img alt="Linux" src="https://img.shields.io/badge/Linux-erste%20Fassung-94a3b8">
   <img alt="Language" src="https://img.shields.io/badge/PureBasic-6.50%20C--Backend-2563eb">
-  <img alt="Bundle Size" src="https://img.shields.io/badge/App-3.8%20MB-22c55e">
+  <img alt="Bundle Size" src="https://img.shields.io/badge/App-4.0%20MB-22c55e">
   <img alt="Collaboration" src="https://img.shields.io/badge/Entstehung-Mensch%20%2B%20KI-8b5cf6">
   <img alt="License" src="https://img.shields.io/badge/Lizenz-MIT-f59e0b">
 </p>
@@ -26,22 +26,28 @@
 - 📦 **Archive wie Ordner öffnen:** `Enter` auf ZIP, 7z oder TAR, hineinschauen, einzelne Dateien herauskopieren.
 - 🪟 **Zwei Dateifenster nebeneinander oder bis zu drei untereinander**; passt sich Hochkant-Monitoren an.
 - 🛡️ **Sicher kopieren:** nichts wird still überschrieben, beim Verschieben auf ein anderes Laufwerk wird zurückgelesen und verglichen.
+- 🔎 **Eigene Suche** in allen Unterordnern, nach Namen und auf Wunsch im Text; ohne Spotlight und ohne Suchdienst im Hintergrund.
+- 🧰 **Werkzeugleiste** mit Taschenrechner und deinen eigenen Programmen, auf Wunsch dazu eine kleine Ampel für Prozessor und Arbeitsspeicher.
+- ✉️ **Briefe und Notizen:** kleiner Schreibbereich mit Vorlage für den Fensterumschlag, gespeichert als einfache TXT, dazu PDF und Drucken.
+- 🎬 **Bilder und Videos umwandeln:** markieren, Größe wählen, fertig. Videos werden Apple-TV-taugliches MP4 (braucht `ffmpeg`, die App hilft beim Installieren).
+- 🔁 **Zwei Ordner vergleichen und angleichen**, mit Vorschau jeder einzelnen Änderung; Ersetztes landet im Papierkorb.
+- 💾 **Ordner sichern:** ein Klick packt einen Ordner als ZIP mit Datum an einen anderen Ort, höchstens drei Stände je Ordner. Kein Ersatz für ein Backup.
 - 🌿 **Git-Stand** in der Fußzeile, 🎨 **fünf Farbschemata** plus System-Automatik, eigene Knöpfe und Symbole.
 - 🚀 **Schneller Start:** Das Fenster ist im Mittel nach 0,25 s da, bei der Python-Version nach 0,49 s.
-- 🪶 **3,8 MB auf der Platte, 4 Dateien, keine mitgelieferten Bibliotheken.** Der Arbeitsspeicher ist nicht kleiner als bei der Python-Version (siehe unten).
+- 🪶 **4,0 MB auf der Platte, 4 Dateien, keine mitgelieferten Bibliotheken.** Der Arbeitsspeicher ist nicht kleiner als bei der Python-Version (siehe unten).
 
-> **Stand 0.5.7:** läuft auf macOS mit Apple Silicon. Unter Linux gibt es eine erste Fassung: Sie übersetzt auf Zorin OS 18.2 (x86_64) und besteht dort alle Tests, ist im Alltag aber noch wenig erprobt. Das fertige Linux-Paket liegt unter [Releases](https://github.com/mikewanne/SimpliNcPB/releases).
+> **Stand 1.2.0:** läuft auf macOS mit Apple Silicon. Unter Linux gibt es eine erste Fassung: Sie übersetzt auf Zorin OS 18.2 (x86_64) und besteht dort alle Tests, ist im Alltag aber noch wenig erprobt. Das fertige Linux-Paket liegt unter [Releases](https://github.com/mikewanne/SimpliNcPB/releases).
 
 ---
 
 ## Vergleich mit der Python-Version
 
-**SimpliNC PB** ist der native Nachbau des in Python/PySide6 geschriebenen Dateimanagers **SimpliNC**. Beide Apps wurden am 22.12.2026 auf demselben Mac gemessen (Apple Silicon, macOS 27; SimpliNC PB 0.5.2 gegen SimpliNC 0.5.38):
+**SimpliNC PB** ist der native Nachbau des in Python/PySide6 geschriebenen Dateimanagers **SimpliNC**. Beide Apps wurden am 22.12.2026 auf demselben Mac gemessen (Apple Silicon, macOS 27; SimpliNC PB 0.5.2 gegen SimpliNC 0.5.38; App-Größe: 1.0.0):
 
 | | PureBasic (`SimpliNC PB`) | Python / PySide6 (`SimpliNC`) | Ergebnis |
 |---|---:|---:|---|
 | **Start bis sichtbares Fenster** (Median aus 9 Starts) | **0,25 s** (0,22–0,41) | 0,49 s (0,48–0,57) | **etwa doppelt so schnell** |
-| **Größe der App** | **3,8 MB** | 101,5 MB | **rund 27× kleiner** |
+| **Größe der App** | **4,0 MB** | 101,5 MB | **rund 25× kleiner** |
 | **Dateien in der App** | **4** | 251 | weniger |
 | **Arbeitsspeicher nach gut 20 s** (4 Starts) | 115–126 MB | 118–150 MB | **etwa gleich** |
 | **Arbeitsspeicher, Spitze kurz nach dem Start** | rund 250 MB | 119–151 MB | **Python ist besser** |
@@ -49,6 +55,7 @@
 **Was die Zahlen nicht sagen:**
 
 - **Klein heißt hier: klein auf der Platte.** Schon ein leeres PureBasic-Fenster dieser Größe belegt auf demselben Mac 63 MB Arbeitsspeicher, mit einer fenstergroßen Zeichenfläche 107 MB. Ein Terminal-Programm wie der Midnight Commander kommt mit wenigen MB aus.
+- **Mehr Funktionen, gleicher Speicher:** 0.5.7 und 1.2.0 direkt verglichen (je 2 Starts, 1000 Dateien je Fenster, nach 12 s): 132–133 MB gegen 133–135 MB. Diese Werte liegen höher als in der Tabelle, weil früher nach dem Start gemessen wurde.
 - **Beim Benutzen schwankt der Arbeitsspeicher:** Zeichnet die App ihr Fenster neu, steigt er für einige Sekunden auf 200 MB und mehr und fällt dann wieder auf den Ruhewert.
 - **Gemessen wurden wiederholte Starts** mit gleichen Ordnern und gleicher Fenstergröße (1280 × 792). Der erste Start nach einem Neustart des Macs dauert länger und wurde nicht gemessen.
 - **Kopiertempo und Zeichnen der Liste** sind nicht unter gleichen Bedingungen gegen die Python-Version gemessen. Deshalb steht hier kein Vergleich.
@@ -75,7 +82,7 @@ Wird das Fenster schmaler (z. B. halber Bildschirm oder Hochkant-Monitor), schal
 Die **Leertaste** (oder `F3`) zeigt die Datei unter dem Cursor: Bilder, PDF, Text und Code, Hex, Archiv- und Ordnerinhalt. Mit `↑`/`↓` geht es zur nächsten Datei, mit `←`/`→` durch die Seiten eines PDF.
 
 - **Vergrößern:** Knöpfe `−` / `+`, `Einpassen` und `Breite`, zwei Finger auf dem Trackpad spreizen, `Cmd` + Mausrad oder die Tasten `+` `−` `0`. PDF-Seiten werden dabei neu und scharf gezeichnet.
-- **Eigenes Fenster:** ein Klick auf den gleichnamigen Knopf, zurück mit „Ins Hauptfenster“. Dieselbe Wahl steht unter *Einstellungen → Fenster → Dateivorschau*.
+- **Eigenes Fenster:** ein Klick auf den gleichnamigen Knopf, zurück mit „Einrasten“. Dieselbe Wahl steht unter *Einstellungen → Fenster → Dateivorschau*.
 - **Öffnen, als Kopie speichern, drucken** direkt aus der Vorschau.
 
 ![SimpliNC PB Vorschau eines PDF](docs/screenshots/simplinc-pb-vorschau.png)
@@ -113,11 +120,11 @@ Neben **Dunkel** (oben) und **System (hell/dunkel automatisch)** bringt SimpliNC
 
 PureBasic gibt es für macOS, Linux und Windows. Von selbst läuft diese App dort aber nicht: Vieles ist direkt für macOS geschrieben und muss je System ersetzt werden.
 
-**SimpliNC PB** ist dafür in Schichten getrennt. **Stand 0.5.7: erste Linux-Fassung.** Sie übersetzt auf Zorin OS 18.2 (x86_64, GTK 3) und besteht dort alle 245 Tests und den GUI-Selbsttest auf einem unsichtbaren Bildschirm. Im Alltag ist sie noch wenig erprobt; gedruckt wurde unter Linux noch nie, und die Zwei-Finger-Gesten sind nur für den Mac gebaut. Einrichten: fertiges Paket aus den [Releases](https://github.com/mikewanne/SimpliNcPB/releases) entpacken und `./linux_installieren.sh` starten (ab Ubuntu 24.04 / Zorin OS 18). Aus dem Quelltext geht es mit demselben Skript und PureBasic 6.50. Zu Windows gibt es keine Vorbereitung.
+**SimpliNC PB** ist dafür in Schichten getrennt. **Stand 1.2.0: erste Linux-Fassung.** Sie übersetzt auf Zorin OS 18.2 (x86_64, GTK 3) und besteht dort alle 351 Tests und den GUI-Selbsttest auf einem unsichtbaren Bildschirm. Im Alltag ist sie noch wenig erprobt; gedruckt wurde unter Linux noch nie, und die Zwei-Finger-Gesten sind nur für den Mac gebaut. Einrichten: fertiges Paket aus den [Releases](https://github.com/mikewanne/SimpliNcPB/releases) entpacken und `./linux_installieren.sh` starten (ab Ubuntu 24.04 / Zorin OS 18). Aus dem Quelltext geht es mit demselben Skript und PureBasic 6.50. Zu Windows gibt es keine Vorbereitung.
 
 | Schicht | Ordner | Stand |
 |---|---|---|
-| **Kern & Logik** | `src/kern/*.pbi`, `src/werkzeugkasten.pbi` | Sortierung, Filter, Layout-Rechnung, Einstellungen, SQLite-Cache, Hintergrund-Leser, Warteschlange, Kopiermotor, Archive, Git, Ordnergrößen – weitgehend plattformunabhängig |
+| **Kern & Logik** | `src/kern/*.pbi`, `src/werkzeugkasten.pbi` | Sortierung, Filter, Layout-Rechnung, Einstellungen, SQLite-Cache, Hintergrund-Leser, Warteschlange, Kopiermotor, Archive, Git, Ordnergrößen, Suche, Briefe, Umwandeln, Vergleichen – weitgehend plattformunabhängig |
 | **Gezeichnete Oberfläche** | `src/ui/*.pbi` | selbst gezeichnete Listen, Seitenleiste, Knöpfe und Symbole, Themes, Dialoge, Auftragsfenster |
 | **Plattform-Brücke** | `src/plattform/` | macOS: `posix.pbi`, `mac.pbi`. Linux: `posix_linux.pbi` (Systemaufrufe, FreeDesktop-Papierkorb) und `linux.pbi` |
 
@@ -129,13 +136,20 @@ PureBasic gibt es für macOS, Linux und Windows. Von selbst läuft diese App dor
 - **Eingebaute Vorschau (`Leertaste`/`F3`):** Bilder, PDF, Text/Code, Hex, Archiv- und Ordnerinhalt im Farbschema der App; folgt mit `↑`/`↓` dem Cursor, `←`/`→` blättert im PDF, Zoom per Knopf, Trackpad, Mausrad oder Taste. Erscheint über allen Dateifenstern, an der Stelle eines Dateifensters oder als eigenes Fenster und kann Dateien öffnen, als Kopie speichern und drucken.
 - **Bis zu drei Dateifenster untereinander**, Höhe auf Wunsch nach Dateianzahl; von Hand gezogene Höhen gelten bis zum nächsten Ordnerwechsel.
 - **Natives macOS Drag & Drop:** Eigene `NSDraggingSession` direkt aus dem `CanvasGadget` mit Dateinamen-Vorschaukarte – zwischen den Fenstern (Verschieben, mit `Option` Kopieren), in Ordner/`..`, in die Seitenleiste oder nach außen in den Finder (nur Kopieren). Beim Ziehen zeigen ein Zielrahmen und „Verschieben/Kopieren nach …“, wohin abgelegt wird; nach 1 s Verweilen springt der Ordner auf (Einstellung). Dateien aus Archiven lassen sich nur innerhalb der App ziehen.
-- **Archive:** Packen (ZIP) und Auspacken (ZIP mit Zip-Slip- und Symlink-Schutz, 7z, TAR, RAR nur mit zusätzlich installiertem `7zz`). ZIP, 7z, TAR, tar.gz und tar.bz2 lassen sich mit `Enter` wie ein Ordner öffnen – nur lesend: ansehen, öffnen, herauskopieren (abschaltbar).
+- **Archive:** Packen (ZIP) und Auspacken (ZIP mit Zip-Slip- und Symlink-Schutz, 7z, TAR, RAR nur mit zusätzlich installiertem `7zz`). ZIP, 7z, TAR, tar.gz und tar.bz2 lassen sich mit `Enter` wie ein Ordner öffnen – nur lesend: ansehen, öffnen, herauskopieren (abschaltbar). Reicht der Platz beim Packen nicht, bleibt kein kaputtes ZIP zurück.
 - **Git-Stand in der Fußzeile:** Zweig und offene Änderungen, Menü für `fetch`, `pull --ff-only` und `stash` (abschaltbar).
 - **Ordnergrößen:** auf Wunsch im Hintergrund gezählt (ab Werk aus).
 - **Eigene Optik:** selbst gezeichnete Knöpfe und Vektorsymbole in den Farben des Schemas; echte Datei- und Programmsymbole vom System (abschaltbar).
-- **Seitenleiste & Filter:** Laufwerke (`/Volumes`), Orte, Favoriten, Speicherplatz-Anzeige; Gruppen klappen ein und aus, Orte lassen sich ausblenden und mit der Maus umsortieren, die Breite folgt auf Wunsch dem längsten Namen; NFC-normalisierter Live-Filter (findet Umlaute zuverlässig auf APFS) mit Verlauf und grauem Vorschlag.
+- **Suche (`Cmd+F` / `Strg+F`):** ab dem aktuellen Ordner durch alle Unterordner. Treffer stehen als normale Dateiliste im Fenster und lassen sich kopieren, verschieben, ansehen und löschen. Ohne Index: Auf großen Laufwerken dauert sie entsprechend. Die Textsuche liest nur Textdateien bis 20 MB, keine PDF- und Office-Dateien. Abschaltbar.
+- **Werkzeuge:** Ein Knopf in der Seitenleiste (oder das Menü) blendet statt der Orte eine Werkzeugleiste ein, `✕` oder `Esc` bringt sie zurück. Einfacher Taschenrechner (Punkt vor Strich, Prozent, keine Klammern), auch als eigenes Fenster und mit „Einrasten“ wieder zurück; Klick auf das Ergebnis kopiert es. Eigene Programme lassen sich mit Symbol ablegen, für macOS und Linux getrennt; nicht mehr installierte werden ausgeblendet. Abschaltbar.
+- **Briefe:** Beim Schreiben steht die Liste der Briefe anstelle der Laufwerke in der Seitenleiste; der ganze Bereich lässt sich als eigenes Fenster abkoppeln und wieder einrasten. Drei Schriften, vier Größen, links- oder rechtsbündig, Tabulatoren, Zwischensicherung. Die TXT-Datei bleibt reiner Text, das Aussehen steht in einer kleinen Datei daneben. Kein Ersatz für eine Textverarbeitung: keine Bilder, keine Tabellen, kein Fettdruck. Unter Linux gibt es im Textfeld kein „Rückgängig“. Geschrieben wird auf einem Blatt in den Maßen von DIN A4 mit den Rändern des Ausdrucks; auf dem Mac bricht der Text an denselben Stellen um wie im Druck, unter Linux kann ein Wort an der Kante verrutschen. Absender und Anschrift setzt erst „Ansehen“ an ihren Platz.
+- **Umwandeln:** Bilder zu JPG oder PNG (Drehung und Aufnahmedaten bleiben), Videos zu MP4 mit H.264 und Stereoton bis Full HD, nie vergrößert. Bei Mehrkanalton wird die Lautstärke von Sprache und Rest je Film gemessen und angeglichen. Ein Auftrag für viele Dateien mit Fortschritt („3 von 10 · 45 % · noch 12 min“), das Kopieren läuft daneben weiter. Originale bleiben immer unverändert.
+- **Ordner vergleichen:** nach Name, Größe und Datum, auf Wunsch Byte für Byte. Was drüben neuer ist, wird nie überschrieben; was es nur drüben gibt, bleibt ohne ausdrückliche Wahl unangetastet. Direkt vor jeder Änderung wird geprüft, ob die Datei noch so ist wie beim Vergleich. Das ist ein Abgleich auf Knopfdruck, keine laufende Synchronisation.
+- **Ordner sichern:** In der Werkzeugleiste einmal Name, Ordner und Ziel festlegen, danach genügt ein Klick. Es entsteht `Name 2026-12-22 16-30.zip`; der Ordner selbst wird nur gelesen. Vor der vierten Sicherung wird die älteste gelöscht, und zwar **vor** dem Packen. Deshalb wird vorher geprüft, ob das Ziel da ist, alles lesbar ist, der Platz reicht und die Grenze (15 GB, einstellbar bis 25) eingehalten ist; sonst bleibt alles, wie es war. Das ZIP bekommt seinen Namen erst, nachdem es vollständig zurückgelesen und geprüft wurde. Geht nach dem Löschen etwas schief, fehlt also die älteste Sicherung, die übrigen bleiben. Kein Zeitplan, kein Zurückspielen auf Knopfdruck: ZIP mit `Enter` öffnen und herauskopieren (Links legt SimpliNC PB dabei nicht an, `unzip` schon).
+- **Prozessor und Arbeitsspeicher als Ampel** (ab Werk aus): auf dem Mac rechts in der Titelleiste, unter Linux unten in der Seitenleiste. Die Farbe beim Speicher richtet sich nach dem Speicherdruck des Systems, nicht nach dem freien Rest.
+- **Seitenleiste & Filter:** Laufwerke (`/Volumes`), Orte, Favoriten, Speicherplatz-Anzeige; Auswurf-Symbol rechts neben externen und Netzlaufwerken (nicht bei Bereichen der Startplatte); Gruppen klappen ein und aus, Orte lassen sich ausblenden und mit der Maus umsortieren, die Breite folgt auf Wunsch dem längsten Namen; NFC-normalisierter Live-Filter (findet Umlaute zuverlässig auf APFS) mit Verlauf und grauem Vorschlag.
 - **Bedienung:** Maus (Umschalt+Klick/Ziehen-Markierungskorb, erster Klick in inaktives Fenster wirkt sofort), Tastatur (Pfeile, `Enter`, `Rücktaste`, `Tab`), Kontextmenü inkl. „Rückgängig“ für die letzte Verschiebung, Symlink, Paketinhalt und Terminal-/iTerm2-Start.
-- **Getestet:** **245 PureUnit-Unit-Tests** + automatischer **GUI-Selbsttest** (`./tests/selbsttest.sh`).
+- **Getestet:** **351 PureUnit-Unit-Tests** + automatischer **GUI-Selbsttest** (`./tests/selbsttest.sh`).
 
 ---
 
@@ -150,10 +164,10 @@ Voraussetzung: **PureBasic 6.50** (`/Applications/PureBasic.app`) und Xcode Comm
 # Starten
 open "./SimpliNC PB.app"
 
-# Alle 245 PureUnit-Tests ausführen (laufen isoliert in Wegwerf-Ordnern)
+# Alle 351 PureUnit-Tests ausführen (laufen isoliert in Wegwerf-Ordnern)
 for f in tests/test_*.pb; do pb test "$f"; done
 
-# Vollständiger GUI-Selbsttest (196 Prüfungen)
+# Vollständiger GUI-Selbsttest (268 Prüfungen)
 ./tests/selbsttest.sh
 ```
 
@@ -176,7 +190,7 @@ src/
                                 Archive, Git, Ordnergrößen
   plattform/                    POSIX-Systemschicht & macOS/Cocoa-Brücke, Linux/GTK-Gegenstücke
   ui/                           Themes, Knöpfe, Symbole, Dateiliste, Seitenleiste, Dialoge, Auftragsfenster, Kontextmenü
-tests/                          245 PureUnit-Tests + GUI-Selbsttest
+tests/                          351 PureUnit-Tests + GUI-Selbsttest
 ```
 
 ## Entstehung & Zusammenarbeit mit KI

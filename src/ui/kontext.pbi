@@ -18,6 +18,7 @@ Enumeration KontextPunkte 3000
   #K_NurLoeschen
   #K_Loeschen
   #K_PfadKopieren
+  #K_ImOrdner
   #K_AgentCodex
   #K_AgentClaude
   #K_AgentMuse
@@ -38,6 +39,7 @@ Enumeration KontextPunkte 3000
   #K_AndererOrdnerVerschieben
   #K_AndererOrdnerKopieren
   #K_Vorschau
+  #K_Umwandeln
 EndEnumeration
 #K_ZielVerschieben = 3200     ; + Index in KontextZiele()
 #K_ZielKopieren = 3400
@@ -118,6 +120,11 @@ Procedure.i KontextIstInnerhalb(pfad.s, List quellen.s())
   ProcedureReturn #False
 EndProcedure
 
+Procedure.i KontextUmwandelbar()
+  ForEach KontextQuellen() : If UwArtVon(KontextQuellen()) And Not ArcIst(KontextQuellen()) : ProcedureReturn #True : EndIf : Next
+  ProcedureReturn #False
+EndProcedure
+
 Procedure KontextZielHinzu(menueBasis.i, text.s, pfad.s)
   If pfad = "" Or ArcIst(pfad) Or KontextIstInnerhalb(pfad, KontextQuellen()) : ProcedureReturn : EndIf
   LastElement(KontextZiele()) : AddElement(KontextZiele()) : KontextZiele() = pfad
@@ -184,6 +191,7 @@ Procedure KontextMenueZeigen(s.i, zeile.i)
   ElseIf KontextGeklickt <> ""
     AddElement(KontextQuellen()) : KontextQuellen() = KontextGeklickt
   EndIf
+  SuchePfadeBereinigen(KontextQuellen())
   mixed = Bool(anzahl > 0 And KontextGeklickt <> "" And FindMapElement(*l\Korb(), KontextGeklickt) = 0)
   kurz = PfadName(KontextGeklickt)
   imArchiv = ArcIst(*l\Pfad)
@@ -223,6 +231,7 @@ Procedure KontextMenueZeigen(s.i, zeile.i)
     KontextZielMenue(*l, #K_ZielKopieren, #K_AndererOrdnerKopieren)
     CloseSubMenu()
   EndIf
+  If KontextUmwandelbar() : MenuItem(#K_Umwandeln, "Umwandeln …") : EndIf
   MenuItem(#K_NeuerOrdnerAuswahl, "Neuer Ordner mit Auswahl …")
   DisableMenuItem(#M_Kontext, #K_NeuerOrdnerAuswahl, Bool(ListSize(KontextQuellen()) = 0))
   If ListSize(LetzteVerschiebung())
@@ -236,6 +245,7 @@ Procedure KontextMenueZeigen(s.i, zeile.i)
   DisableMenuItem(#M_Kontext, #K_Loeschen, Bool(ListSize(KontextQuellen()) = 0))
   MenuBar()
   MenuItem(#K_PfadKopieren, "Pfad kopieren")
+  If *l\Suche <> "" And KontextGeklickt <> "" : MenuItem(#K_ImOrdner, "In seinem Ordner zeigen") : EndIf
   MenuBar()
   n = 0
   If AgentPfad("codex") <> "" : MenuItem(#K_AgentCodex, "Terminal mit Codex öffnen") : n + 1 : EndIf
@@ -347,6 +357,7 @@ Procedure.i KontextEreignis(m.i)
     Case #K_Oeffnen : Oeffnen(KontextSeite)
     Case #K_Vorschau : If VsOffen() : VsSchliessen() : Else : VsOeffnen() : EndIf
     Case #K_Info : AktionInfo()
+    Case #K_Umwandeln : UwStarten(KontextQuellen())
     Case #K_Bearbeiten
       If ArcSperre(PfadEltern(KontextGeklickt)) : ProcedureReturn #True : EndIf
       SysTextEditor(KontextGeklickt, Einst\Editor)
@@ -369,6 +380,7 @@ Procedure.i KontextEreignis(m.i)
     Case #K_Loeschen
       ForEach KontextQuellen() : AddElement(q()) : q() = KontextQuellen() : Next
       If AuftragPlanen(#Art_Papierkorb, *l\Pfad, q()) : ClearMap(*l\Korb()) : ListeZeichnen(*l) : AuftraegeStarten(#False) : EndIf
+    Case #K_ImOrdner : SucheImOrdnerZeigen(KontextSeite, KontextGeklickt)
     Case #K_PfadKopieren : SetClipboardText(IIfS(Bool(KontextGeklickt <> ""), KontextGeklickt, *l\Pfad))
     Case #K_AgentCodex : AgentTerminalOeffnen("codex", ArcEchterOrdner(*l\Pfad), Einst\ArgsCodex, Einst\Terminal)
     Case #K_AgentClaude : AgentTerminalOeffnen("claude", ArcEchterOrdner(*l\Pfad), Einst\ArgsClaude, Einst\Terminal)

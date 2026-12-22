@@ -5,12 +5,17 @@
 ; Hauptthread; Antworten kommen über ein Semaphore zurück (in Tests über AuftragFrageHandler direkt).
 EnableExplicit
 
+XIncludeFile "zipschreiben.pbi"
+
 Enumeration AuftragArt
   #Art_Kopieren
   #Art_Verschieben
   #Art_Papierkorb
   #Art_Packen
   #Art_Auspacken
+  #Art_Umwandeln        ; Bilder und Videos (umwandeln.pbi), Wahl in Optionen
+  #Art_Abgleich         ; Ergebnis eines Ordnervergleichs ausführen (vergleich.pbi), Schritte in Daten
+  #Art_Sichern          ; Ordner als ZIP sichern (sichern.pbi), Angaben in Daten
   #Art_Rueckgaengig     ; letzte Verschiebung zurück (Original UndoMoveTask): Quellen = "ziel<TAB>dev:ino<TAB>ursprung"
 EndEnumeration
 
@@ -25,6 +30,7 @@ EndEnumeration
 Enumeration FrageArt
   #F_Konflikt            ; Ziel existiert
   #F_Platz               ; zu wenig Platz am Ziel
+  #F_OhneKorb            ; Ersetzen ohne Papierkorb: endgültig überschreiben?
   #F_Endgueltig          ; Papierkorb ging nicht – endgültig löschen?
   #F_Fehler              ; Fehler bei einer Datei: Wiederholen / Überspringen / Auftrag abbrechen (Original D-08)
 EndEnumeration
@@ -66,7 +72,9 @@ EndStructure
 Structure Auftrag
   Id.i
   Art.i
-  List Quellen.s()
+  List Quellen.s()       ; gehört ab dem Start dem Auftrags-Thread: Schon FirstElement() von außen verstellt seinen Lesezeiger
+  Quelle1.s              ; für die Anzeige: erste Quelle und Anzahl beim Anlegen
+  QuellenZahl.i
   ZielOrdner.s
   ZielName.s             ; Packen: Archivname
   Stufe.i                ; Packen: 1 schnell, 6 normal, 9 stark
@@ -88,6 +96,14 @@ Structure Auftrag
   Uebersprungen.i
   KopiertStattVerschoben.i   ; Verschieben auf ein anderes Laufwerk wurde zum Kopieren (wie Original K-31)
   Map Auswahl.i()            ; Auspacken: nur diese Einträge (bereinigte Namen im Archiv, NFC), jeder landet direkt im Ziel; leer = alles
+  *Daten                     ; Abgleich: AbgleichDaten; wird mit dem Auftrag freigegeben
+  ErsetztInKorb.i            ; Abgleich: Ersetztes erst in den Papierkorb, ein inzwischen verändertes Ziel nie anfassen
+  OhneKorb.i                 ; Antwort auf #F_OhneKorb: 0 = noch nicht gefragt, 1 = ja, 2 = nein
+  Optionen.s                 ; Umwandeln: UwOptionen als JSON
+  Zeit.i                     ; #True = BytesGesamt/BytesFertig zählen Millisekunden Spielzeit
+  Nummer.i                   ; Umwandeln: gerade beim wievielten Stück
+  StueckVon.q                ; Umwandeln: Fortschritt beim Beginn dieses Stücks und sein Anteil
+  StueckLang.q
   List Rueck.s()             ; erfolgreich verschobene Einträge für „Rückgängig“ (ziel, dev:ino, ursprung)
 EndStructure
 
@@ -103,7 +119,15 @@ Global AuftragFrageHandler.AuftragFrageProto   ; Tests: direkte Antwort statt Di
 Global AuftragJournalDatei.s
 Global JournalMutex = CreateMutex()
 Global NewMap JournalOffen.s()           ; Zwischenpfad → "dev:ino"
+Global NewMap JournalAlt.s()             ; Zwischenpfad → "dev:ino:seit"; Reste, deren Laufwerk noch nicht wieder da war
+#Journal_Frist = 15552000                 ; nach einem halben Jahr gibt ein Eintrag auf, dessen Laufwerk nicht wiederkommt
 Global JournalUngeschrieben.i            ; Austragungen stehen noch nicht in der Datei (siehe JournalAustragen)
+Prototype AuftragLaufProto(*a.Auftrag)
+Global AuftragAbgleich.AuftragLaufProto      ; von vergleich.pbi eingehängt
+Prototype.i AuftragKorbProto(pfad.s)
+Global AuftragTestKorb.AuftragKorbProto      ; nur Tests: ersetzt den echten Papierkorb
+Global AuftragSichern.AuftragLaufProto      ; von sichern.pbi eingehängt
+Global AuftragUmwandeln.AuftragLaufProto    ; von umwandeln.pbi eingehängt
 Prototype AuftragHakenProto(pfad.s)
 Global AuftragTestVorLoeschen.AuftragHakenProto   ; nur Tests: wird direkt vor dem Löschen der Quelle gerufen
 
@@ -170,6 +194,11 @@ Procedure JournalSchreiben()
     SetJSONString(AddJSONMember(e, "Pfad"), MapKey(JournalOffen()))
     SetJSONString(AddJSONMember(e, "Id"), JournalOffen())
   Next
+  ForEach JournalAlt()
+    e = SetJSONObject(AddJSONElement(arr))
+    SetJSONString(AddJSONMember(e, "Pfad"), MapKey(JournalAlt()))
+    SetJSONString(AddJSONMember(e, "Id"), JournalAlt())
+  Next
   tmp = AuftragJournalDatei + ".tmp"
   If SaveJSON(json, tmp) : RenameFile(tmp, AuftragJournalDatei) : EndIf
   FreeJSON(json)
@@ -196,6 +225,23 @@ Procedure JournalAustragen(pfad.s)
   UnlockMutex(JournalMutex)
 EndProcedure
 
+; Die Zwischendatei löschen und austragen. Geht das Löschen nicht, etwa weil das Laufwerk gerade abgezogen wurde (ausprobiert 22.12.2026),
+; bleibt der Eintrag stehen, und der Rest verschwindet, sobald das Laufwerk wieder da ist.
+Procedure JournalWegwerfen(pfad.s)
+  Protected id.s, st.SysStat
+  LockMutex(JournalMutex) : If FindMapElement(JournalOffen(), pfad) : id = JournalOffen() : EndIf : UnlockMutex(JournalMutex)
+  If SysInfo(pfad, @st) And (id = "" Or Str(st\Ino) = StringField(id, 2, ":")) And SysUnlink(pfad) = 0 : JournalAustragen(pfad) : ProcedureReturn : EndIf
+  LockMutex(JournalMutex)
+  If FindMapElement(JournalOffen(), pfad)
+    id = JournalOffen() : DeleteMapElement(JournalOffen(), pfad)
+    If SysInfo(pfad, @st) Or Not SysInfo(PfadEltern(pfad), @st) Or Str(st\Dev) <> StringField(id, 1, ":")
+      JournalAlt(pfad) = id + ":" + Str(Date())
+    EndIf
+    JournalUngeschrieben = #True
+  EndIf
+  UnlockMutex(JournalMutex)
+EndProcedure
+
 Procedure JournalAbschliessen()
   LockMutex(JournalMutex)
   If JournalUngeschrieben : JournalSchreiben() : EndIf
@@ -203,10 +249,14 @@ Procedure JournalAbschliessen()
 EndProcedure
 
 ; Beim Start (Einzelinstanz gesichert): Reste früherer Läufe löschen, nur wenn Name-Merkmal und Identität passen.
-; Rückgabe: Anzahl gelöschter Reste.
-Procedure.i JournalAufraeumen(datei.s)
-  Protected json, arr, i, e, pfad.s, id.s, st.SysStat, n = 0
+; Ein Wechsellaufwerk bekommt beim Anstecken oft eine andere Gerätenummer (gemessen 22.12.2026), die Inode bleibt. Darum zählt nur sie; der
+; Name selbst enthält 62 zufällige Bit. Ist das Laufwerk gerade nicht da, bleibt der Eintrag in JournalAlt und im Journal stehen und wird
+; beim nächsten Start und vor jedem Auftrag wieder versucht.
+Procedure JournalLaden(datei.s)
+  Protected json, arr, i, e
   AuftragJournalDatei = datei
+  LockMutex(JournalMutex)
+  ClearMap(JournalOffen()) : ClearMap(JournalAlt())
   json = LoadJSON(#PB_Any, datei)
   If json
     If JSONType(JSONValue(json)) = #PB_JSON_Object
@@ -215,11 +265,10 @@ Procedure.i JournalAufraeumen(datei.s)
         For i = 0 To JSONArraySize(arr) - 1
           e = GetJSONElement(arr, i)
           If JSONType(e) = #PB_JSON_Object And GetJSONMember(e, "Pfad") And GetJSONMember(e, "Id")
-            pfad = GetJSONString(GetJSONMember(e, "Pfad"))
-            id = GetJSONString(GetJSONMember(e, "Id"))
-            If StartsWith(GetFilePart(pfad), #SYS_TMP_PRAEFIX$) And SysInfo(pfad, @st)
-              If Str(st\Dev) + ":" + Str(st\Ino) = id And SysTyp(@st) = #SYS_S_IFREG
-                If SysUnlink(pfad) = 0 : n + 1 : EndIf
+            If JSONType(GetJSONMember(e, "Pfad")) = #PB_JSON_String And JSONType(GetJSONMember(e, "Id")) = #PB_JSON_String
+              If StartsWith(GetFilePart(GetJSONString(GetJSONMember(e, "Pfad"))), #SYS_TMP_PRAEFIX$)
+                JournalAlt(GetJSONString(GetJSONMember(e, "Pfad"))) = GetJSONString(GetJSONMember(e, "Id"))
+                If CountString(JournalAlt(), ":") < 2 : JournalAlt() + ":" + Str(Date()) : EndIf      ; seit wann er wartet
               EndIf
             EndIf
           EndIf
@@ -228,8 +277,36 @@ Procedure.i JournalAufraeumen(datei.s)
     EndIf
     FreeJSON(json)
   EndIf
-  LockMutex(JournalMutex) : ClearMap(JournalOffen()) : JournalSchreiben() : UnlockMutex(JournalMutex)
+  JournalSchreiben()
+  UnlockMutex(JournalMutex)
+EndProcedure
+
+; Versucht die alten Einträge. Kann an einem hängenden Laufwerk stehen bleiben: nicht im Hauptthread rufen. Rückgabe: gelöschte Reste.
+; ordner: nur Reste unter diesem Ordner – sonst hielte ein hängendes Netzlaufwerk jeden Auftrag auf.
+Procedure.i JournalNachholen(ordner.s = "")
+  Protected NewMap m.s(), pfad.s, st.SysStat, n, weg, geaendert
+  LockMutex(JournalMutex) : CopyMap(JournalAlt(), m()) : UnlockMutex(JournalMutex)
+  ForEach m()
+    pfad = MapKey(m()) : weg = #True
+    If ordner <> "" And Not StartsWith(pfad, RTrim(ordner, "/") + "/") : Continue : EndIf
+    If SysInfo(pfad, @st)
+      If SysTyp(@st) = #SYS_S_IFREG And Str(st\Ino) = StringField(m(), 2, ":")
+        If SysUnlink(pfad) = 0 : n + 1 : Else : weg = #False : EndIf
+      EndIf
+    ElseIf SysErrno() <> #SYS_ENOENT Or Not SysInfo(PfadEltern(pfad), @st) Or Str(st\Dev) <> StringField(m(), 1, ":")
+      weg = Bool(Date() - Val(StringField(m(), 3, ":")) > #Journal_Frist)      ; Laufwerk ab, nicht lesbar oder nur sein leerer Einhängeordner da: später wieder
+    EndIf
+    If weg
+      LockMutex(JournalMutex) : If FindMapElement(JournalAlt(), pfad) : DeleteMapElement(JournalAlt(), pfad) : geaendert = #True : EndIf : UnlockMutex(JournalMutex)
+    EndIf
+  Next
+  If geaendert : LockMutex(JournalMutex) : JournalSchreiben() : UnlockMutex(JournalMutex) : EndIf
   ProcedureReturn n
+EndProcedure
+
+Procedure.i JournalAufraeumen(datei.s)
+  JournalLaden(datei)
+  ProcedureReturn JournalNachholen()
 EndProcedure
 
 ; --- Fragen an den Hauptthread ---------------------------------------------------------------------------------------
@@ -323,9 +400,50 @@ EndProcedure
 
 ; --- Datei kopieren (sicherer Kern) ----------------------------------------------------------------------------------
 ; Rückgabe: #True veröffentlicht (bei verschieben: Quelle gelöscht), #False übersprungen/Fehler/Abbruch.
+; Eine Antwort gilt nur für die Fassung, die beim Fragen da war (DeepSeek 22.12.2026): Rückfragen können lange offen stehen. Darum
+; den Stand VOR der Frage merken und danach vergleichen.
+Procedure.i AuftragNochDa(pfad.s, *soll.SysStat)
+  Protected i.SysStat
+  If Not SysInfo(pfad, @i) Or i\Ino <> *soll\Ino Or i\Dev <> *soll\Dev : ProcedureReturn #False : EndIf
+  ProcedureReturn Bool(i\Groesse = *soll\Groesse And i\MSek = *soll\MSek And i\MNano = *soll\MNano And i\CSek = *soll\CSek And i\CNano = *soll\CNano)
+EndProcedure
+
+; Wirklich nicht da? „Zugriff verweigert“ oder ein Lesefehler ist KEIN Beweis dafür (DeepSeek 22.12.2026)
+Procedure.i AuftragFehlt(pfad.s)
+  Protected i.SysStat
+  If SysInfo(pfad, @i) : ProcedureReturn #False : EndIf
+  ProcedureReturn Bool(SysErrno() = #SYS_ENOENT)
+EndProcedure
+
+Procedure.i AuftragInKorb(pfad.s)
+  If AuftragTestKorb : ProcedureReturn AuftragTestKorb(pfad) : EndIf
+  ProcedureReturn SysInDenPapierkorb(pfad)
+EndProcedure
+
+; Abgleich: ziel ist noch das freigegebene. Alte Fassung in den Papierkorb, dann die fertige neue an ihren Platz. Rückgabe: Fehlernummer, 0 = gut, -1 = gelassen
+Procedure.i AuftragErsetzenMitKorb(*a.Auftrag, tmp.s, ziel.s, *soll.SysStat)
+  Protected f.Frage, e
+  If AuftragInKorb(ziel)
+    e = SysUmbenennenOhneUeberschreiben(tmp, ziel)
+    If e : AuftragProblem(*a, "Die alte Fassung liegt im Papierkorb, die neue ließ sich nicht ablegen (" + SysFehlerText(e) + "): " + ziel) : ProcedureReturn -1 : EndIf
+    ProcedureReturn 0
+  EndIf
+  If *a\OhneKorb = 0
+    f\Art = #F_OhneKorb
+    f\Text = "Auf diesem Laufwerk gibt es keinen Papierkorb (z. B. Netzlaufwerk oder USB-Stick). Ältere Dateien dort endgültig durch die neuen ersetzen?" + #LF$ + #LF$ + "Als Erstes: " + ziel
+    *a\OhneKorb = IIfI(Bool(AuftragFragen(*a, @f) = #A_Ja), 1, 2)
+  EndIf
+  If *a\OhneKorb = 1 And Not *a\Abbrechen
+    If AuftragNochDa(ziel, *soll) : ProcedureReturn SysUmbenennenErsetzen(tmp, ziel) : EndIf
+    AuftragProblem(*a, "Am Ziel inzwischen verändert – nicht ersetzt: " + ziel) : ProcedureReturn -1
+  EndIf
+  If Not *a\Abbrechen : AuftragProblem(*a, "Nicht ersetzt (kein Papierkorb auf diesem Laufwerk): " + ziel) : EndIf
+  ProcedureReturn -1
+EndProcedure
+
 Procedure.i AuftragDateiKopieren(*a.Auftrag, quelle.s, zielOrdner.s, name.s, verschieben.i)
   Protected q.SysStat, q2.SysStat, z.SysStat, zg.SysStat, tmp.s, ziel.s, fdq, fdz, *puffer, n, gelesen.q
-  Protected crcA.s, crcB.s, fp, e, antwort, f.Frage, freigabeIno.q = -1, freigabeGr.q, freigabeZeit.q, linkZiel.s
+  Protected crcA.s, crcB.s, fp, e, antwort, f.Frage, freigabe = #False, blind, linkZiel.s
   ziel = AuftragVerbinden(zielOrdner, name)
   AuftragAktuell(*a, quelle)
   If Not SysInfo(quelle, @q)
@@ -348,7 +466,7 @@ Procedure.i AuftragDateiKopieren(*a.Auftrag, quelle.s, zielOrdner.s, name.s, ver
       Case #A_Beide : name = AuftragFreierName(zielOrdner, name) : ziel = AuftragVerbinden(zielOrdner, name)
       Case #A_Ersetzen
         If Not f\ErsetzenErlaubt : AuftragProblem(*a, "Ordner kann nicht durch Datei ersetzt werden: " + ziel) : ProcedureReturn #False : EndIf
-        freigabeIno = z\Ino : freigabeGr = z\Groesse : freigabeZeit = z\MSek
+        freigabe = #True : CopyStructure(@z, @zg, SysStat)
     EndSelect
   EndIf
   tmp = AuftragVerbinden(zielOrdner, SysZwischenName())
@@ -391,7 +509,7 @@ Procedure.i AuftragDateiKopieren(*a.Auftrag, quelle.s, zielOrdner.s, name.s, ver
     If e = 0 And Not *a\Abbrechen And SysFsync(fdz) <> 0 : e = SysErrno() : EndIf
     SysClose(fdz) : SysClose(fdq)
     If e Or *a\Abbrechen
-      SysUnlink(tmp) : JournalAustragen(tmp) : FreeMemory(*puffer)
+      JournalWegwerfen(tmp) : FreeMemory(*puffer)
       *a\BytesFertig - gelesen
       If e And Not *a\Abbrechen
         If AuftragFehlerFragen(*a, SysFehlerText(e) + ": " + ziel) : ProcedureReturn AuftragDateiKopieren(*a, quelle, zielOrdner, name, verschieben) : EndIf
@@ -400,7 +518,7 @@ Procedure.i AuftragDateiKopieren(*a.Auftrag, quelle.s, zielOrdner.s, name.s, ver
     EndIf
     ; Quelle während des Kopierens verändert? (Größe, Inode, Änderungszeit) → nicht veröffentlichen
     If Not SysInfo(quelle, @q2) Or q2\Ino <> q\Ino Or q2\Groesse <> q\Groesse Or q2\MSek <> q\MSek Or q2\MNano <> q\MNano Or gelesen <> q\Groesse
-      SysUnlink(tmp) : JournalAustragen(tmp) : FreeMemory(*puffer)
+      JournalWegwerfen(tmp) : FreeMemory(*puffer)
       AuftragProblem(*a, "Quelle hat sich während des Kopierens geändert – nicht übernommen: " + quelle)
       ProcedureReturn #False
     EndIf
@@ -416,7 +534,7 @@ Procedure.i AuftragDateiKopieren(*a.Auftrag, quelle.s, zielOrdner.s, name.s, ver
       crcB = FinishFingerprint(fp)
       SysClose(fdz)
       If crcA <> crcB
-        SysUnlink(tmp) : JournalAustragen(tmp) : FreeMemory(*puffer)
+        JournalWegwerfen(tmp) : FreeMemory(*puffer)
         AuftragProblem(*a, "Prüfsumme weicht ab – Quelle bleibt erhalten: " + quelle)
         ProcedureReturn #False
       EndIf
@@ -427,34 +545,42 @@ Procedure.i AuftragDateiKopieren(*a.Auftrag, quelle.s, zielOrdner.s, name.s, ver
 
   ; Veröffentlichen
   Repeat
-    If freigabeIno >= 0
+    If freigabe
       ; Ersetzen nur, wenn das Ziel noch das freigegebene ist
-      If SysInfo(ziel, @zg) And zg\Ino = freigabeIno And zg\Groesse = freigabeGr And zg\MSek = freigabeZeit
-        e = SysUmbenennenErsetzen(tmp, ziel)
+      If AuftragNochDa(ziel, @zg)
+        If *a\ErsetztInKorb : e = AuftragErsetzenMitKorb(*a, tmp, ziel, @zg) : Else : e = SysUmbenennenErsetzen(tmp, ziel) : EndIf
+      ElseIf *a\ErsetztInKorb
+        AuftragProblem(*a, "Am Ziel inzwischen verändert – nicht ersetzt: " + ziel) : e = -1
       Else
         e = SysUmbenennenOhneUeberschreiben(tmp, ziel)
       EndIf
+      If e = -1 : JournalWegwerfen(tmp) : ProcedureReturn #False : EndIf
     Else
       e = SysUmbenennenOhneUeberschreiben(tmp, ziel)
     EndIf
     If e = 0 : Break : EndIf
     If e <> #SYS_EEXIST
-      SysUnlink(tmp) : JournalAustragen(tmp)
+      JournalWegwerfen(tmp)
       AuftragProblem(*a, SysFehlerText(e) + ": " + ziel) : ProcedureReturn #False
     EndIf
-    ; Ziel ist (neu) da → erneut fragen
+    ; Ziel ist (neu) da → erneut fragen; die Antwort gilt nur für die Fassung von jetzt
+    freigabe = #False
+    If Not SysInfo(ziel, @zg)                               ; eben noch da, jetzt weg: gleich noch einmal, aber nicht endlos
+      blind + 1 : If blind < 20 And Not *a\Abbrechen : Delay(5) : Continue : EndIf
+      JournalWegwerfen(tmp) : AuftragProblem(*a, "Ziel nicht lesbar: " + ziel) : ProcedureReturn #False
+    EndIf
     AuftragKonfliktFuellen(@f, quelle, ziel)
     antwort = AuftragFragen(*a, @f)
     Select antwort
       Case #A_Ersetzen
-        If Not f\ErsetzenErlaubt Or Not SysInfo(ziel, @zg)
-          SysUnlink(tmp) : JournalAustragen(tmp) : AuftragProblem(*a, "Nicht ersetzbar: " + ziel) : ProcedureReturn #False
+        If Not f\ErsetzenErlaubt
+          JournalWegwerfen(tmp) : AuftragProblem(*a, "Nicht ersetzbar: " + ziel) : ProcedureReturn #False
         EndIf
-        freigabeIno = zg\Ino : freigabeGr = zg\Groesse : freigabeZeit = zg\MSek
+        freigabe = #True
       Case #A_Beide
-        name = AuftragFreierName(zielOrdner, name) : ziel = AuftragVerbinden(zielOrdner, name) : freigabeIno = -1
+        name = AuftragFreierName(zielOrdner, name) : ziel = AuftragVerbinden(zielOrdner, name)
       Default
-        SysUnlink(tmp) : JournalAustragen(tmp)
+        JournalWegwerfen(tmp)
         If antwort = #A_Ueberspringen : *a\Uebersprungen + 1 : EndIf
         ProcedureReturn #False
     EndSelect
@@ -552,6 +678,7 @@ Procedure.i AuftragElement(*a.Auftrag, quelle.s, zielOrdner.s, name.s, verschieb
       antwort = AuftragFragen(*a, @f)
       Select antwort
         Case #A_Ersetzen
+          If Not AuftragNochDa(ziel, @z) : ProcedureReturn AuftragElement(*a, quelle, zielOrdner, name, verschieben) : EndIf      ; neue Fassung: neu fragen
           e = SysUmbenennenErsetzen(quelle, ziel)
           If e = 0 : *a\DateienFertig + 1 : *a\BytesFertig + q\Groesse : ProcedureReturn #True : EndIf
           AuftragProblem(*a, SysFehlerText(e) + ": " + ziel) : ProcedureReturn #False
@@ -599,17 +726,17 @@ EndProcedure
 
 ; --- Packen / Auspacken ----------------------------------------------------------------------------------------------
 ; *eigen: das gerade entstehende Archiv (Pfad und Geräte-/Inode-Kennung) – es wird nie in sich selbst gepackt.
-Procedure AuftragPackenRek(*a.Auftrag, pack.i, pfad.s, imPack.s, eigenPfad.s, *eigen.SysStat)
-  Protected st.SysStat, verz, name.s
+Procedure AuftragPackenRek(*a.Auftrag, *z.ZipSchreiber, pfad.s, imPack.s, eigenPfad.s, *eigen.SysStat)
+  Protected st.SysStat, verz, name.s, fd
   Protected NewList kinder.s()
-  If *a\Abbrechen Or Not SysInfo(pfad, @st) : ProcedureReturn : EndIf
+  If *a\Abbrechen Or *z\Fehler Or *z\LeseFehler Or Not SysInfo(pfad, @st) : ProcedureReturn : EndIf
   ; Liegt der Zielordner in einer Quelle, stünde das entstehende Archiv sonst in sich selbst (DeepSeek 20.12.2026).
   ; Nur genau diese eine Datei auslassen (Pfad oder Kennung) – nie nach dem Namensanfang filtern, sonst fehlten
   ; fremde Dateien mit ähnlichem Namen still im Archiv (DeepSeek-Nachprüfung).
   If AuftragNorm(pfad) = eigenPfad Or (*eigen\Ino <> 0 And st\Ino = *eigen\Ino And st\Dev = *eigen\Dev) : ProcedureReturn : EndIf
   Select SysTyp(@st)
     Case #SYS_S_IFDIR
-      AddPackDirectory(pack, imPack)
+      ZipOrdner(*z, imPack, st\Mode, st\MSek)
       verz = ExamineDirectory(#PB_Any, pfad, "*")
       If verz
         While NextDirectoryEntry(verz)
@@ -618,11 +745,18 @@ Procedure AuftragPackenRek(*a.Auftrag, pack.i, pfad.s, imPack.s, eigenPfad.s, *e
         Wend
         FinishDirectory(verz)
       EndIf
-      ForEach kinder() : AuftragPackenRek(*a, pack, AuftragVerbinden(pfad, kinder()), imPack + "/" + kinder(), eigenPfad, *eigen) : Next
+      ForEach kinder() : AuftragPackenRek(*a, *z, AuftragVerbinden(pfad, kinder()), imPack + "/" + kinder(), eigenPfad, *eigen) : Next
     Case #SYS_S_IFREG
       AuftragAktuell(*a, pfad)
-      If Not AddPackFile(pack, pfad, imPack) : AuftragProblem(*a, "Nicht gepackt: " + pfad) : EndIf
-      *a\DateienFertig + 1 : *a\BytesFertig + st\Groesse
+      fd = SysOeffnenLesen(pfad)
+      If fd < 0 Or SysFstat(fd, @st) <> 0 Or SysTyp(@st) <> #SYS_S_IFREG
+        AuftragProblem(*a, "Nicht gepackt (" + SysFehlerText(SysErrno()) + "): " + pfad) : *a\BytesFertig + st\Groesse
+      ElseIf Not ZipDatei(*z, imPack, fd, st\Groesse, st\Mode, st\MSek) And *z\LeseFehler And *z\Fehler = 0
+        AuftragProblem(*a, "Nicht lesbar (" + SysFehlerText(*z\LeseFehler) + "): " + pfad)
+        If st\Groesse <= #Zip_Block : *z\LeseFehler = 0 : EndIf        ; kleine Datei: noch nichts geschrieben, der Rest geht weiter
+      EndIf
+      If fd >= 0 : SysClose(fd) : EndIf
+      *a\DateienFertig + 1
       AuftragMelden(*a)
     Case #SYS_S_IFLNK
       AuftragProblem(*a, "Link nicht gepackt (wird nicht verfolgt): " + pfad)
@@ -633,21 +767,27 @@ Procedure AuftragPackenRek(*a.Auftrag, pack.i, pfad.s, imPack.s, eigenPfad.s, *e
   EndSelect
 EndProcedure
 
+Procedure AuftragZipMelden(*a.Auftrag) : AuftragMelden(*a) : EndProcedure
+
 Procedure AuftragPacken(*a.Auftrag)
-  Protected tmp.s = AuftragVerbinden(*a\ZielOrdner, SysZwischenName()), pack, ziel.s, e, f.Frage, fd, eigen.SysStat
-  ; Zwischendatei exklusiv reservieren (kein fremder Symlink), dann vom Packer überschreiben lassen
-  fd = SysAnlegenExklusiv(tmp, $1A4)
+  Protected tmp.s = AuftragVerbinden(*a\ZielOrdner, SysZwischenName()), *z.ZipSchreiber, ziel.s, e, f.Frage, fd, eigen.SysStat, ok
+  fd = SysAnlegenExklusiv(tmp, $1A4)               ; exklusiv: kein fremder Symlink, keine vorhandene Datei
   If fd < 0 : AuftragProblem(*a, "Zielordner nicht beschreibbar: " + *a\ZielOrdner) : ProcedureReturn : EndIf
-  JournalEintragen(tmp, fd) : SysClose(fd)
-  pack = CreatePack(#PB_Any, tmp, #PB_PackerPlugin_Zip, *a\Stufe)
-  If pack = 0 : SysUnlink(tmp) : JournalAustragen(tmp) : AuftragProblem(*a, "Archiv nicht anlegbar") : ProcedureReturn : EndIf
-  SysInfo(tmp, @eigen)                            ; Kennung NACH CreatePack (der Packer kann die Datei neu anlegen)
+  JournalEintragen(tmp, fd) : SysFstat(fd, @eigen)
+  *z = ZipNeu(fd, *a\Stufe)
+  If *z = 0 : SysClose(fd) : JournalWegwerfen(tmp) : AuftragProblem(*a, "Archiv nicht anlegbar") : ProcedureReturn : EndIf
+  *z\Zaehler = @*a\BytesFertig : *z\Halt = @*a\Abbrechen : *z\Melden = @AuftragZipMelden() : *z\Wer = *a
   ForEach *a\Quellen()
-    AuftragPackenRek(*a, pack, *a\Quellen(), PfadName(*a\Quellen()), AuftragNorm(tmp), @eigen)
-    If *a\Abbrechen : Break : EndIf
+    AuftragPackenRek(*a, *z, *a\Quellen(), PfadName(*a\Quellen()), AuftragNorm(tmp), @eigen)
+    If *a\Abbrechen Or *z\Fehler Or *z\LeseFehler : Break : EndIf
   Next
-  ClosePack(pack)
-  If *a\Abbrechen : SysUnlink(tmp) : JournalAustragen(tmp) : ProcedureReturn : EndIf
+  ; Ein halbes Archiv bekommt nie seinen richtigen Namen: volles Laufwerk, Lesefehler mitten in einer Datei, Abbruch
+  ok = Bool(Not *a\Abbrechen And *z\LeseFehler = 0 And ZipFertig(*z))
+  If ok And SysFsync(fd) <> 0 : ok = #False : *z\Fehler = MaxI(1, SysErrno()) : EndIf
+  If SysClose(fd) <> 0 And ok : ok = #False : *z\Fehler = MaxI(1, SysErrno()) : EndIf
+  If *z\Fehler : AuftragProblem(*a, "Archiv nicht fertig geworden, nichts bleibt zurück (" + SysFehlerText(*z\Fehler) + "): " + *a\ZielName) : EndIf
+  ZipFrei(*z)
+  If Not ok : JournalWegwerfen(tmp) : ProcedureReturn : EndIf
   ziel = AuftragVerbinden(*a\ZielOrdner, *a\ZielName)
   Repeat
     e = SysUmbenennenOhneUeberschreiben(tmp, ziel)
@@ -661,7 +801,7 @@ Procedure AuftragPacken(*a.Auftrag)
       EndSelect
     EndIf
     If e : AuftragProblem(*a, SysFehlerText(e) + ": " + ziel) : EndIf
-    SysUnlink(tmp) : Break
+    JournalWegwerfen(tmp) : Break
   ForEver
   JournalAustragen(tmp)
 EndProcedure
@@ -722,7 +862,7 @@ Procedure.i AuftragOrdnerKette(basis.s, rel.s)
 EndProcedure
 
 ; ZIP-Zentralverzeichnis lesen und Einträge finden, die Symlinks sind (PureBasic zeigt sie als normale Datei).
-; Ohne ZIP64. Rückgabe: Anzahl gefundener Links (Namen in links()).
+; Auch ZIP64 (ab 4 GB oder 65535 Einträgen). Rückgabe: Anzahl gefundener Links (Namen in links()).
 Procedure.i AuftragZipLesen(archiv.s, Map links.i(), Map datum.q(), mitDatum.i)
   Protected f, groesse.q, lesen, *p, i, ende = -1, anzahl, cdStart, pos, n, nameLen, extraLen, kommLen, attr.l, name.s
   Protected rest.q, zeit, tag, wann.q
@@ -739,12 +879,19 @@ Procedure.i AuftragZipLesen(archiv.s, Map links.i(), Map datum.q(), mitDatum.i)
   If ende >= 0
     anzahl = PeekU(*p + ende + 10)
     cdStart = PeekL(*p + ende + 16) & $FFFFFFFF
+    If (anzahl = $FFFF Or cdStart = $FFFFFFFF) And ende >= 20 And PeekL(*p + ende - 20) = $07064B50      ; die echten Werte stehen davor
+      wann = PeekQ(*p + ende - 12)
+      If wann > 0 And wann <= groesse - 56
+        FileSeek(f, wann)
+        If ReadData(f, *p, 56) = 56 And PeekL(*p) = $06064B50 : anzahl = PeekQ(*p + 32) : cdStart = PeekQ(*p + 48) : EndIf
+      EndIf
+    EndIf
     FreeMemory(*p)
     *p = 0
     rest = groesse - cdStart
     ; Beschädigte oder präparierte Archive: Start, Größe und jede Namenslänge gegen den Puffer prüfen, sonst liest
     ; PeekS hinter dem Speicher (Absturz; DeepSeek 20.12.2026). Verzeichnis über 64 MiB: keine Link-Erkennung.
-    If cdStart > 0 And cdStart < groesse And anzahl < $FFFF And rest <= 64 * 1024 * 1024
+    If cdStart > 0 And cdStart < groesse And anzahl > 0 And rest <= 64 * 1024 * 1024
       *p = AllocateMemory(rest + 4)
       If *p
         FileSeek(f, cdStart)
@@ -877,20 +1024,22 @@ Procedure AuftragAuspacken(*a.Auftrag)
       If fd < 0 : AuftragProblem(*a, "Nicht schreibbar: " + rel) : Continue : EndIf
       JournalEintragen(tmp, fd) : SysClose(fd)
       If UncompressPackFile(pack, tmp) < 0
-        AuftragProblem(*a, "Nicht entpackbar: " + rel) : SysUnlink(tmp) : JournalAustragen(tmp) : Continue
+        AuftragProblem(*a, "Nicht entpackbar: " + rel) : JournalWegwerfen(tmp) : Continue
       EndIf
       If SysEchterPfad(ziel) <> "" And SysEchterPfad(ziel) = SysEchterPfad(archiv)
         AuftragProblem(*a, "Ein Archiv darf sich beim Auspacken nicht selbst ersetzen: " + rel)
-        SysUnlink(tmp) : JournalAustragen(tmp) : Continue
+        JournalWegwerfen(tmp) : Continue
       EndIf
-      Protected fk.Frage, zg.SysStat
+      Protected fk.Frage, zg.SysStat, blind : blind = 0
       Repeat
         e = SysUmbenennenOhneUeberschreiben(tmp, ziel)
         If e <> #SYS_EEXIST : Break : EndIf
+        If Not SysInfo(ziel, @zg) : blind + 1 : If blind < 20 And Not *a\Abbrechen : Delay(5) : Continue : EndIf : Break : EndIf
         AuftragKonfliktFuellen(@fk, tmp, ziel)
         fk\Quelle = archiv + " › " + rel
         Select AuftragFragen(*a, @fk)
           Case #A_Ersetzen
+            If fk\ErsetzenErlaubt And Not AuftragNochDa(ziel, @zg) : Continue : EndIf       ; neue Fassung: neu fragen
             If fk\ErsetzenErlaubt : e = SysUmbenennenErsetzen(tmp, ziel) : EndIf
             Break
           Case #A_Beide
@@ -900,7 +1049,7 @@ Procedure AuftragAuspacken(*a.Auftrag)
         EndSelect
       ForEver
       If e > 0 : AuftragProblem(*a, SysFehlerText(e) + ": " + rel) : EndIf
-      If e : SysUnlink(tmp) : EndIf
+      If e : JournalWegwerfen(tmp) : EndIf
       JournalAustragen(tmp)
       *a\DateienFertig + 1 : *a\BytesFertig + PackEntrySize(pack)
       AuftragMelden(*a)
@@ -913,6 +1062,7 @@ EndProcedure
 Procedure AuftragThread(*a.Auftrag)
   Protected f.Frage, frei.q, gesamt.q, n, ok, liste.s
   *a\StartMs = ElapsedMilliseconds()
+  If *a\ZielOrdner <> "" : JournalNachholen(*a\ZielOrdner) : EndIf        ; vielleicht ist das Laufwerk mit dem Rest von neulich wieder da
   Select *a\Art
     Case #Art_Kopieren, #Art_Verschieben
       ; Vorprüfung
@@ -952,14 +1102,14 @@ Procedure AuftragThread(*a.Auftrag)
       Next
     Case #Art_Papierkorb
       *a\DateienGesamt = ListSize(*a\Quellen())
-      Protected NewList fehlgeschlagen.s()
+      Protected NewList fehlgeschlagen.s(), NewMap fehlStand.SysStat(), jetzt.SysStat
       ForEach *a\Quellen()
         If *a\Abbrechen : Break : EndIf
         AuftragAktuell(*a, *a\Quellen())
-        If SysInDenPapierkorb(*a\Quellen())
+        If AuftragInKorb(*a\Quellen())
           *a\DateienFertig + 1
         Else
-          AddElement(fehlgeschlagen()) : fehlgeschlagen() = *a\Quellen()
+          AddElement(fehlgeschlagen()) : fehlgeschlagen() = *a\Quellen() : SysInfo(*a\Quellen(), @fehlStand(*a\Quellen()))
         EndIf
         AuftragMelden(*a)
       Next
@@ -976,7 +1126,9 @@ Procedure AuftragThread(*a.Auftrag)
         If AuftragFragen(*a, @f) = #A_Ja
           ForEach fehlgeschlagen()
             AuftragAktuell(*a, fehlgeschlagen())
-            If AuftragLoeschenBaum(fehlgeschlagen())
+            If SysInfo(fehlgeschlagen(), @jetzt) And (jetzt\Ino <> fehlStand(fehlgeschlagen())\Ino Or jetzt\Dev <> fehlStand()\Dev Or (SysTyp(@jetzt) = #SYS_S_IFREG And Not AuftragNochDa(fehlgeschlagen(), @fehlStand())))
+              AuftragProblem(*a, "Inzwischen verändert – nicht gelöscht: " + fehlgeschlagen())
+            ElseIf AuftragLoeschenBaum(fehlgeschlagen())
               *a\DateienFertig + 1
             Else
               AuftragProblem(*a, "Nicht löschbar: " + fehlgeschlagen())
@@ -991,6 +1143,12 @@ Procedure AuftragThread(*a.Auftrag)
       AuftragPacken(*a)
     Case #Art_Auspacken
       AuftragAuspacken(*a)
+    Case #Art_Umwandeln
+      If AuftragUmwandeln : AuftragUmwandeln(*a) : EndIf
+    Case #Art_Abgleich
+      If AuftragAbgleich : AuftragAbgleich(*a) : EndIf
+    Case #Art_Sichern
+      If AuftragSichern : AuftragSichern(*a) : EndIf
     Case #Art_Rueckgaengig
       ; Jeden Eintrag nur zurückschieben, wenn er noch derselbe ist; nie etwas am Ursprung überschreiben
       Protected ziel.s, ident.s, ursprung.s, st.SysStat, e
@@ -1033,6 +1191,7 @@ Procedure.i AuftragNeu(art.i, ziel.s, List quellen.s())
   *a\Regel = #A_Offen
   *a\Sem = CreateSemaphore()
   ForEach quellen() : AddElement(*a\Quellen()) : *a\Quellen() = quellen() : Next
+  *a\QuellenZahl = ListSize(*a\Quellen()) : If FirstElement(*a\Quellen()) : *a\Quelle1 = *a\Quellen() : EndIf
   LockMutex(AuftragMutex)
   LastElement(AuftragListe()) : AddElement(AuftragListe()) : AuftragListe() = *a
   UnlockMutex(AuftragMutex)
@@ -1070,6 +1229,7 @@ Procedure.i AuftraegeErledigteEntfernen()
     If *a\Status <> #St_Laeuft And *a\Status <> #St_Wartet
       If *a\Thread = 0 Or Not IsThread(*a\Thread)
         If *a\Sem : FreeSemaphore(*a\Sem) : *a\Sem = 0 : EndIf
+        If *a\Daten : FreeStructure(*a\Daten) : EndIf
         FreeStructure(*a)
         DeleteElement(AuftragListe())
         n + 1
@@ -1083,16 +1243,24 @@ EndProcedure
 ; Startet wartende Aufträge (nacheinander bei AuftragWarteschlange/Schonend, sonst bis 2 mit verschiedenen Zielen).
 ; Aus dem Hauptthread rufen.
 Procedure AuftraegePlanen()
-  Protected laufend = 0, *a.Auftrag, grenze = IIfI(Bool(AuftragSchonend Or AuftragWarteschlange), 1, 2)
+  Protected laufend = 0, wandelt = 0, *a.Auftrag, grenze = IIfI(Bool(AuftragSchonend Or AuftragWarteschlange), 1, 2)
   Protected NewMap belegt.i()
   LockMutex(AuftragMutex)
   ForEach AuftragListe()
     *a = AuftragListe()
-    If *a\Status = #St_Laeuft : laufend + 1 : belegt(AuftragNorm(*a\ZielOrdner)) = 1 : EndIf
+    If *a\Status = #St_Laeuft
+      If *a\Art = #Art_Umwandeln : wandelt + 1 : Else : laufend + 1 : belegt(AuftragNorm(*a\ZielOrdner)) = 1 : EndIf
+    EndIf
   Next
   ForEach AuftragListe()
     *a = AuftragListe()
-    If laufend >= grenze : Break : EndIf
+    ; Umwandeln dauert oft Stunden: Es läuft neben dem Kopieren (immer nur eins) und hält die Warteschlange nicht auf.
+    ; Beide dürfen in denselben Ordner schreiben, denn Umgewandeltes überschreibt nie etwas.
+    If *a\Art = #Art_Umwandeln
+      If *a\Status = #St_Wartet And wandelt = 0 : *a\Status = #St_Laeuft : wandelt = 1 : *a\Thread = CreateThread(@AuftragThread(), *a) : EndIf
+      Continue
+    EndIf
+    If laufend >= grenze : Continue : EndIf
     If *a\Status = #St_Wartet And FindMapElement(belegt(), AuftragNorm(*a\ZielOrdner)) = 0
       *a\Status = #St_Laeuft
       belegt(AuftragNorm(*a\ZielOrdner)) = 1

@@ -146,11 +146,14 @@ Alles systemunabhängig (macOS und Linux). Die erste Linux-Fassung wurde als 0.5
   Überschrift: Liste aller Orte mit Häkchen. Orte per Ziehen umsortieren. Breite automatisch nach längstem Namen (120–420, Ziehen
   am Rand schaltet ab). Knopfgröße „Automatisch“. Neue Einstellungsseite „Leistung“ (echte Symbole an, Ordnergrößen aus,
   Git-Stand an, Suche an, schonend kopieren; Schalter ziehen um, bestehende Werte bleiben). Info zählt große Ordner im Hintergrund fertig.
-- **0.6 Suche:** eigene Suche ohne Spotlight, ab aktuellem Ordner mit Unterordnern, nach Namen; Haken „auch im Text suchen“
+- **0.6 Suche** (gebaut 22.12.2026 als 0.6.0, wartet auf Mikes Probe): eigene Suche ohne Spotlight, ab aktuellem Ordner mit Unterordnern, nach Namen; Haken „auch im Text suchen“
   (ab Werk aus); in den Einstellungen abschaltbar; Treffer als normale Dateiliste.
-- **0.7 Werkzeuge:** Knopf in der Seitenleiste überdeckt sie mit einer Werkzeugleiste, Schließen bringt sie zurück. Einfacher
+- **0.7 Werkzeuge** (gebaut 22.12.2026 als 0.7.0, wartet auf Mikes Probe): Knopf in der Seitenleiste überdeckt sie mit einer Werkzeugleiste, Schließen bringt sie zurück. Einfacher
   Taschenrechner. Eigene Programme als Verknüpfung mit Symbol, je System getrennt gemerkt; fehlende werden nicht gezeigt, einmal
   Hinweis. Eigene Werkzeuge sind fest eingebaut (je eine Quelldatei) und lassen sich als eigenes Fenster öffnen. SimpliTresor bleibt eigene App.
+  Dazu (Mike 22.12.2026) eine kleine Anzeige für CPU und Arbeitsspeicher als Ampel, ab Werk aus, schaltbar unter „Leistung“: auf dem
+  Mac rechts in der Titelleiste (Fortschritts-Pille hat Vorrang), unter Linux unten in der Seitenleiste. Beim Speicher zählt der
+  Druck des Systems, nicht „frei“. Kein Plattenplatz (steht in der Fußzeile), keine Temperatur.
 - **0.8 Briefe:** TXT mit kleiner Formatdatei daneben, PDF und Drucken. „Neuer Brief“ = Vorlage mit Absender (nur lokal) und Datum,
   passend zum Fensterumschlag; „Neue Notiz“ leer. Liste des Briefordners links. Name beim ersten Speichern, nie still
   überschreiben, Zwischensicherung. 3 Schriftarten, 4 Größen, links/rechts, Tabs.
@@ -161,6 +164,44 @@ Alles systemunabhängig (macOS und Linux). Die erste Linux-Fassung wurde als 0.5
 - **1.0 Vergleichen:** zwei Ordner mit Unterordnern nach Name, Größe, Datum; Haken „Inhalt genau vergleichen“. Ergänzen in gewählte
   Richtung mit Vorschau, einzeln abwählbar; Ersetztes in den Papierkorb. „Nur drüben vorhanden“ eigene Gruppe, immer ohne
   Häkchen; nie automatisch löschen.
+
+### Feinplan 0.8 bis 1.0 (22.12.2026, Mike: „3 große Versionen bauen“) – umgesetzt am 22.12.2026
+**0.8 Briefe** · `src/kern/brief.pbi` (reine Logik), `src/ui/briefe.pbi` (Fläche), `src/plattform/briefsatz.pbi` (Seiten setzen).
+- Aufruf: Werkzeugleiste „Briefe“ und Menü. Fläche = Liste links (alle `.txt` des Briefordners, neueste oben), Knopfzeile, Textfeld
+  (`EditorGadget`). Steht über den Dateifenstern oder als eigenes Fenster, die Wahl wird gemerkt.
+- Datei: `Name.txt` (UTF-8) und daneben `.Name.txt.format` (JSON: Art Brief/Notiz, Schrift, Größe, Tabweite, rechtsbündige Absätze als
+  Zeilennummer + Prüfsumme der Zeile). Fehlt sie oder passt sie nicht, gelten Vorgaben; der Text ist nie betroffen.
+- Vorlage: Absender, Leerzeile, Empfänger, Leerzeile, Datum (rechts), Betreff, Text. Beim Setzen als Brief kommt der zweite Block in das
+  Anschriftfeld nach DIN 5008 Form B (25 mm von links, 62,7 mm von oben), der Rest beginnt bei 98,5 mm.
+- Schriften Arial, Times New Roman, Courier New (Linux: die maßgleichen Liberation-Schriften), 10/11/12/14 pt. „Ansehen“ zeichnet die Seiten mit
+  demselben Satz wie das PDF. Drucken geht über das PDF in Originalgröße.
+- Speichern: Zwischendatei im selben Ordner exklusiv anlegen, fsync, dann umbenennen. Neuer Name ohne Überschreiben (RENAME_EXCL); gibt es ihn
+  schon: fragen (Ersetzen = alte Fassung in den Papierkorb, oder „Name 2“). Hat sich eine geöffnete Datei auf der Platte geändert: fragen.
+- Zwischensicherung: 2 s nach der letzten Änderung in den Einstellungsordner; nach Absturz oder Beenden beim nächsten Öffnen wieder da.
+
+**0.9 Umwandeln** · `src/kern/umwandeln.pbi` (Endungen, Zielmaße, ffmpeg-Zeilen, Mischrechnung), `src/plattform/bildwandel.pbi`, `src/ui/umwandeln.pbi` (Fenster).
+- Läuft als neue Auftragsart im Kopiermotor: Pille, Auftragsfenster, Abbrechen, Problemliste gibt es dort schon. Fortschritt nach Spielzeit:
+  „Film 3 von 10 · 45 % · noch 12 min“, dazu der Gesamtbalken.
+- Ergebnis zuerst in eine Zwischendatei im Zielordner, nach Prüfung (lesbar, Spieldauer ±2 s) Umbenennen ohne Überschreiben, sonst „Name 2“.
+  Originale werden nie angefasst. Abbruch beendet ffmpeg und räumt die Zwischendatei weg (Journal wie beim Kopieren).
+- ffmpeg: vor dem Start prüfen. Fehlt es, anbieten: macOS `brew install ffmpeg`, Linux `sudo apt install ffmpeg`, beides sichtbar im Terminal
+  nach Mikes Klick; danach „Erneut prüfen“. Bilder gehen auch ohne.
+- Video: MP4, H.264 High 4.2, yuv420p, höchstens 1920×1080 und 60 Bilder/s, nie vergrößern. Ist das Bild schon passend, wird es auf Wunsch unverändert
+  übernommen (schnell). HDR wird nach SDR umgerechnet, wenn ffmpeg das kann, sonst übersprungen und gemeldet.
+- Ton: AAC Stereo. Deutsche Spur, sonst die Standardspur. Stereo und Mono bleiben in der Lautstärke, wie sie sind. Mehrkanal: Mitte und Rest je Film mit
+  `ebur128` messen, Mitte anheben (höchstens +6 dB gegenüber der üblichen Mischung), dann alles auf −18 LUFS mit Begrenzer bei −1,5 dB.
+- Bilder: JPG/PNG, Original/Full HD/1280/eigene Kante, drei Qualitäten, Drehung aus EXIF angewendet, Aufnahmedaten und Farbprofil behalten.
+- Ziel: Ordner im anderen Fenster, bei gleichem Ordner Unterordner „Umgewandelt“.
+
+**1.0 Vergleichen** · `src/kern/vergleich.pbi` (Thread, reine Einordnung getrennt testbar), `src/ui/vergleich.pbi`.
+- Vergleicht die Ordner zweier Dateifenster mit Unterordnern. Links werden nicht verfolgt. Gleich = Größe gleich und Zeit ±2 s (FAT) oder genau ±1 h
+  (Sommerzeit auf FAT); mit Haken zusätzlich Inhalt byteweise. Namen werden NFC-gleich verglichen, Groß-/Kleinschreibung zählt.
+- Gruppen: fehlt drüben (Häkchen an), hier neuer (an), drüben neuer (nie anhakbar zum Überschreiben), gleiche Zeit und andere Größe (aus),
+  nur drüben vorhanden (aus; zurückkopieren oder Papierkorb), gleich (ausgeblendet), nicht lesbar (nur Anzeige).
+- Ausführen als neue Auftragsart mit Liste „Quelle → Zielordner“: unmittelbar vorher wird jede Datei noch einmal mit dem Stand aus dem Vergleich
+  verglichen (Größe, Zeit, Inode); hat sich etwas geändert, wird sie übersprungen und gemeldet. Ersetztes kommt erst in den Papierkorb,
+  dann wird ohne Überschreiben veröffentlicht. Hat das Laufwerk keinen Papierkorb, wird vorher einmal gefragt.
+- Bricht der Vergleich ab oder ist ein Unterordner nicht lesbar, gilt dessen Inhalt nie als „nur drüben vorhanden“ oder „fehlt“.
 
 ## Offene Punkte
 - Holt sich die selbst gezeichnete Liste die Systemschrift richtig? Ein Muster für `LoadFont` mit der Systemschrift
@@ -202,3 +243,33 @@ Arbeiter, sondern ein Thread je Auftrag (normal einer, bei Hängern über 3 s h�
   veraltet, er räumt sich selbst auf) und ein neuer gestartet, höchstens 3 gleichzeitig.
 **Schutz:** nur normale Dateien lesen (stat; FIFO/Gerät → nur Angaben), Bilder über 150 Megapixel oder 300 MB ablehnen,
 Bilder im Thread auf höchstens 4096 px verkleinern, Beenden wartet nicht auf einen hängenden Thread.
+
+## 1.2.0 – Ordner sichern, Brief als A4-Blatt, Reste auf Wechsellaufwerken (22.12.2026)
+**Ziel:** Kleine, oft geänderte Ordner auf Knopfdruck als ZIP sichern, höchstens drei Stände je Job. Eine Richtung, die Quelle wird nie
+verändert. Kein Backup-Programm: kein Zeitplan, kein Zuwachs, kein Zurückspielen außer „ZIP mit Enter öffnen, herauskopieren“.
+Entschieden: Die älteste Sicherung wird VOR dem Packen gelöscht (alle Prüfungen davor), Grenze 15 GB (einstellbar bis 25), immer schnellste
+Kompression, nie eine halbe Sicherung unter richtigem Namen.
+
+- `src/kern/zipschreiben.pbi` (Vorsilbe `Zip`, ohne Oberfläche): schreibt ein ZIP auf einen offenen Dateideskriptor. `ZipNeu(fd, stufe)`,
+  `ZipOrdner(*z, name, sek, modus)`, `ZipLink(*z, name, ziel, sek)`, `ZipDatei(*z, name, pfad, *stand, *halt)`, `ZipFertig(*z, kommentar)`,
+  `ZipPruefen(fd, …)` (liest alles zurück und vergleicht CRC), `ZipKommentar(pfad)`. zlib des Systems, je Datei „stored“, wenn Proben zeigen,
+  dass sie sich nicht verdichten lässt. ZIP64 ab 4 GB oder 65535 Einträgen. Namen UTF-8 mit Kennzeichen, Unix-Rechte, Zeit in Sekunden (UT).
+- `src/kern/sichern.pbi` (Vorsilbe `Sich`): `SicherJob` (Id, Name, Quelle, Ziel, Zuletzt), `SicherAuftrag(*a)` als `#Art_Sichern`.
+  1. Quelle lesbar und nicht leer, Ziel da und nicht in der Quelle · 2. Baum lesen, jede Datei öffnen · 3. Grenze (sonst: größter Unterordner) ·
+  4. eigene Stände finden · 5. Platz: volle Größe ohne Kompression ≤ frei + Größe der ältesten; FAT32 höchstens 4 GB · 6. Zwischendatei
+  exklusiv im Ziel anlegen, ins Journal · 7. älteste löschen, bis zwei übrig sind · 8. packen · 9. fsync, zurücklesen, umbenennen ohne Überschreiben.
+  Scheitert 1–6, wird nichts gelöscht. Scheitert 7–9, wird die Zwischendatei gelöscht.
+- **Eigene Stände erkennen:** Das ZIP trägt im Kommentar „SimpliNC PB Sicherung <Id>“ (Id zufällig je Job), der Name endet auf
+  ` JJJJ-MM-TT HH-MM.zip`. Nur wenn beides stimmt, zählt und löscht der Job eine Datei. Umbenannte oder fremde Dateien bleiben immer liegen.
+- **Datei ändert sich beim Packen:** bleibt im ZIP, wird namentlich gemeldet. Verschwindet sie oder ist sie nicht mehr lesbar: keine Sicherung.
+- **Journal (`auftraege.pbi`):** Nach neuem Einhängen hat ein Wechsellaufwerk eine andere Gerätenummer; Reste wurden darum nicht erkannt. Neu:
+  Name + Inode genügen, die Gerätenummer nicht mehr. Ist der Ordner nicht da (Laufwerk ab), bleibt der Eintrag stehen und wird beim nächsten Start
+  und vor jedem Auftrag erneut versucht. Das Aufräumen beim Start läuft in einem Thread (hängendes Laufwerk). Ebenso bleibt der Eintrag, wenn das
+  Laufwerk mitten im Schreiben abgezogen wird (`JournalWegwerfen`, beim Ausprobieren gefunden).
+- **Packen** nutzt denselben ZIP-Schreiber: Bisher blieb bei vollem Laufwerk ein kaputtes ZIP liegen, weil `ClosePack` nichts meldet. Links bleiben beim Packen wie bisher draußen und werden gemeldet, nur „Ordner sichern“ nimmt sie auf.
+- **Oberfläche:** Werkzeugleiste, Gruppe „Ordner sichern“ mit Jobs und „Neuer Job …“. Klick sichert sofort, Rechtsklick: Ändern, Sicherungen zeigen, Entfernen.
+- **Brief als A4-Blatt:** Textfeld in Blattbreite (210 mm), Ränder wie im Druck, Umbruch bei 165 mm, ringsum abgesetzter Hintergrund; Briefliste schmaler.
+- **Reviews (`deepseek-flash`, beide „revise“):** Plan: gleiche Minute und Platzrechnung übernommen, Volume-Kennung im Journal nicht (62 Zufallsbits im Namen + Inode).
+  Code: 5 Befunde; übernommen: verschwundener Link, Platz für Linkziele, Inode-Prüfung beim Wegwerfen. Widerlegt durch Gegenprobe: zu langer Name (60 UTF-16-Zeichen sind
+  höchstens 180 Bytes), Link als eigener Stand (wird beim Öffnen schon abgelehnt; die Prüfung steht trotzdem drin).
+- **Stand:** gebaut und geprüft am 22.12.2026.

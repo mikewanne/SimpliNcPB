@@ -13,6 +13,7 @@ XIncludeFile "../src/kern/pfade.pbi"
 XIncludeFile "../src/kern/format.pbi"
 XIncludeFile "../src/kern/eintraege.pbi"
 XIncludeFile "../src/kern/anordnung.pbi"
+XIncludeFile "../src/kern/verknuepfung.pbi"
 XIncludeFile "../src/kern/einstellungen.pbi"
 XIncludeFile "../src/kern/orte.pbi"
 XIncludeFile "../src/kern/leser.pbi"
@@ -118,8 +119,10 @@ Procedure Neben(ev.i)
           SetGadgetState(#EI_Spaltenkoepfe, 0) : SetGadgetState(#EI_Art, 0) : SetGadgetState(#EI_Groesse, 0) : SetGadgetState(#EI_Datum, 0)
           SetGadgetState(#EI_Fusszeilen, 0) : SetGadgetState(#EI_Frei, 1)
           SetGadgetState(#EI_Leiste, 1) : SetGadgetState(#EI_LeisteSchrift, Gruppe(#EI_LeisteSchrift, 18)) : SetGadgetState(#EI_Filter, 1)
+          SetGadgetState(#EI_UwKnopf, 0) : SetGadgetState(#EI_LastAnzeige, 1) : SetGadgetState(#EI_Werkzeuge, 0)
           SetGadgetState(#EI_Schonend, 1) : SetGadgetState(#EI_Ablegen, 1) : SetGadgetState(#EI_Protokoll, 1)
           SetGadgetText(#EI_Editor, "  /Applications/Zed.app  ")
+          SetGadgetText(#EI_Absender, "Erika Muster" + #LF$ + "Weg 1" + #LF$ + "12345 Ort" + #LF$) : SetGadgetText(#EI_BriefOrdner, "/tmp/briefe")
           SetGadgetText(#EI_ArgsCodex, " --a ") : SetGadgetText(#EI_ArgsClaude, "--verbose  ") : SetGadgetText(#EI_ArgsMuse, "")
           SetGadgetState(#EI_HoehenAnpassen, 1)
           E\FensterB = 777                                                ; Hauptprogramm ändert *e, während der Dialog offen ist
@@ -231,6 +234,8 @@ Pruefe(Bool(E\ZeigeArt = #False And E\ZeigeGroesse = #False And E\ZeigeDatum = #
 Pruefe(Bool(E\ZeigeSeitenleiste = #True And E\SeitenleisteSchrift = 18 And E\FilterModus = "leave"), "Seitenleiste an / 18 pt / leave")
 Pruefe(Bool(E\Schonend And E\AufOrdnerAblegen And E\Fehlerprotokoll And E\HoehenAnpassen), "Programme/Entwickler-Schalter")
 Pruefe(Bool(E\Editor = "/Applications/Zed.app" And E\ArgsCodex = "--a" And E\ArgsClaude = "--verbose" And E\ArgsMuse = ""), "Editor/Agent-Parameter ohne Randleerzeichen")
+Pruefe(Bool(E\Absender = "Erika Muster" + #LF$ + "Weg 1" + #LF$ + "12345 Ort" And E\BriefOrdner = "/tmp/briefe"), "Absender (mehrzeilig) und Briefordner gespeichert")
+Pruefe(Bool(E\LastAnzeige = #True And E\Werkzeuge = #False), "Ampel an, Werkzeuge aus gespeichert")
 Pruefe(Bool(E\ArchivWieOrdner = #False), "Archive wie Ordner ausgeschaltet gespeichert")
 Pruefe(Bool(E\GitAnzeige = #False And E\OrdnerGroessen), "Git-Anzeige aus, Ordnergrößen an gespeichert")
 Pruefe(Bool(E\EchteSymbole = #False), "echte Symbole ausgeschaltet gespeichert")

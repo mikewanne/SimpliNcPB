@@ -1,5 +1,6 @@
 ﻿; seitenleiste.pbi – Seitenleiste auf einem CanvasGadget: Laufwerke, Orte, Favoriten (Claude, 20.12.2026)
-; Linksklick öffnet in der aktiven Seite (#LSA_Oeffnen) oder klappt eine Gruppe (#LSA_Klappen), Rechtsklick meldet den getroffenen Eintrag (#LSA_Kontext).
+; Linksklick öffnet in der aktiven Seite (#LSA_Oeffnen) oder klappt eine Gruppe (#LSA_Klappen), Rechtsklick meldet den getroffenen Eintrag (#LSA_Kontext),
+; ein Klick auf das Auswurf-Symbol rechts neben einem Laufwerk #LSA_Auswerfen.
 ; Filterfeld und Frei-Anzeige sind fertige Gadgets darunter (StringGadget/TextGadget) und gehören dem Hauptprogramm.
 EnableExplicit
 
@@ -9,6 +10,7 @@ Enumeration LeisteAktion
   #LSA_Kontext
   #LSA_Klappen
   #LSA_Ziehen
+  #LSA_Auswerfen
 EndEnumeration
 
 Global SchriftLeiste.Schrift              ; eigene Schrift der Seitenleiste (0 = wie Programm)
@@ -31,6 +33,8 @@ Structure Seitenleiste
   List TrefferPfad.s()
   List TrefferName.s()
   List TrefferGruppe.i()
+  List TrefferRaus.i()      ; Laufwerk mit Auswurf-Symbol
+  HoverRaus.i               ; Maus steht auf dem Auswurf-Symbol
   Inhaltshoehe.i
   List KopfY.i()            ; Gruppenköpfe der letzten Zeichnung
   List KopfGruppe.i()
@@ -67,7 +71,7 @@ Procedure.i LeisteWunschBreite(*b.Seitenleiste)
   m = TextWidth("Laufwerke") + Int(48 * S)
   ForEach *b\Orte()
     If *b\Zu & (1 << *b\Orte()\Gruppe) : Continue : EndIf
-    t = TextWidth(*b\Orte()\Name) + Int(47 * S)                     ; Symbol links, Rand rechts (siehe LeisteZeichnen)
+    t = TextWidth(*b\Orte()\Name) + Int((47 + 24 * *b\Orte()\Auswerfbar) * S)      ; Symbol links, Rand rechts (siehe LeisteZeichnen)
     If t > m : m = t : EndIf
   Next
   StopDrawing()
@@ -111,6 +115,7 @@ Structure LeisteZeichen
   Nr.i
   Y.i
   Farbe.i
+  Raus.i                    ; 0 kein Auswurf-Symbol, 1 ja, 2 Maus steht darauf
 EndStructure
 
 Structure LeisteDreieck
@@ -132,7 +137,7 @@ Procedure LeisteZeichnen(*b.Seitenleiste)
   DrawingFont(IIfI(Bool(SchriftLeiste\Id <> 0), SchriftLeiste\Id, SchriftNormal\Id))
   h = TextHeight("Ägy") + Int(10 * S)
   *b\ZeileH = h
-  ClearList(*b\TrefferY()) : ClearList(*b\TrefferPfad()) : ClearList(*b\TrefferName()) : ClearList(*b\TrefferGruppe()) : ClearList(*b\KopfY()) : ClearList(*b\KopfGruppe())
+  ClearList(*b\TrefferY()) : ClearList(*b\TrefferPfad()) : ClearList(*b\TrefferName()) : ClearList(*b\TrefferGruppe()) : ClearList(*b\TrefferRaus()) : ClearList(*b\KopfY()) : ClearList(*b\KopfGruppe())
   y = Int(6 * S) - *b\Oben
   ruhig = ThemaMischen(Farbe\TextGedimmt, Farbe\Akzent, 0.55)
   idx = 0
@@ -162,11 +167,15 @@ Procedure LeisteZeichnen(*b.Seitenleiste)
       ElseIf idx = *b\HoverIndex
         RoundBox(Int(6 * S), y, w - Int(12 * S), h, Int(5 * S), Int(5 * S), Farbe\Hover)
       EndIf
-      anzeige = LeisteTextKurz(*b\Orte()\Name, w - Int(46 * S))
+      anzeige = LeisteTextKurz(*b\Orte()\Name, w - Int((46 + 24 * *b\Orte()\Auswerfbar) * S))
       DrawText(Int(37 * S), y + (h - TextHeight("Ä")) / 2, anzeige, IIfI(aktiv, Farbe\CursorText, Farbe\Text))
       If y + h > 0 And y < OutputHeight()
         AddElement(z())
         z()\Nr = LeisteSymbol(g, *b\Orte()\Name, *b\Orte()\Pfad) : z()\Y = y : z()\Farbe = IIfI(aktiv, Farbe\CursorText, ruhig)
+        If *b\Orte()\Auswerfbar
+          z()\Raus = 1 + Bool(idx = *b\HoverIndex And *b\HoverRaus)
+          If z()\Raus = 2 : RoundBox(w - Int(34 * S), y + Int(3 * S), Int(26 * S), h - Int(6 * S), Int(5 * S), Int(5 * S), ThemaMischen(Farbe\Cursor, Farbe\CursorText, 0.25)) : EndIf      ; auch auf der blauen Zeile zu sehen
+        EndIf
       EndIf
       If *b\ZiehPfad <> "" And g = *b\ZiehGruppe
         If idx = *b\ZiehVor : linie = y : EndIf
@@ -176,6 +185,7 @@ Procedure LeisteZeichnen(*b.Seitenleiste)
       AddElement(*b\TrefferPfad()) : *b\TrefferPfad() = *b\Orte()\Pfad
       AddElement(*b\TrefferName()) : *b\TrefferName() = *b\Orte()\Name
       AddElement(*b\TrefferGruppe()) : *b\TrefferGruppe() = g
+      AddElement(*b\TrefferRaus()) : *b\TrefferRaus() = *b\Orte()\Auswerfbar
       idx + 1
       y + h
     Next
@@ -188,6 +198,7 @@ Procedure LeisteZeichnen(*b.Seitenleiste)
   If (ListSize(z()) Or ListSize(d())) And StartVectorDrawing(CanvasVectorOutput(*b\Gadget, #PB_Unit_Pixel))
     ForEach z()
       SymbolMalen(z()\Nr, Int(13 * S), z()\Y + (h - gr) / 2, gr, z()\Farbe, 1.6, Bool(z()\Nr = #Sym_Stern))
+      If z()\Raus : SymbolMalen(#Sym_Auswerfen, w - Int(31 * S), z()\Y + (h - Int(20 * S)) / 2, Int(20 * S), IIfI(Bool(z()\Raus = 2), Farbe\CursorText, z()\Farbe), 1.8) : EndIf
     Next
     ForEach d()                                              ; Klappdreieck rechts im Gruppenkopf: › zu, ⌄ offen
       If d()\Zu
@@ -224,6 +235,12 @@ Procedure.i LeisteTrefferBei(*b.Seitenleiste, my.i)
     idx + 1
   Next
   ProcedureReturn -1
+EndProcedure
+
+; Steht die Maus auf dem Auswurf-Symbol des Eintrags idx?
+Procedure.i LeisteRausBei(*b.Seitenleiste, fenster.i, idx.i)
+  If idx < 0 Or SelectElement(*b\TrefferRaus(), idx) = 0 Or *b\TrefferRaus() = 0 : ProcedureReturn #False : EndIf
+  ProcedureReturn Bool(WindowMouseX(fenster) - GadgetX(*b\Gadget, #PB_Gadget_WindowCoordinate) >= GadgetWidth(*b\Gadget) - 34)
 EndProcedure
 
 ; Gruppe des getroffenen Gruppenkopfs oder -1
@@ -281,7 +298,7 @@ EndProcedure
 
 ; Ereignis des Canvas. Rückgabe: #LSA_*
 Procedure.i LeisteEreignis(*b.Seitenleiste, fenster.i, typ.i)
-  Protected my, idx, d, kopf, S.d = *b\S
+  Protected my, idx, d, kopf, raus, S.d = *b\S
   Select typ
     Case #PB_EventType_LeftButtonDown : *b\DruckY = LeisteMausY(*b, fenster)
     Case #PB_EventType_LeftButtonUp : *b\DruckY = -1
@@ -294,6 +311,7 @@ Procedure.i LeisteEreignis(*b.Seitenleiste, fenster.i, typ.i)
       idx = LeisteTrefferBei(*b, my)
       If idx >= 0 And SelectElement(*b\TrefferPfad(), idx)
         *b\KlickPfad = *b\TrefferPfad()
+        If LeisteRausBei(*b, fenster, idx) : ProcedureReturn #LSA_Auswerfen : EndIf
         ProcedureReturn #LSA_Oeffnen
       EndIf
     Case #PB_EventType_RightButtonDown
@@ -318,13 +336,17 @@ Procedure.i LeisteEreignis(*b.Seitenleiste, fenster.i, typ.i)
       If *b\DruckY >= 0 And Abs(my - *b\DruckY) > 6 * S : ProcedureReturn #LSA_Ziehen : EndIf      ; Linux meldet auf dem Canvas kein DragStart
       kopf = LeisteKopfBei(*b, my)
       SetGadgetAttribute(*b\Gadget, #PB_Canvas_Cursor, IIfI(Bool(idx >= 0 Or kopf >= 0), #PB_Cursor_Hand, #PB_Cursor_Default))
-      If idx <> *b\HoverIndex Or kopf <> *b\HoverKopf
-        *b\HoverIndex = idx : *b\HoverKopf = kopf
+      raus = LeisteRausBei(*b, fenster, idx)
+      If raus <> *b\HoverRaus
+        If raus : SelectElement(*b\TrefferName(), idx) : GadgetToolTip(*b\Gadget, "„" + *b\TrefferName() + "“ auswerfen") : Else : GadgetToolTip(*b\Gadget, "") : EndIf
+      EndIf
+      If idx <> *b\HoverIndex Or kopf <> *b\HoverKopf Or raus <> *b\HoverRaus
+        *b\HoverIndex = idx : *b\HoverKopf = kopf : *b\HoverRaus = raus
         LeisteZeichnen(*b)
       EndIf
     Case #PB_EventType_MouseLeave
       If *b\HoverIndex <> -1 Or *b\HoverKopf <> -1
-        *b\HoverIndex = -1 : *b\HoverKopf = -1
+        *b\HoverIndex = -1 : *b\HoverKopf = -1 : *b\HoverRaus = #False
         LeisteZeichnen(*b)
       EndIf
     Case #PB_EventType_MouseWheel

@@ -8,7 +8,7 @@ und `PLAN.md` (Fahrplan). Entwickelt wird nur auf dem Mac.
 - **Mac:** `pb check simplinc_pb.pb` · `for f in tests/test_*.pb; do pb test $f; done` · `./tests/selbsttest.sh` ·
   `pb run tests/dialog_probe.pb` · `./tests/fensterlage_pruefen.sh`
 - **Linux, vom Mac aus:** `./tests/linux_pruefen.sh alles` überträgt, baut und startet Unit-Tests, Selbsttest und Mausprobe
-  gleichzeitig (rund 1 Minute). Einzeln: `bau`, `tests`, `selbsttest`, `maus`, `dialog 3 5` (Reiter fotografieren).
+  gleichzeitig (rund 1 Minute). Einzeln: `bau`, `tests`, `selbsttest`, `maus`, `maus2`, `dialog 3 5` (Reiter fotografieren).
   Fotos landen in `build/linux/` und werden **angesehen**. Den Rechner nennt `~/.config/simplinc-pb-linux`.
 
 ## Mit simulierter Maus prüfen

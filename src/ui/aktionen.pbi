@@ -68,6 +68,7 @@ Procedure.i AktionAuswahl(List aus.s())
   ElseIf *l\Cursor >= 0 And *l\Cursor < *l\Anzahl And *l\Zeile(*l\Cursor)\Typ <> #Typ_Hoch
     AddElement(aus()) : aus() = ListeEintragPfad(*l, @*l\Zeile(*l\Cursor))
   EndIf
+  SuchePfadeBereinigen(aus())
   ProcedureReturn ListSize(aus())
 EndProcedure
 
@@ -99,7 +100,7 @@ Procedure AnkunftMerken(*a.Auftrag)
   If FindMapElement(AnkunftUnklar(), id) : unklar = #True : DeleteMapElement(AnkunftUnklar()) : EndIf
   If *a\Status <> #St_Fertig Or *a\Uebersprungen Or (*a\Art <> #Art_Kopieren And *a\Art <> #Art_Verschieben) : ProcedureReturn : EndIf
   If FirstElement(*a\Rueck()) : name = PfadName(StringField(*a\Rueck(), 1, Chr(9)))          ; wirklicher Name am Ziel
-  ElseIf Not unklar And FirstElement(*a\Quellen()) : name = PfadName(*a\Quellen()) : EndIf
+  ElseIf Not unklar : name = PfadName(*a\Quelle1) : EndIf
   If name = "" : ProcedureReturn : EndIf
   For i = 0 To 2
     If AnkunftName(i) <> "" Or Not SeiteSichtbar(i) Or PfadNormal(Seite(i)\Pfad) <> PfadNormal(*a\ZielOrdner) : Continue : EndIf
@@ -159,6 +160,9 @@ Procedure.s AktionArtText(art.i)
     Case #Art_Papierkorb : ProcedureReturn "Papierkorb"
     Case #Art_Packen : ProcedureReturn "Packen"
     Case #Art_Auspacken : ProcedureReturn "Auspacken"
+    Case #Art_Umwandeln : ProcedureReturn "Umwandeln"
+    Case #Art_Abgleich : ProcedureReturn "Angleichen"
+    Case #Art_Sichern : ProcedureReturn "Sichern"
     Case #Art_Rueckgaengig : ProcedureReturn "Rückgängig"
   EndSelect
 EndProcedure
@@ -184,11 +188,13 @@ Procedure.s AktionRestzeit(*a.Auftrag)
   If *a\BytesFertig <= 0 Or ms < 1200 Or *a\BytesGesamt <= 0 Or *a\BytesFertig >= *a\BytesGesamt : ProcedureReturn "" : EndIf
   rest = (ms * (*a\BytesGesamt - *a\BytesFertig)) / *a\BytesFertig / 1000
   If rest < 60 : ProcedureReturn "noch " + Str(rest) + " s" : EndIf
+  If rest >= 5400 : ProcedureReturn "noch " + Str(rest / 3600) + ":" + RSet(Str((rest / 60) % 60), 2, "0") + " Std." : EndIf
   ProcedureReturn "noch " + Str(rest / 60) + ":" + RSet(Str(rest % 60), 2, "0") + " min"
 EndProcedure
 
 Procedure.s AktionTempo(*a.Auftrag)
   Protected ms.q, bps.q
+  If *a\Zeit Or *a\Art = #Art_Umwandeln Or *a\Art = #Art_Sichern : ProcedureReturn "" : EndIf
   If *a\Status = #St_Laeuft
     ms = ElapsedMilliseconds() - *a\StartMs
   Else
@@ -198,6 +204,16 @@ Procedure.s AktionTempo(*a.Auftrag)
   bps = (*a\BytesFertig * 1000) / ms
   If bps <= 0 : ProcedureReturn "" : EndIf
   ProcedureReturn FmtGroesse(bps) + "/s"
+EndProcedure
+
+; „Kopieren 45 % · 120 MB/s · noch 20 s“ oder „3 von 10 · 45 % · noch 12:05 min“
+Procedure.s AktionKurztext(*a.Auftrag)
+  Protected text.s = AktionArtText(*a\Art), t.s
+  If *a\Nummer : text = Str(*a\Nummer) + " von " + Str(*a\DateienGesamt) + " ·" : EndIf
+  If *a\BytesGesamt > 0 Or *a\DateienGesamt > 0 : text + " " + Str(AktionProzent(*a)) + " %" : Else : text + " …" : EndIf
+  t = AktionTempo(*a) : If t <> "" : text + " · " + t : EndIf
+  t = AktionRestzeit(*a) : If t <> "" : text + " · " + t : EndIf
+  ProcedureReturn text
 EndProcedure
 
 ; Klickbare Fortschritts-Pille rechts in der Fenstertitelleiste (Mike 21.12.2026: immer im Hintergrund,
@@ -230,14 +246,7 @@ Procedure TitelPilleZeichnen(sofort.i = #False)
     modus = 1
     If *erster
       proz = AktionProzent(*erster)
-      text = AktionArtText(*erster\Art)
-      If *erster\BytesGesamt > 0 Or *erster\DateienGesamt > 0
-        text + " " + Str(proz) + " %"
-      Else
-        text + " …"
-      EndIf
-      tempo = AktionTempo(*erster) : If tempo <> "" : text + " · " + tempo : EndIf
-      rest = AktionRestzeit(*erster) : If rest <> "" : text + " · " + rest : EndIf
+      text = AktionKurztext(*erster)
     Else
       text = "Wartet"
     EndIf
@@ -253,7 +262,7 @@ Procedure TitelPilleZeichnen(sofort.i = #False)
     modus = 3
     text = "✓ Fertig"
   Else
-    MacTitelleisteSichtbar(#False)
+    MacTitelleisteSichtbar(@MacPille, #False) : LastZeigen()
     ProcedureReturn
   EndIf
 
@@ -269,7 +278,7 @@ Procedure TitelPilleZeichnen(sofort.i = #False)
   barB = IIfI(Bool(modus = 1), 40, 0)
   maxB = ClampI(WindowWidth(#Fenster) - 320, 150, 380)
   zielB = ClampI(textB + barB + 26, 92, maxB)
-  MacTitelleisteBreite(#G_TitelFortschritt, zielB)
+  MacTitelleisteBreite(@MacPille, #G_TitelFortschritt, zielB)
 
   If Not StartDrawing(CanvasOutput(#G_TitelFortschritt)) : ProcedureReturn : EndIf
   b = OutputWidth() : h = OutputHeight()
@@ -320,19 +329,23 @@ Procedure TitelPilleZeichnen(sofort.i = #False)
   DrawText(b - pfeilB - Int(9 * S), ty, pfeil, Farbe\TextGedimmt)
   StopDrawing()
   ; Erst nach dem Zeichnen einhängen, damit nie ein unbemaltes weißes Canvas aufblitzt
-  MacTitelleisteSichtbar(#True)
+  LastWeichen()
+  MacTitelleisteSichtbar(@MacPille, #True)
 EndProcedure
 
 ; Titelleiste: Pfad bleibt sichtbar, Fortschritt erscheint als klickbare Pille rechts in der Titelleiste
 Procedure AktionTitel()
-  Protected n = 0, *a.Auftrag
+  Protected n = 0, *a.Auftrag, lauf.s
   LockMutex(AuftragMutex)
   ForEach AuftragListe()
     *a = AuftragListe()
     If *a\Status = #St_Laeuft Or *a\Status = #St_Wartet : n + 1 : EndIf
+    CompilerIf #PB_Compiler_OS = #PB_OS_Linux                 ; hier gibt es keine Anzeige in der Titelleiste: Stand als Text
+      If lauf = "" And *a\Status = #St_Laeuft : lauf = AktionKurztext(*a) : EndIf
+    CompilerEndIf
   Next
   UnlockMutex(AuftragMutex)
-  Titel()
+  Titel(lauf)
   Protected neu.s
   If Meldung <> "" And ElapsedMilliseconds() < MeldungBis And LFusszeile And Not VsAlle() And SeiteSichtbar(Aktiv) : neu = Meldung : EndIf
   If neu <> LMeldung : LMeldung = neu : ListeZeichnen(@Seite(Aktiv)) : EndIf
@@ -345,10 +358,8 @@ EndProcedure
 
 ; --- Auftragsfenster (nicht modal, themengerecht, mit Fortschrittsbalken, Tempo & Warteschlange) ---------------------
 Procedure.s AuftragQuelleKurz(*a.Auftrag)
-  Protected n = ListSize(*a\Quellen()), erster.s, ordner.s
+  Protected n = *a\QuellenZahl, erster.s = *a\Quelle1, ordner.s
   If n = 0 : ProcedureReturn "" : EndIf
-  FirstElement(*a\Quellen())
-  erster = *a\Quellen()
   If *a\Art = #Art_Rueckgaengig
     ProcedureReturn Str(n) + IIfS(Bool(n = 1), " Eintrag", " Einträge")
   EndIf
@@ -561,7 +572,9 @@ Procedure AuftraegeFuellen(sofort.i = #False)
         zeile2 = "Eingereiht – startet automatisch, sobald der laufende Auftrag fertig ist"
       Else
         zeile2 = Str(*a\DateienFertig) + " / " + IIfS(Bool(*a\DateienGesamt > 0), Str(*a\DateienGesamt), "?") + " Dateien"
-        If *a\BytesGesamt > 0
+        If *a\Zeit
+          If *a\Status = #St_Laeuft And *a\Nummer : zeile2 = Str(*a\Nummer) + " von " + Str(*a\DateienGesamt) + " in Arbeit" : EndIf
+        ElseIf *a\BytesGesamt > 0
           zeile2 + "  ·  " + FmtGroesse(*a\BytesFertig) + " von " + FmtGroesse(*a\BytesGesamt)
         ElseIf *a\BytesFertig > 0
           zeile2 + "  ·  " + FmtGroesse(*a\BytesFertig)
@@ -795,6 +808,8 @@ Procedure FragenAbarbeiten()
         DialogKonflikt(*f)
       Case #F_Platz
         *f\Antwort = IIfI(Bool(DialogWahl("Wenig Platz am Ziel", *f\Text + #LF$ + #LF$ + "Trotzdem beginnen? Bei vollem Ziel bleibt die gerade kopierte Datei unvollständig nicht liegen.", "Trotzdem", "Abbrechen") = 1), #A_Ja, #A_Abbrechen)
+      Case #F_OhneKorb
+        *f\Antwort = IIfI(Bool(DialogWahl("Kein Papierkorb", *f\Text, "Auslassen", "Endgültig ersetzen", "", "", 360) = 2), #A_Ja, #A_Nein)
       Case #F_Endgueltig
         *f\Antwort = IIfI(Bool(DialogWahl("Endgültig löschen?", *f\Text, "Abbrechen", "Endgültig löschen", "", "", 360) = 2), #A_Ja, #A_Nein)
       Case #F_Fehler
@@ -839,22 +854,23 @@ Procedure AktionNeueDatei()
 EndProcedure
 
 Procedure AktionUmbenennen()
-  Protected *l.Liste = @Seite(Aktiv), alt.s, neu.s, e, zwischen.s
+  Protected *l.Liste = @Seite(Aktiv), alt.s, neu.s, e, zwischen.s, ordner.s, voll.s
   If *l\Cursor < 0 Or *l\Cursor >= *l\Anzahl Or *l\Zeile(*l\Cursor)\Typ = #Typ_Hoch : ProcedureReturn : EndIf
   If ArcSperre(*l\Pfad) : ProcedureReturn : EndIf
   alt = *l\Zeile(*l\Cursor)\Name
+  voll = ListeEintragPfad(*l, @*l\Zeile(*l\Cursor)) : ordner = PfadEltern(voll)      ; Treffer der Suche liegen in Unterordnern
   DialogOffen = #True
   neu = DialogName("Umbenennen", "Neuer Name:", alt, Bool(*l\Zeile(*l\Cursor)\Typ <> #Typ_Ordner))
   DialogOffen = #False
   If neu = "" Or neu = alt : ProcedureReturn : EndIf
   If LCase(neu) = LCase(alt)
     ; nur Groß/klein: über Zwischennamen (APFS unterscheidet nicht)
-    zwischen = PfadVerbinden(*l\Pfad, SysZwischenName())
-    e = SysUmbenennenOhneUeberschreiben(PfadVerbinden(*l\Pfad, alt), zwischen)
-    If e = 0 : e = SysUmbenennenOhneUeberschreiben(zwischen, PfadVerbinden(*l\Pfad, neu)) : EndIf
-    If e <> 0 And FileSize(zwischen) <> -1 : SysRename(zwischen, PfadVerbinden(*l\Pfad, alt)) : EndIf
+    zwischen = PfadVerbinden(ordner, SysZwischenName())
+    e = SysUmbenennenOhneUeberschreiben(PfadVerbinden(ordner, alt), zwischen)
+    If e = 0 : e = SysUmbenennenOhneUeberschreiben(zwischen, PfadVerbinden(ordner, neu)) : EndIf
+    If e <> 0 And FileSize(zwischen) <> -1 : SysRename(zwischen, PfadVerbinden(ordner, alt)) : EndIf
   Else
-    e = SysUmbenennenOhneUeberschreiben(PfadVerbinden(*l\Pfad, alt), PfadVerbinden(*l\Pfad, neu))
+    e = SysUmbenennenOhneUeberschreiben(PfadVerbinden(ordner, alt), PfadVerbinden(ordner, neu))
   EndIf
   If e
     DialogOffen = #True
@@ -862,9 +878,14 @@ Procedure AktionUmbenennen()
     DialogOffen = #False
   EndIf
   ; Markierung umziehen
-  If FindMapElement(*l\Korb(), PfadVerbinden(*l\Pfad, alt)) And e = 0
+  If FindMapElement(*l\Korb(), PfadVerbinden(ordner, alt)) And e = 0
     Protected altGr.q = *l\Korb()
-    DeleteMapElement(*l\Korb()) : *l\Korb(PfadVerbinden(*l\Pfad, neu)) = altGr
+    DeleteMapElement(*l\Korb()) : *l\Korb(PfadVerbinden(ordner, neu)) = altGr
+  EndIf
+  If e = 0 And *l\Suche <> ""
+    ForEach *l\Alle()
+      If *l\Alle()\VollPfad = voll : *l\Alle()\Name = neu : *l\Alle()\VollPfad = PfadVerbinden(ordner, neu) : EndIf
+    Next
   EndIf
   Gehe(Aktiv, *l\Pfad, IIfS(Bool(e = 0), neu, alt))
 EndProcedure
@@ -1007,6 +1028,13 @@ Procedure AktionPacken()
   If AktionAuswahl(q()) = 0 : ProcedureReturn : EndIf
   If ArcSperre(Seite(ziel)\Pfad) : ProcedureReturn : EndIf
   ForEach q() : If Not ArcEndung(q()) And ArcSperre(q()) Or ArcSperre(PfadEltern(q())) : ProcedureReturn : EndIf : Next
+  Protected NewMap namen.i()
+  ForEach q()                                            ; aus mehreren Ordnern: gleiche Namen überschrieben sich beim Auspacken
+    If FindMapElement(namen(), LCase(SysNFC(PfadName(q()))))
+      MeldungZeigen("Mehrere ausgewählte Einträge heißen „" + PfadName(q()) + "“. Bitte getrennt packen.", 6000) : ProcedureReturn
+    EndIf
+    namen(LCase(SysNFC(PfadName(q())))) = 1
+  Next
   FirstElement(q())
   name = IIfS(Bool(ListSize(q()) = 1), PfadName(q()), "Archiv") + ".zip"
   DialogOffen = #True
@@ -1049,6 +1077,7 @@ Procedure MeldungZeigen(text.s, ms.i = 4000)
 EndProcedure
 
 Declare KontextLetzteMerken(*a.Auftrag)
+Declare SiFertig(*a.Auftrag)
 Procedure AktionAuftragFertig(*a.Auftrag)
   Protected i, z.s = PfadNormal(*a\ZielOrdner)
   KontextLetzteMerken(*a)
@@ -1085,6 +1114,7 @@ Procedure AktionAuftragFertig(*a.Auftrag)
     Next
     FreiStarten(Seite(Aktiv)\Pfad)
   EndIf
+  SiFertig(*a)
 EndProcedure
 
 ; Beenden mit laufenden Aufträgen. Rückgabe #True = jetzt beenden.

@@ -1,5 +1,7 @@
 ﻿; Tests für einstellungen.pbi – nur in Wegwerf-Ordnern, nie echte Einstellungen (SIMPLINC_PB_CONFIG_DIR).
 XIncludeFile "../src/werkzeugkasten.pbi"
+XIncludeFile "../src/kern/pfade.pbi"
+XIncludeFile "../src/kern/verknuepfung.pbi"
 XIncludeFile "../src/kern/einstellungen.pbi"
 
 Global TestOrdner.s
