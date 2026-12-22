@@ -3794,6 +3794,11 @@ Procedure Verarbeite(ev.i)
               Beenden = #True
             EndIf
           EndIf
+        ElseIf Not Seite(0)\Laedt And Not Seite(1)\Laedt And Not Seite(2)\Laedt And Not GitWartet(0) And Not DsLaeuft And GetEnvironmentVariable("SIMPLINC_PB_FOTO_WERKZEUG") <> "" And FotoTakte < 2
+          FotoTakte + 1                                       ; Doku-Bild mit Werkzeugleiste („leiste“) oder Brief („brief“)
+          If FotoTakte = 1
+            If GetEnvironmentVariable("SIMPLINC_PB_FOTO_WERKZEUG") = "brief" : BrOeffnen() : Else : WzOeffnen(#Wz_Liste) : EndIf
+          EndIf
         ElseIf Not Seite(0)\Laedt And Not Seite(1)\Laedt And Not Seite(2)\Laedt And Not GitWartet(0) And Not DsLaeuft And GetEnvironmentVariable("SIMPLINC_PB_FOTO_VORSCHAU") <> ""
           VsOeffnen() : VsDateiZeigen(GetEnvironmentVariable("SIMPLINC_PB_FOTO_VORSCHAU"))
         ElseIf Not Seite(0)\Laedt And Not Seite(1)\Laedt And Not Seite(2)\Laedt And Not GitWartet(0) And Not DsLaeuft

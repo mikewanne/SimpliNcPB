@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Kleiner, schnell startender Zweispalten-Dateimanager in PureBasic 6.50 (C-Backend)</strong><br>
-  <em>Zwei oder drei Dateifenster · eingebaute Vorschau mit PDF-Zoom · Archive wie Ordner · Git-Stand · 4,0 MB groß</em>
+  <em>Zwei oder drei Dateifenster · Vorschau mit PDF-Zoom · Suche · Briefe · Umwandeln · Ordner vergleichen und sichern · 4,0 MB groß</em>
 </p>
 
 <p align="center">
@@ -36,7 +36,7 @@
 - 🚀 **Schneller Start:** Das Fenster ist im Mittel nach 0,25 s da, bei der Python-Version nach 0,49 s.
 - 🪶 **4,0 MB auf der Platte, 4 Dateien, keine mitgelieferten Bibliotheken.** Der Arbeitsspeicher ist nicht kleiner als bei der Python-Version (siehe unten).
 
-> **Stand 1.2.0:** läuft auf macOS mit Apple Silicon. Unter Linux gibt es eine erste Fassung: Sie übersetzt auf Zorin OS 18.2 (x86_64) und besteht dort alle Tests, ist im Alltag aber noch wenig erprobt. Das fertige Linux-Paket liegt unter [Releases](https://github.com/mikewanne/SimpliNcPB/releases).
+> **Stand 1.2.0:** läuft auf macOS mit Apple Silicon. Unter Linux gibt es eine erste Fassung: Sie übersetzt auf Zorin OS 18.2 (x86_64) und besteht dort alle Tests, ist im Alltag aber noch wenig erprobt. Das fertige Linux-Paket unter [Releases](https://github.com/mikewanne/SimpliNcPB/releases) ist noch **Version 0.5.7**; die Werkzeuge ab 0.6 gibt es bisher nur im Quelltext.
 
 ---
 
@@ -86,6 +86,18 @@ Die **Leertaste** (oder `F3`) zeigt die Datei unter dem Cursor: Bilder, PDF, Tex
 - **Öffnen, als Kopie speichern, drucken** direkt aus der Vorschau.
 
 ![SimpliNC PB Vorschau eines PDF](docs/screenshots/simplinc-pb-vorschau.png)
+
+---
+
+## Werkzeuge: Rechner, Briefe, Ordner vergleichen und sichern
+
+Der Knopf **Werkzeuge** blendet anstelle der Laufwerke eine Leiste ein. Unter „Ordner sichern“ genügt ein Klick auf den Namen; rechts steht, wann zuletzt gesichert wurde:
+
+![SimpliNC PB Werkzeugleiste mit Ordner sichern](docs/screenshots/simplinc-pb-werkzeuge.png)
+
+**Briefe** werden auf einem Blatt in den Maßen von DIN A4 geschrieben, links steht die Liste der vorhandenen Briefe (Beispieldaten):
+
+![SimpliNC PB Brief auf A4-Blatt](docs/screenshots/simplinc-pb-briefe.png)
 
 ---
 

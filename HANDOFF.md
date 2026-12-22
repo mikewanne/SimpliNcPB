@@ -79,5 +79,5 @@
 - **Blockers:** None. `UEBERGABE.md` intentionally retained (active refs in `simplinc_pb.pb`, `PLAN.md`, `FUNKTIONSLISTE.md`, Wiki `README.md`).
 
 ## Next
-1. Mike tries `0.6.0`–`1.2.0`; then release `v1.2.0` with the Linux package, only on his request (screenshots in the README are still from `0.5.x`).
+1. Mike tries `0.6.0`–`1.2.0`; then release `v1.2.0` with the Linux package, only on his request (update the README note that the Linux package is still `0.5.7`; screenshots: main window, tools, letters are from `1.2.0`, the others from `0.5.x`; `SIMPLINC_PB_FOTO_WERKZEUG=leiste|brief` photographs tools/letters).
 2. Open small idea: show RAM as "32/48 GB" instead of percent (not confirmed by Mike).
