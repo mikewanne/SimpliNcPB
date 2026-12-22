@@ -453,6 +453,37 @@ Procedure MacGemeinsam(beginn.i)
   If beginn : CocoaMessage(0, 0, "CATransaction begin") : Else : CocoaMessage(0, 0, "CATransaction commit") : EndIf
 EndProcedure
 
+; --- Schneller Start (22.12.2026) -------------------------------------------------------------------------------------
+; Bei jedem ResizeGadget eines CanvasGadgets holt PureBasic ein Ereignis ab. Dabei bearbeitet macOS auch wartende Anfragen
+; von Hilfsprogrammen mit Bedienungshilfen-Zugriff und lädt dafür rund 300 ms lang Bibliotheken – mitten im Aufbau, bevor
+; das Fenster zu sehen ist. Während des Aufbaus werden darum nur bereits vorliegende Ereignisse abgeholt (eigener Modus der
+; Ereignisschleife, ohne zu warten); die Anfragen kommen gleich nach dem Anzeigen dran.
+PrototypeC.i MacEreignisImp(self.i, cmd.i, maske.q, datum.i, modus.i, entnehmen.b)
+Global MacEreignisOriginal.MacEreignisImp
+Global MacAufbauLaeuft.i
+
+ProcedureC.i MacEreignisHolen(self.i, cmd.i, maske.q, datum.i, modus.i, entnehmen.b)
+  If MacAufbauLaeuft
+    datum = CocoaMessage(0, 0, "NSDate distantPast")
+    modus = CocoaMessage(0, 0, "NSString stringWithString:$", @"SimpliNCAufbau")
+  EndIf
+  ProcedureReturn MacEreignisOriginal(self, cmd, maske, datum, modus, entnehmen)
+EndProcedure
+
+Procedure MacAufbau(an.i)
+  Protected cls = MacObjectGetClass(CocoaMessage(0, 0, "NSApplication sharedApplication")), sel = MacSelRegister("nextEventMatchingMask:untilDate:inMode:dequeue:")
+  If cls = 0 Or Bool(an) = MacAufbauLaeuft : ProcedureReturn : EndIf
+  If an
+    MacEreignisOriginal = MacClassGetImplementation(cls, sel)
+    If MacEreignisOriginal = 0 : ProcedureReturn : EndIf
+    MacAufbauLaeuft = #True
+    MacClassReplaceMethod(cls, sel, @MacEreignisHolen(), "@@:Q@@c")
+  Else
+    MacAufbauLaeuft = #False
+    MacClassReplaceMethod(cls, sel, MacEreignisOriginal, "@@:Q@@c")          ; Normalbetrieb wieder ohne Umweg
+  EndIf
+EndProcedure
+
 ; Linke Maustaste gerade gedrückt?
 Procedure.i MacMausGedrueckt()
   ProcedureReturn Bool(CocoaMessage(0, 0, "NSEvent pressedMouseButtons") & 1)

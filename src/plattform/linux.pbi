@@ -37,6 +37,7 @@ Procedure SysTextEditor(pfad.s, programm.s = "")
   RunProgram(IIfS(Bool(programm = ""), "xdg-open", programm), PfadArg(pfad), "")
 EndProcedure
 
+Procedure MacAufbau(an.i) : EndProcedure
 Procedure MacGemeinsam(beginn.i) : EndProcedure
 Procedure MacJetztAnzeigen(fenster.i) : EndProcedure
 

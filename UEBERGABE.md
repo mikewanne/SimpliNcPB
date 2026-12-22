@@ -2,7 +2,7 @@
 
 **Für die nächste Instanz:** Diese Datei ist die vollständige Übergabe. Danach lesen: `FUNKTIONSLISTE.md` (Soll),
 `git log --oneline | head -20` (Ist) und das Wiki `~/Projects/Wissen/programmieren/purebasic/README.md`
-(Werkzeug `pb`, Fallen). Stand: **22.12.2026, Version 0.5.1**, letzter Bearbeiter Claude.
+(Werkzeug `pb`, Fallen). Stand: **22.12.2026, Version 0.5.2**, letzter Bearbeiter Claude.
 
 ## Auftrag (Mike, wörtlich)
 - 20.12.2026: „erstelle dafür ein Verzeichnis … und ich würde gerne diesen Dateimanager umgesetzt haben mit allen
@@ -46,7 +46,7 @@ und `STUFE2_ENTWURF.md`.
 - **Unit-Tests:** `for f in tests/test_*.pb; do pb test $f; done`. Das sind **204 Tests**: Motor 44, Archive 19, Einträge 18, Anordnung 15, Format 13, Tempo 13,
   Vorschau 13, Härtung 11, Einstellungen 9, Pfade 9, posix 9, Git 8, git-Aufruf 8, Ordnergrößen 8, Orte 6, Rauch 1. Alle laufen in
   Wegwerf-Ordnern; die Motor-Tests hängen kurz eine RAM-Disk ein.
-- **GUI-Selbsttest:** `./tests/selbsttest.sh`, 157 Prüfungen. Er baut die App und bedient sie selbst in einem Wegwerf-Ordner
+- **GUI-Selbsttest:** `./tests/selbsttest.sh`, 158 Prüfungen. Er baut die App und bedient sie selbst in einem Wegwerf-Ordner
   mit Wegwerf-Einstellungen: Navigation, Sortieren, Filter, Korb, Anordnung, Einstellungen, Cache, Kopieren, Konflikt,
   Verschieben, Papierkorb, Packen, Auspacken, automatisches Aktualisieren, keine Reste, Vorschau, Knöpfe, Symbole, Archive,
   Ziehen, Git-Stand, Ordnergrößen.
@@ -98,12 +98,13 @@ tests/                      PureUnit-Tests + selbsttest.sh
 FUNKTIONSLISTE.md           Soll: 475 Funktionen des Originals mit Fundstellen + Abgleich (Stand 0.3.0!)
 ```
 
-## Stand (0.5.1)
+## Stand (0.5.2)
 **Neu seit 0.4.23** (Selbsttest und Tests, nicht alles von Hand erprobt):
 - 0.4.24: selbst gezeichnete Knöpfe und Vektorsymbole (auch Seitenleiste).
 - 0.4.25: Datei- und Programmsymbole vom System, abschaltbar; ZIP, 7z, TAR, tar.gz, tar.bz2 mit Enter wie ein Ordner, nur lesend; herauskopieren, ansehen, öffnen; abschaltbar.
 - 0.4.26: beim Ziehen Zielrahmen und „Verschieben/Kopieren nach …“, Ordner springt nach 1 s auf; aus Archiven nur innerhalb der App ziehen.
 - 0.4.27: Git-Stand in der Fußzeile mit Menü (fetch, pull --ff-only, stash), abschaltbar; Ordnergrößen im Hintergrund, ab Werk aus.
+- 0.5.2: Start etwa doppelt so schnell (`MacAufbau` in `mac.pbi`): Bis das Fenster zu sehen ist, werden keine Anfragen von Hilfsprogrammen mit Bedienungshilfen-Zugriff bearbeitet.
 - 0.5.1: Vorschau mit Zoom-Knöpfen (−, +, Einpassen, Breite), Spreizen auf dem Trackpad, Cmd + Mausrad, seitlichem Rollen; Knopf „Eigenes Fenster“ / „Ins Hauptfenster“.
 - 0.5.0: Linux vorbereitet (`posix_linux.pbi`, `linux.pbi`). Dort **noch nie übersetzt**, nur die PureBasic-Syntax auf dem Mac geprüft.
 
@@ -255,3 +256,4 @@ Abschnitt 11 aktualisieren). Bekannt offen sind:
 - 20.12.2026 · Claude + Sonnet-Helfer · Interview, Plan mit DeepSeek-Prüfung, Kern-Bausteine mit Tests
 - 20.12.2026 · Claude · Ordner und Übergabe angelegt, Funktionsumfang von SimpliNC gesichtet (README, 10.133 Zeilen Python).
 - 22.12.2026 · Claude · 0.5.1 · Vorschau: Zoom-Knöpfe, Trackpad-Spreizen, Knopf für das eigene Fenster; README und Bilder erneuert (Fotomodus blendet Laufwerke und Dienste des Rechners aus).
+- 22.12.2026 · Claude · 0.5.2 · Start beschleunigt (0,57 → 0,24 s), Messwerte im README unter gleichen Bedingungen neu erhoben.

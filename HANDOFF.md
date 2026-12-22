@@ -1,7 +1,7 @@
 # HANDOFF — SimpliNcPB (`SimpliNC PB`)
 
-- **Date:** 2026-12-22 · **Version:** `0.5.1` · **Repo:** `https://github.com/mikewanne/SimpliNcPB` (MIT, public)
-- **Last request:** Mike (2026-12-22): PDF zoom, preview in its own window; then update GitHub (README, description) and push.
+- **Date:** 2026-12-22 · **Version:** `0.5.2` · **Repo:** `https://github.com/mikewanne/SimpliNcPB` (MIT, public)
+- **Last request:** Mike (2026-12-22): re-measure against the Python app under equal conditions, correct the README, optimise what is slow. Done.
 
 ## Goal & decisions
 - **Objective:** Native PureBasic 6.50 (C-backend, arm64) replacement for Python/PySide6 `SimpliNC` (~3.3 MB app, 0 external libs, ~3.5 ms redraw for 1,000 files), keeping new modules Linux-portable (Zorin OS / Ubuntu).
@@ -38,16 +38,17 @@
   - `0.4.27` (P6, P7): git state in footer + menu (fetch, `pull --ff-only`, stash with confirmation; `src/kern/git.pbi`, `gitlauf.pbi`, `src/ui/hintergrund.pbi`); background folder sizes (`src/kern/groessen.pbi`), **off by default** because macOS would ask for protected folders.
   - `0.5.0` (P9): `src/plattform/posix_linux.pbi` (stat via C, `renameat2`, xattr/times, GIO trash, GLib NFC) and `linux.pbi` (counterparts for `mac.pbi`).
   - `0.5.1`: preview zoom buttons in the footer (`VsKnopfMalen`, `#VsK_*`), `VsZoomen(neu, ax, ay)` keeps a point fixed, pinch via `MacLupeEinhaengen` (`magnifyWithEvent:`), Cmd/Ctrl + wheel, sideways scrolling (`MacRadX`); header button toggles `Einst\VorschauFenster` (`VsFensterWechseln`, keeps file and PDF page). Zoom is relative to "fit"; bitmaps are capped at 5000 px, beyond that a page gets softer. Doc photos: `FotoModus()` hides local drives and services, `SIMPLINC_PB_FOTO_VORSCHAU` photographs the preview.
+  - `0.5.2`: `MacAufbau()` (`mac.pbi`) keeps PureBasic's event fetch (runs on every canvas `ResizeGadget`) from serving accessibility clients until the window is visible; start 0.57 → 0.24 s (Python 0.49 s). Memory settles at ~126 MB; a transient ~250 MB peak also occurs in a five-line PureBasic canvas program, so it is not ours.
 - **Deliberate limits:** archives are never modified; no nested archives; RAR and tar.xz not browsable.
 - **Key files:** `simplinc_pb.pb`, `build.sh`, `src/kern/{orte,leser,auftraege,anordnung}.pbi`, `src/plattform/{mac,posix}.pbi`, `src/ui/{liste,seitenleiste,einstellungen_dialog,aktionen,dialoge}.pbi`, `tests/{selbsttest.sh,dialog_probe.pb,test_orte.pb}`.
-- **Git & deployment:** `0.4.24`–`0.5.1` committed together and pushed to `origin/main` on 2026-12-22 (Mike's request). Later commits/pushes only on request. Local `./SimpliNC PB.app` is `0.5.1`, ad-hoc signed.
+- **Git & deployment:** `0.4.24`–`0.5.2` committed and pushed to `origin/main` on 2026-12-22 (Mike's request). Later commits/pushes only on request. Local `./SimpliNC PB.app` is `0.5.2`, ad-hoc signed.
 
 ## Checks & blockers
-- **Verified (`0.5.1`, macOS):** all 204 PureUnit tests, `dialog_probe.pb` (ALLES OK), GUI self-test (157 checks) incl. archives, simulated dragging, git, folder sizes; photos of icons, archive view, drop frame, git footer and settings viewed. DeepSeek (`deepseek-flash`) reviewed archive + copy engine: verdict `block`, two findings, both handled (temp dir emptied while in use; partial listing cached on quit). The fixes had no second review.
+- **Verified (`0.5.2`, macOS):** all 204 PureUnit tests, `dialog_probe.pb` (ALLES OK), GUI self-test (158 checks) incl. archives, simulated dragging, git, folder sizes; photos of icons, archive view, drop frame, git footer and settings viewed. DeepSeek (`deepseek-flash`) reviewed archive + copy engine: verdict `block`, two findings, both handled (temp dir emptied while in use; partial listing cached on quit). The fixes had no second review.
 - **Unverified:** open/save/print dialogs and a real printout, header button clicks, real key presses/mouse in the preview (self-test calls the procedures), trackpad feel, image panning by mouse, settings tab labels (unreadable only in `MacFensterFoto` photos, presumably capture artefact), hung network drive, NAS; real pinch gesture (only a simulated event was tested), real mouse on new buttons and dragging incl. spring-loaded folders; git menu by hand, fetch/pull against a real server. **Linux never compiled**: only PureBasic syntax of the Linux branches was checked on the Mac, their C code not at all.
 - **Retained pitfalls (Wiki `PROBLEME.md`):** Canvas `DragFiles()` broken on macOS → native `NSDraggingSession` + `DragEventSent` reset; `NSTitlebarAccessoryViewController` white box → detach when idle; modal-in-modal `#D_Fenster` clash → `#EI_FrageFenster` + `CopyStructure` before live preview; `DialogName()` rejects `/` and `:` → `DialogEingabe()`.
 - **Blockers:** None. `UEBERGABE.md` intentionally retained (active refs in `simplinc_pb.pb`, `PLAN.md`, `FUNKTIONSLISTE.md`, Wiki `README.md`).
 
 ## Next
-1. Mike tries `0.5.1` with a real mouse: buttons, dragging, Enter on a ZIP, git menu.
+1. Mike tries `0.5.2` with a real mouse: buttons, dragging, Enter on a ZIP, git menu.
 2. Linux: install PureBasic there, run `tests/test_posix.pb` and `tests/test_auftraege.pb` first, then the app.

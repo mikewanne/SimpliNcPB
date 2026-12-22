@@ -3,7 +3,7 @@
 ; Ziel: genauer Ersatz für SimpliNC (nur macOS). Dateiaktionen laufen im Hintergrund (src/kern/auftraege.pbi).
 EnableExplicit
 
-#VERSION$ = "0.5.1"
+#VERSION$ = "0.5.2"
 #APPNAME$ = "SimpliNC PB"
 
 XIncludeFile "src/werkzeugkasten.pbi"
@@ -2387,6 +2387,9 @@ Procedure SelbsttestWeiter()
       Gehe(0, SelbsttestOrdner) : Gehe(1, SelbsttestOrdner + "/unter")
     Case 2
       Pruefe(Bool(*l\Fehler = ""), "Testordner gelesen")
+      CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+        Pruefe(Bool(MacEreignisOriginal And Not MacAufbauLaeuft And MacClassGetImplementation(MacObjectGetClass(CocoaMessage(0, 0, "NSApplication sharedApplication")), MacSelRegister("nextEventMatchingMask:untilDate:inMode:dequeue:")) = MacEreignisOriginal), "nach dem Start läuft die Ereignisschleife wieder unverändert")
+      CompilerEndIf
       Pruefe(Bool(*l\Anzahl = 1 + 1 + 1000 + 1), "Zeilen: .. + 1 Ordner + 1000 Dateien + Link (" + Str(*l\Anzahl) + ")")
       Pruefe(Bool(*l\Zeile(0)\Typ = #Typ_Hoch And *l\Zeile(1)\Typ = #Typ_Ordner), ".. oben, Ordner zuerst")
       Pruefe(Bool(*l\Zeile(2)\Name = "datei0001.txt" And *l\Zeile(11)\Name = "datei0010.txt"), "natürliche Sortierung")
@@ -2614,6 +2617,7 @@ Procedure Starten()
   If Not OpenWindow(#Fenster, IIfI(Bool(x = #PB_Ignore), 0, x), IIfI(Bool(y = #PB_Ignore), 0, y), MaxI(640, Einst\FensterB), MaxI(420, Einst\FensterH), #APPNAME$ + " " + #VERSION$, flags)
     End 1
   EndIf
+  MacAufbau(#True)                             ; bis das Fenster zu sehen ist: keine fremden Anfragen dazwischen
   WindowBounds(#Fenster, 560, 380, #PB_Ignore, #PB_Ignore)
   LeserFenster = #Fenster
   AuftragFenster = #Fenster
@@ -2736,6 +2740,7 @@ Procedure Starten()
   BindEvent(#PB_Event_SizeWindow, @GroesseGeaendert(), #Fenster)
   Anordnen()
   OrteNeu()
+  MacAufbau(#False)
   HideWindow(#Fenster, #False)
   If Not Selbsttest
     Gehe(0, Einst\PfadLinks)

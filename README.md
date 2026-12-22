@@ -29,26 +29,28 @@
 - 🌿 **Git-Stand** in der Fußzeile, 🎨 **fünf Farbschemata** plus System-Automatik, eigene Knöpfe und Symbole.
 - 🪶 **3,8 MB, 4 Dateien, keine fremden Bibliotheken.**
 
-> **Stand 0.5.1:** läuft auf macOS mit Apple Silicon. Linux ist vorbereitet, aber noch nie dort übersetzt.
+> **Stand 0.5.2:** läuft auf macOS mit Apple Silicon. Linux ist vorbereitet, aber noch nie dort übersetzt.
 
 ---
 
 ## Warum PureBasic statt Python / Qt oder Electron?
 
-**SimpliNC PB** ist der direkte native Nachbau des ursprünglich in Python/PySide6 geschriebenen Dateimanagers **SimpliNC** – mit identischem Funktionskonzept, gemessen auf demselben Apple-Silicon-Mac (macOS 27 arm64). Die App-Größe gilt für 0.5.1, die übrigen Werte wurden am 21.12.2026 mit 0.4.11 gemessen:
+**SimpliNC PB** ist der direkte native Nachbau des ursprünglich in Python/PySide6 geschriebenen Dateimanagers **SimpliNC** – mit identischem Funktionskonzept, gemessen auf demselben Apple-Silicon-Mac (macOS 27 arm64). Größe, Speicher, Start, Build und Zeichnen sind am 22.12.2026 mit 0.5.2 gemessen, der Kopierdurchsatz am 21.12.2026 mit 0.4.11:
 
 | Messwert (echte Messung auf Apple Silicon) | PureBasic 6.50 (`SimpliNC PB`) | Python / PySide6 (`SimpliNC`) | Vorteil |
 |---|---:|---:|---|
-| **Fertige App (.app-Bundle)** | **3,8 MB** (Binary 3,4 MB + Icon) | 96,78 MB (PyInstaller + Qt6) | **rund 25× kleiner** |
-| **Dateien im App-Bundle** | **4 Dateien** (0 fremde Libs) | 316 Dateien | **79× weniger Dateien** |
+| **Fertige App (.app-Bundle)** | **3,8 MB** (Binary 3,4 MB + Icon) | 101,5 MB (PyInstaller + Qt6) | **rund 27× kleiner** |
+| **Dateien im App-Bundle** | **4 Dateien** (0 fremde Libs) | 251 Dateien | **63× weniger Dateien** |
 | **Entwicklungsumgebung** | PureBasic.app (~85 MB) | `.venv` **1,2 GB** | **14× schlanker** |
-| **Speicherverbrauch (Physical Footprint)** | **99,3 MB** | 164,1 MB | **−40 % RAM** |
-| **Kaltstart bis sichtbares Fenster** | **0,05 – 0,24 s** | 0,45 – 0,59 s | **~3–5× schneller** |
-| **Komplett-Build (.app signiert)** | **0,59 s** (`pb check` < 0,3 s) | ~15 – 45 s (PyInstaller) | **bis 50× schneller** |
-| **Dateiliste zeichnen (1.000 Einträge)** | **3,3 ms** (~300 FPS, Retina) | Qt `QTableView` | **butterweich** |
+| **Speicherverbrauch (Physical Footprint, nach gut 20 s)** | 115–126 MB | 118–150 MB | etwa gleich |
+| **Start bis sichtbares Fenster** | **0,22 – 0,25 s** | 0,48 – 0,57 s | **rund 2× schneller** |
+| **Komplett-Build (.app signiert)** | **unter 1 s** | ~15 – 45 s (PyInstaller) | **deutlich schneller** |
+| **Dateiliste zeichnen (1.000 Einträge)** | **4,4 ms** (Retina) | Qt `QTableView` | nicht verglichen |
 | **Kopierdurchsatz (NVMe/SSD)** | **252 – 366 MB/s** (POSIX, kein GIL) | ~200 – 320 MB/s | **volle Disk-Speed** |
 
-> 📄 **Ausführlicher 3-seitiger Praxisvergleich (Programmieren, Größe, Geschwindigkeit, Portabilität) als PDF (Stand 0.4.11):**  
+> Je vier Starts im Wechsel, gleiche Ordner und gleiche Fenstergröße (1280 × 792), wiederholte Starts ohne Neustart des Macs. Gleich nach dem Start belegt die PureBasic-App für einige Sekunden rund 250 MB, weil macOS dann Grafikspeicher vorhält.
+
+> 📄 **Ausführlicher 3-seitiger Praxisvergleich (Programmieren, Größe, Geschwindigkeit, Portabilität) als PDF (Stand 0.4.11, Speicher- und Startwerte dort überholt):**  
 > **[docs/Vergleich-PureBasic-vs-Python.pdf](docs/Vergleich-PureBasic-vs-Python.pdf)**
 
 ---
@@ -110,7 +112,7 @@ Neben **Dunkel** (oben) und **System (hell/dunkel automatisch)** bringt SimpliNC
 
 PureBasic 6.50 übersetzt denselben Quelltext nativ für **macOS (arm64/x64)**, **Linux (x64/arm64, GTK3/Qt)** und **Windows (x64/x86)** – jeweils in eine einzelne, kleine, abhängigkeitsfreie Binärdatei (~3 MB).
 
-**SimpliNC PB** ist dafür in Schichten getrennt. **Stand 0.5.1: Linux ist vorbereitet, aber ungetestet** – der Linux-Teil wurde noch nie unter Linux übersetzt, geprüft ist nur die PureBasic-Syntax auf dem Mac. Eine Linux-App gibt es also noch nicht; zu Windows gibt es keine Vorbereitung.
+**SimpliNC PB** ist dafür in Schichten getrennt. **Stand 0.5.2: Linux ist vorbereitet, aber ungetestet** – der Linux-Teil wurde noch nie unter Linux übersetzt, geprüft ist nur die PureBasic-Syntax auf dem Mac. Eine Linux-App gibt es also noch nicht; zu Windows gibt es keine Vorbereitung.
 
 | Schicht | Ordner | Stand |
 |---|---|---|
@@ -141,7 +143,7 @@ PureBasic 6.50 übersetzt denselben Quelltext nativ für **macOS (arm64/x64)**, 
 Voraussetzung: **PureBasic 6.50** (`/Applications/PureBasic.app`) und Xcode Command Line Tools.
 
 ```bash
-# Fertige App bauen (inkl. Retina -da, Icon, Info.plist & ad-hoc Signatur → 0,59 s)
+# Fertige App bauen (inkl. Retina -da, Icon, Info.plist & ad-hoc Signatur, unter 1 s)
 ./build.sh
 
 # Starten
@@ -150,7 +152,7 @@ open "./SimpliNC PB.app"
 # Alle 204 PureUnit-Tests ausführen (laufen isoliert in Wegwerf-Ordnern)
 for f in tests/test_*.pb; do pb test "$f"; done
 
-# Vollständiger GUI-Selbsttest (157 Prüfungen)
+# Vollständiger GUI-Selbsttest (158 Prüfungen)
 ./tests/selbsttest.sh
 ```
 
