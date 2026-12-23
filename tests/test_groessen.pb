@@ -7,6 +7,7 @@ XIncludeFile "../src/kern/eintraege.pbi"
 XIncludeFile "../src/kern/orte.pbi"
 XIncludeFile "../src/kern/leser.pbi"
 XIncludeFile "../src/plattform/posix.pbi"
+XIncludeFile "../src/kern/cache.pbi"
 XIncludeFile "../src/kern/groessen.pbi"
 PureUnitOptions(ThreadOnly, MainCode)
 

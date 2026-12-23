@@ -218,6 +218,7 @@ EndProcedure
 ; „Kopieren 45 % · 120 MB/s · noch 20 s“ oder „3 von 10 · 45 % · noch 12:05 min“
 Procedure.s AktionKurztext(*a.Auftrag)
   Protected text.s = AktionArtText(*a\Art), t.s
+  If *a\Abbrechen : ProcedureReturn "Wird abgebrochen …" : EndIf
   If *a\Nummer : text = Str(*a\Nummer) + " von " + Str(*a\DateienGesamt) + " ·" : EndIf
   If *a\BytesGesamt > 0 Or *a\DateienGesamt > 0 : text + " " + Str(AktionProzent(*a)) + " %" : Else : text + " …" : EndIf
   t = AktionTempo(*a) : If t <> "" : text + " · " + t : EndIf
@@ -271,7 +272,7 @@ Procedure TitelPilleZeichnen(sofort.i = #False)
     modus = 3
     text = "✓ Fertig"
   Else
-    MacTitelleisteSichtbar(@MacPille, #False) : LastZeigen()
+    MacTitelleisteSichtbar(@MacPille, #False) : LastZeigen() : SichHinweisZeigen()
     ProcedureReturn
   EndIf
 
@@ -340,6 +341,7 @@ Procedure TitelPilleZeichnen(sofort.i = #False)
   ; Erst nach dem Zeichnen einhängen, damit nie ein unbemaltes weißes Canvas aufblitzt
   LastWeichen()
   MacTitelleisteSichtbar(@MacPille, #True)
+  SichHinweisZeigen()
 EndProcedure
 
 ; Titelleiste: Pfad bleibt sichtbar, Fortschritt erscheint als klickbare Pille rechts in der Titelleiste
@@ -495,6 +497,9 @@ Procedure AuftraegeFuellen(sofort.i = #False)
             statusText = "Vorbereiten …"
           EndIf
           statusFarbe = Farbe\Akzent : randFarbe = Farbe\Akzent : balkenFarbe = Farbe\Cursor
+          If *a\Abbrechen                                       ; auf langsamen Karten vergehen Sekunden, bis die halbe Datei weg ist (Mike, 23.12.2026)
+            statusText = "Wird abgebrochen …" : statusFarbe = Farbe\Gefahr : balkenFarbe = Farbe\TextGedimmt
+          EndIf
         Case #St_Wartet
           statusText = "Wartet in Warteschlange"
           statusFarbe = Farbe\Markiert : randFarbe = Farbe\Linie : balkenFarbe = Farbe\Markiert
@@ -518,7 +523,7 @@ Procedure AuftraegeFuellen(sofort.i = #False)
       Protected cy = y + Int(10 * S), ix = pad + Int(12 * S), iw = inhaltsB - Int(24 * S)
       ; Abbrechen-/Entfernen-Knopf direkt in der Karte (für laufende/wartende Aufträge)
       knopfB = 0
-      If aktiv
+      If aktiv And Not *a\Abbrechen
         DrawingFont(SchriftKlein\Id)
         knopfText = IIfS(Bool(*a\Status = #St_Wartet), "Entfernen", "Abbrechen")
         knopfB = TextWidth(knopfText) + Int(18 * S)
@@ -773,12 +778,12 @@ EndProcedure
 
 ; Stopp mit Rückfrage – gilt nur für die jetzt erfassten Kopier-/Verschiebeaufträge
 Procedure AktionStopp(*nur.Auftrag = 0)
-  Protected NewList ziel.i(), *a.Auftrag, text.s
+  Protected NewList ziel.i(), *a.Auftrag, text.s, sichern
   LockMutex(AuftragMutex)
   ForEach AuftragListe()
     *a = AuftragListe()
-    If (*a\Status = #St_Laeuft Or *a\Status = #St_Wartet) And (*nur = 0 Or *nur = *a)
-      AddElement(ziel()) : ziel() = *a
+    If (*a\Status = #St_Laeuft Or *a\Status = #St_Wartet) And Not *a\Abbrechen And (*nur = 0 Or *nur = *a)
+      AddElement(ziel()) : ziel() = *a : sichern + Bool(*a\Art = #Art_Sichern)
     EndIf
   Next
   UnlockMutex(AuftragMutex)
@@ -788,7 +793,11 @@ Procedure AktionStopp(*nur.Auftrag = 0)
   Else
     text = Str(ListSize(ziel())) + " Aufträge abbrechen?"
   EndIf
-  text + #LF$ + #LF$ + "Bereits fertig übertragene Dateien bleiben am Ziel. Die gerade halb geschriebene Datei wird entfernt, ihre Quelle bleibt erhalten."
+  If sichern = ListSize(ziel())
+    text + #LF$ + #LF$ + "Die angefangene Sicherung wird wieder entfernt. An deinen eigenen Dateien ändert sich nichts."
+  Else
+    text + #LF$ + #LF$ + "Bereits fertig übertragene Dateien bleiben am Ziel. Die gerade halb geschriebene Datei wird entfernt, ihre Quelle bleibt erhalten."
+  EndIf
   DialogOffen = #True
   If DialogWahl("Abbrechen?", text, "Abbrechen", "Weiterlaufen lassen") = 1
     ForEach ziel()
@@ -798,7 +807,20 @@ Procedure AktionStopp(*nur.Auftrag = 0)
     Next
   EndIf
   DialogOffen = #False
-  AktionTitel()
+  AktionTitel() : TitelPilleZeichnen(#True) : AuftraegeFuellen(#True)
+EndProcedure
+
+; Nach einem gewollten Abbruch steht im Auftragsfenster nichts Wichtiges mehr: zu damit, die Meldung kommt in der Fußzeile
+Procedure AuftraegeFensterNachAbbruch(*a.Auftrag)
+  Protected still, *x.Auftrag
+  If *a\Status <> #St_Abgebrochen Or Not IsWindow(#Fenster_Auftraege) Or AuftraegeAktiv() : ProcedureReturn : EndIf
+  LockMutex(AuftragMutex)
+  still = #True
+  ForEach AuftragListe()                                        ; Aufträge mit Problemen bleiben zu lesen
+    *x = AuftragListe() : If ListSize(*x\Probleme()) : still = #False : EndIf
+  Next
+  UnlockMutex(AuftragMutex)
+  If still : AuftraegeFensterSchliessen() : EndIf
 EndProcedure
 
 ; --- Meldungen mit OK-Knopf, die im Hintergrund entstehen (git, Sichern): Steht schon ein Dialog, warten sie, bis er zu ist ---
@@ -1168,6 +1190,7 @@ Procedure AktionAuftragFertig(*a.Auftrag)
     FreiStarten(Seite(Aktiv)\Pfad)
   EndIf
   SiFertig(*a)
+  AuftraegeFensterNachAbbruch(*a)
   *a\Gemeldet = #True                       ; ab hier darf „Erledigte ausblenden“ den Auftrag freigeben
 EndProcedure
 

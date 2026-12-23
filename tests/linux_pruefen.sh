@@ -1,4 +1,4 @@
-#!/bin/bash
+﻿#!/bin/bash
 # Prüft den Arbeitsstand vom Mac aus auf einem Linux-Rechner mit PureBasic, auf unsichtbaren Bildschirmen (xvfb).
 #   tests/linux_pruefen.sh alles            bauen, dann Unit-Tests, Selbsttest und Mausprobe gleichzeitig
 #   tests/linux_pruefen.sh bau|tests|selbsttest|maus     einzeln (maus2 = nur Auswerfen und Einrasten)
@@ -82,6 +82,11 @@ zieh 400 125 880 400 treffer                              # der Treffer steht in
 ist "Treffer der Suche ins andere Fenster gezogen" "$(ls $T/a/tief/unten | tr '\n' ' ')| $(ls $T/b | tr '\n' ' ')" "| eins.txt gesucht.txt "
 # Werkzeuge: Knopf, Taschenrechner mit Maus und Tasten, Programm hinzufügen und starten, Ampel anklicken
 xy 100 605; xdotool click 1; sleep 1; foto werkzeuge
+xy 60 80; xdotool click 1; sleep .5; foto wzzu; ist "Klick auf „Eingebaut“ klappt ein" "$(wert WerkzeugeZu)" 1
+xdotool click 1; sleep .5; ist "zweiter Klick klappt aus" "$(wert WerkzeugeZu)" 0
+rechts() { xdotool mousedown 3; sleep .1; xdotool mouseup 3; sleep .6; }      # so lange drückt ein Mensch; ein Klick ohne Dauer prüft das Menü nicht
+rechts; foto wzmenue; xy 95 100; xdotool click 1; sleep .6; foto wzaus; ist "Rechtsklick: Taschenrechner ausgeblendet" "$(wert WerkzeugeAus)" 1
+xy 60 80; rechts; xy 95 200; xdotool click 1; sleep .6; ist "„Alle anzeigen“ holt ihn zurück" "$(wert WerkzeugeAus)" 0
 xy 90 110; xdotool click 1; sleep .6; foto rechner
 xy 30 225; xdotool click 1; sleep .2; xdotool type "7,5*2="; sleep .5; foto gerechnet
 xy 100 102; xdotool click 1; sleep .4; ist "Taschenrechner: 7-Taste, dann 7,5*2= getippt" "$(grep "Werkzeug 8" $T/log | sed 's/.*Anzeige //')" "155"
@@ -93,7 +98,7 @@ ist "Programm hinzugefügt und per Klick gestartet" "$(cat $T/gestartet 2>/dev/n
 xy 60 688; xdotool click 1; sleep .5; ist "Klick auf die Ampel öffnet den Systemmonitor" "$(sed -n 2p $T/gestartet | grep -c /usr/bin/)" 1
 # Schalter der Ampel wirklich im Dialog klicken: aus und wieder an, geprüft wird die gespeicherte Einstellung
 ampel() { xy 660 481; xdotool click 1; sleep 1.2; W=$(xdotool search --name 'Einstellungen' | tail -1); xdotool windowfocus $W; eval "$(xdotool getwindowgeometry --shell $W | sed 's/^\([XY]\)=/D\1=/' | grep '^D')"
-  xdotool mousemove $((DX+495)) $((DY+30)) click 1; sleep .5; xdotool mousemove $((DX+59)) $((DY+290)) click 1; sleep .4; foto $1; xdotool mousemove $((DX+731)) $((DY+667)) click 1; sleep 1.2; foto $1-danach; }
+  xdotool mousemove $((DX+495)) $((DY+30)) click 1; sleep .5; xdotool mousemove $((DX+59)) $((DY+270)) click 1; sleep .4; foto $1; xdotool mousemove $((DX+731)) $((DY+719)) click 1; sleep 1.2; foto $1-danach; }
 ampel ampelaus; ist "Ampel im Dialog ausgeschaltet" "$(wert LastAnzeige)" 0
 ampel ampelan; ist "Ampel im Dialog eingeschaltet" "$(wert LastAnzeige)" 1
 # Umwandeln: Film mit 5.1-Ton und Bild markieren, Knopf der Mittelleiste, Fenster mit Return bestätigen
@@ -117,6 +122,8 @@ for i in $(seq 1 30); do ls $T/b/a\ 20*.zip >/dev/null 2>&1 && break; sleep .2; 
 ist "Ordner per Klick gesichert" "$(python3 -c "import zipfile,glob;z=zipfile.ZipFile(glob.glob('$T/b/a 20??-??-?? ??-??.zip')[0]);print(z.testzip(),z.read('a/neu.txt').decode(),len(z.namelist())==$(find $T/a | wc -l))" 2>&1 | tail -1)" "None neu True"
 ist "keine Zwischendatei übrig" "$(ls -A $T/b | grep -c '^\.')" 0
 xdotool key Escape; sleep .4
+ist "Hinweis „gesichert“ bleibt stehen" "$(wert SicherHinweis)" a; foto hinweis; xy 100 664; xdotool click 1; sleep .5
+ist "Klick auf den Hinweis bestätigt" "$(wert SicherHinweis)" ""
 # Briefe: über die Werkzeugleiste öffnen, tippen, mit Strg+S und Namen speichern, rechtsbündig per Knopf
 xy 100 605; xdotool click 1; sleep .6; foto brief1; xy 90 140; xdotool click 1; sleep 1; foto brief2
 xdotool type "Max Beispiel"; sleep .4; xdotool key ctrl+s; sleep 1; xdotool windowfocus $(xdotool search --name '^Speichern$' | tail -1); sleep .3; xdotool key ctrl+a; xdotool type "Probebrief"; sleep .3; foto brief3; xdotool key Return; sleep 1.2; foto brief4
@@ -125,7 +132,7 @@ ist "Formatdatei liegt versteckt daneben" "$(ls -A "$B" 2>/dev/null | LC_ALL=C s
 grep -E "Ablegen|DragFiles" $T/log | sed "s#$T#T#g"
 kill $p; wait $p 2>/dev/null; rm -rf $T
 E
-  for f in start leiste datei ende suchdialog esc suche treffer werkzeuge rechner gerechnet zurueck programme programm ampelaus ampelaus-danach ampelan ampelan-danach uw1 uw2 uw3 uw4 vgl1 vgl2 vgl3 sich1 sich2 sich3 brief1 brief2 brief3 brief4; do scp -q "$R:/tmp/spb-maus-$f.png" build/linux/; done
+  for f in start leiste datei ende suchdialog esc suche treffer werkzeuge wzzu wzmenue wzaus hinweis rechner gerechnet zurueck programme programm ampelaus ampelaus-danach ampelan ampelan-danach uw1 uw2 uw3 uw4 vgl1 vgl2 vgl3 sich1 sich2 sich3 brief1 brief2 brief3 brief4; do scp -q "$R:/tmp/spb-maus-$f.png" build/linux/; done
 }
 
 # Zweiter Durchgang mit eigenem Fenster: Auswurf-Symbol (nachgestellter USB-Stick, nur im Käfig vorhanden) und „Einrasten“

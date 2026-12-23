@@ -117,7 +117,7 @@ Procedure MacJetztAnzeigen(fenster.i) : EndProcedure
 Structure MacTitelTeil
   Sichtbar.i
 EndStructure
-Global MacPille.MacTitelTeil, MacLast.MacTitelTeil
+Global MacPille.MacTitelTeil, MacLast.MacTitelTeil, MacSicher.MacTitelTeil
 Procedure MacTitelleisteEinhaengen(*t.MacTitelTeil, fenster.i, gadget.i, breite.i) : EndProcedure
 Procedure.i MacFensterZuSehen(fenster.i) : ProcedureReturn Bool(GetWindowState(fenster) <> #PB_Window_Minimize) : EndProcedure
 Procedure MacTitelleisteBreite(*t.MacTitelTeil, gadget.i, breite.i) : EndProcedure

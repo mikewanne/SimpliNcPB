@@ -139,11 +139,33 @@ Procedure GroeTakt()
       If Not SeiteSichtbar(s) Or Seite(s)\Pfad = "" Or ArcIst(Seite(s)\Pfad) : Continue : EndIf
       For i = 0 To Seite(s)\Anzahl - 1
         If ListSize(wunsch()) >= 300 : Break 3 : EndIf
-        If Seite(s)\Zeile(i)\Typ <> #Typ_Ordner Or Bool(i >= Seite(s)\Oben And i <= Seite(s)\Oben + ListeSichtZeilen(@Seite(s))) = runde : Continue : EndIf
+        If (Seite(s)\Zeile(i)\Typ <> #Typ_Ordner And Not Seite(s)\Zeile(i)\App) Or Bool(i >= Seite(s)\Oben And i <= Seite(s)\Oben + ListeSichtZeilen(@Seite(s))) = runde : Continue : EndIf
         p = ListeEintragPfad(@Seite(s), @Seite(s)\Zeile(i))
         If GroeFehlt(p) And GroeErlaubt(p, home) : AddElement(wunsch()) : wunsch() = p : EndIf
       Next
     Next
   Next
   If sig <> letzte Or ListSize(wunsch()) : letzte = sig : GroeStarten(wunsch()) : EndIf
+EndProcedure
+
+; Nach dem Lesen eines Ordners, vor dem Zeichnen: gemerkte Größen holen
+Procedure GroessenHolen(s.i)
+  Protected i, e.s
+  If Not Einst\OrdnerGroessen Or Seite(s)\Suche <> "" Or ArcIst(Seite(s)\Pfad) : ProcedureReturn : EndIf
+  GroeVonPlatte(ListeOrdner(@Seite(s)))
+  For i = 0 To Seite(s)\Anzahl - 1                              ; Programme von macOS stehen in /Applications, liegen aber woanders
+    If Seite(s)\Zeile(i)\VollPfad <> "" : e = PfadEltern(Seite(s)\Zeile(i)\VollPfad) : GroeVonPlatte(e) : Break : EndIf
+  Next
+EndProcedure
+
+; Nach dem Zeichnen: Symbole der Programme weiter unten schon holen, damit beim Rollen nichts nachkommt (Mike, 23.12.2026)
+Procedure SymboleVorladen(s.i)
+  Protected i, n
+  If Not LEchteSymbole Or ArcIst(Seite(s)\Pfad) : ProcedureReturn : EndIf
+  For i = 0 To Seite(s)\Anzahl - 1
+    If Seite(s)\Zeile(i)\App
+      n + 1 : If n > #DS_VORLADEN : Break : EndIf
+      DsVorladen(ListeEintragPfad(@Seite(s), @Seite(s)\Zeile(i)))
+    EndIf
+  Next
 EndProcedure

@@ -2,10 +2,13 @@
 ; macOS: NSWorkspace. Je Endung ein Symbol (sofort, ohne Zugriff auf die Datei); Programme (.app) haben eigene Symbole,
 ; die ein Hintergrund-Thread aus dem Bündel liest – ein hängendes Netzlaufwerk hält so nie die Oberfläche an.
 ; Ordner zeichnet weiter die Liste selbst (Ordnerfarbe des Schemas). Andere Systeme: immer 0 = selbst zeichnen.
-; Braucht bild.pbi (SpBildMalenKlar) und leser.pbi (LeserZaehlen, LeserHalt, LeserFenster).
+; Braucht bild.pbi (SpBildMalenKlar), leser.pbi (LeserZaehlen, LeserHalt, LeserFenster), cache.pbi und posix.pbi.
+; Vorrat (Mike, 23.12.2026): Programmsymbole liegen als fertige Pixel im Zwischenspeicher. Sie erscheinen sofort, der Thread prüft danach,
+; ob sich das Programm geändert hat. Ein geöffneter Ordner lädt alle seine Programme vor, die sichtbaren zuerst.
 ;
 ;   DsBild(name, istApp, pfad, px)       PB-Bild (px × px Pixel) oder 0. Nur im Hauptthread.
 ;   DsNachholen()                      nach StopDrawing(): Fehlendes holen; #True = noch einmal zeichnen
+;   DsVorladen(pfad)                 Symbol eines Programms holen, das noch nicht im Bild ist, bzw. auf Update prüfen
 ;   DsFertig(*auftrag)                   bei #Ereignis_Dateisymbol: Bild übernehmen → danach Listen neu zeichnen
 EnableExplicit
 
@@ -13,16 +16,26 @@ Enumeration #PB_Event_FirstCustomValue + 60
   #Ereignis_Dateisymbol
 EndEnumeration
 
-#DS_HOECHSTENS = 400                  ; Bilder im Speicher (Retina 36×36 = 5 KB, zusammen höchstens 2 MB)
+#DS_HOECHSTENS = 600                  ; Bilder im Speicher (Retina 36×36 = 5 KB, zusammen rund 3 MB)
+#DS_VORLADEN = 250                    ; so viele Programme eines Ordners
+#DS_PRUEFEN_MS = 10000                ; dasselbe Programm höchstens so oft auf ein Update prüfen
 
 Structure DsAuftrag
   Schluessel.s
   Pfad.s
   Px.i
+  Marke.s                             ; Stand des Programms, zu dem das gezeigte Bild gehört; "" = es gibt noch keins
   *Daten                              ; px × px × 4, vormultipliziert BGRA; 0 = kein Symbol
+EndStructure
+Structure DsStand
+  Marke.s
+  Ms.q                                ; zuletzt geprüft
 EndStructure
 
 Global NewMap DsBilder.i()            ; Schlüssel → Bild (0 = gibt es nicht bzw. noch unterwegs)
+Global NewMap DsStaende.DsStand()     ; Schlüssel eines Programms → Stand
+Global DsPx.i                         ; zuletzt gezeichnete Größe eines Programmsymbols
+Global DsUmgebung.s                   ; macOS-Version und Aussehen der Symbole (hell, dunkel, getönt)
 Global NewList DsFehlt.DsAuftrag()    ; beim Zeichnen vermisst (nur Hauptthread)
 Global NewList DsWarten.DsAuftrag()   ; nur unter DsMutex
 Global DsMutex = CreateMutex()
@@ -60,8 +73,15 @@ CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
     ProcedureReturn *p
   EndProcedure
 
+  Procedure.s DsVorgabe(name.s)
+    Protected w = CocoaMessage(0, CocoaMessage(0, 0, "NSUserDefaults standardUserDefaults"), "stringForKey:$", @name), *u
+    If w : *u = CocoaMessage(0, w, "UTF8String") : EndIf
+    If *u : ProcedureReturn "." + PeekS(*u, -1, #PB_UTF8) : EndIf
+    ProcedureReturn "."
+  EndProcedure
+
   Procedure DsThread(leer.i)
-    Protected *a.DsAuftrag, pool
+    Protected *a.DsAuftrag, pool, marke.s
     Repeat
       LockMutex(DsMutex)
       If LeserHalt Or FirstElement(DsWarten()) = 0
@@ -73,9 +93,13 @@ CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
       CopyStructure(@DsWarten(), *a, DsAuftrag)
       DeleteElement(DsWarten())
       UnlockMutex(DsMutex)
+      marke = SysBuendelMarke(*a\Pfad) + "|" + DsUmgebung
+      If *a\Marke = marke : FreeStructure(*a) : Continue : EndIf          ; das gezeigte Bild stimmt noch
+      *a\Marke = marke
       pool = CocoaMessage(0, 0, "NSAutoreleasePool new")
       *a\Daten = DsPixel(CocoaMessage(0, CocoaMessage(0, 0, "NSWorkspace sharedWorkspace"), "iconForFile:$", @*a\Pfad), *a\Px)
       CocoaMessage(0, pool, "drain")
+      If *a\Daten : CacheSymbolSchreiben(*a\Schluessel, marke, *a\Daten, *a\Px * *a\Px * 4) : EndIf
       PostEvent(#Ereignis_Dateisymbol, LeserFenster, 0, 0, *a)
     ForEver
     LeserZaehlen(-1)
@@ -86,8 +110,44 @@ Procedure DsLeeren()
   ForEach DsBilder()
     If DsBilder() : FreeImage(DsBilder()) : EndIf
   Next
-  ClearMap(DsBilder())
+  ClearMap(DsBilder()) : ClearMap(DsStaende())
 EndProcedure
+
+CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+; Auftrag für den Thread. vorn = #True: steht er schon in der Schlange, rückt er vor; „neu“ = sonst hinzufügen
+Procedure DsEinreihen(*f.DsAuftrag, vorn.i, neu.i)
+  Protected da
+  LockMutex(DsMutex)
+  If vorn
+    ForEach DsWarten()
+      If DsWarten()\Schluessel = *f\Schluessel : MoveElement(DsWarten(), #PB_List_First) : da = #True : Break : EndIf
+    Next
+  EndIf
+  If neu And Not da
+    If vorn : ResetList(DsWarten()) : Else : LastElement(DsWarten()) : EndIf
+    AddElement(DsWarten()) : CopyStructure(*f, @DsWarten(), DsAuftrag)
+    If Not DsLaeuft
+      If DsUmgebung = "" : DsUmgebung = Str(OSVersion()) + DsVorgabe("AppleInterfaceStyle") + DsVorgabe("AppleIconAppearanceTheme") : EndIf
+      DsLaeuft = #True : LeserZaehlen(1)
+      If CreateThread(@DsThread(), 0) = 0 : DsLaeuft = #False : LeserZaehlen(-1) : ClearList(DsWarten()) : EndIf
+    EndIf
+  EndIf
+  UnlockMutex(DsMutex)
+EndProcedure
+
+; Bild aus dem Vorrat? Danach prüft der Thread, ob es noch stimmt.
+Procedure.i DsAusVorrat(*f.DsAuftrag)
+  Protected marke.String, *p = CacheSymbolLesen(*f\Schluessel, *f\Px * *f\Px * 4, @marke), bild
+  If *p = 0 : ProcedureReturn #False : EndIf
+  bild = DsAusDaten(*p, *f\Px) : FreeMemory(*p)
+  If bild = 0 : ProcedureReturn #False : EndIf
+  DsBilder(*f\Schluessel) = bild
+  DsStaende(*f\Schluessel)\Marke = marke\s : DsStaende()\Ms = ElapsedMilliseconds()
+  *f\Marke = marke\s
+  DsEinreihen(*f, #False, #True)
+  ProcedureReturn #True
+EndProcedure
+CompilerEndIf
 
 Procedure.s DsEndung(name.s)
   Protected e.s = LCase(GetExtensionPart(name))
@@ -107,9 +167,9 @@ Procedure.i DsBild(name.s, istApp.i, pfad.s, px.i)
     Protected s.s
     If px < 8 Or px > 256 : ProcedureReturn 0 : EndIf
     s = DsSchluessel(name, istApp, pfad, px)
-    If FindMapElement(DsBilder(), s)
-      If DsBilder() Or Not istApp : ProcedureReturn DsBilder() : EndIf
-    Else
+    If istApp : DsPx = px : EndIf
+    If FindMapElement(DsBilder(), s) And (DsBilder() Or Not istApp) : ProcedureReturn DsBilder() : EndIf
+    If FindMapElement(DsBilder(), s) = 0 Or DsLaeuft             ; unbekannt, oder unterwegs und jetzt im Bild: vorrücken lassen
       AddElement(DsFehlt())
       DsFehlt()\Schluessel = s : DsFehlt()\Px = px
       If istApp : DsFehlt()\Pfad = pfad : EndIf
@@ -123,22 +183,19 @@ EndProcedure
 Procedure.i DsNachholen()
   Protected neu = #False
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
-    Protected *p, pool, e.s, bild
+    Protected *p, pool, e.s, bild, weiter
     If ListSize(DsFehlt()) = 0 : ProcedureReturn #False : EndIf
     If MapSize(DsBilder()) >= #DS_HOECHSTENS : DsLeeren() : EndIf
     pool = CocoaMessage(0, 0, "NSAutoreleasePool new")
-    ForEach DsFehlt()
-      If FindMapElement(DsBilder(), DsFehlt()\Schluessel) : Continue : EndIf      ; mehrere Dateien mit derselben Endung
+    weiter = LastElement(DsFehlt())                               ; von unten nach oben: So steht die oberste Zeile am Ende ganz vorn
+    While weiter
+      If FindMapElement(DsBilder(), DsFehlt()\Schluessel)          ; mehrere Dateien mit derselben Endung, oder schon unterwegs
+        If DsBilder() = 0 And DsFehlt()\Pfad <> "" : DsEinreihen(@DsFehlt(), #True, #False) : EndIf
+        weiter = PreviousElement(DsFehlt()) : Continue
+      EndIf
       DsBilder(DsFehlt()\Schluessel) = 0
       If DsFehlt()\Pfad <> ""
-        LockMutex(DsMutex)
-        LastElement(DsWarten()) : AddElement(DsWarten())
-        CopyStructure(@DsFehlt(), @DsWarten(), DsAuftrag)
-        If Not DsLaeuft
-          DsLaeuft = #True : LeserZaehlen(1)
-          If CreateThread(@DsThread(), 0) = 0 : DsLaeuft = #False : LeserZaehlen(-1) : ClearList(DsWarten()) : EndIf
-        EndIf
-        UnlockMutex(DsMutex)
+        If DsAusVorrat(@DsFehlt()) : neu = #True : Else : DsEinreihen(@DsFehlt(), #True, #True) : EndIf
       Else
         e = Mid(DsFehlt()\Schluessel, Len(Str(DsFehlt()\Px)) + 2)
         If e = "" : e = "unbekannt" : EndIf                     ; leerer Text wäre hier ein Nullzeiger
@@ -148,19 +205,38 @@ Procedure.i DsNachholen()
           DsBilder(DsFehlt()\Schluessel) = bild : neu = #True
         EndIf
       EndIf
-    Next
+      weiter = PreviousElement(DsFehlt())
+    Wend
     ClearList(DsFehlt())
     CocoaMessage(0, pool, "drain")
   CompilerEndIf
   ProcedureReturn neu
 EndProcedure
 
+Procedure DsVorladen(pfad.s)
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    Protected f.DsAuftrag
+    If DsPx = 0 : ProcedureReturn : EndIf                          ; noch nie gezeichnet: Größe unbekannt
+    f\Px = DsPx : f\Pfad = pfad : f\Schluessel = DsSchluessel("", #True, pfad, DsPx)
+    If FindMapElement(DsBilder(), f\Schluessel)
+      If DsBilder() And FindMapElement(DsStaende(), f\Schluessel) And ElapsedMilliseconds() - DsStaende()\Ms > #DS_PRUEFEN_MS
+        DsStaende()\Ms = ElapsedMilliseconds() : f\Marke = DsStaende()\Marke : DsEinreihen(@f, #False, #True)
+      EndIf
+    ElseIf MapSize(DsBilder()) < #DS_HOECHSTENS
+      DsBilder(f\Schluessel) = 0
+      If Not DsAusVorrat(@f) : DsEinreihen(@f, #False, #True) : EndIf
+    EndIf
+  CompilerEndIf
+EndProcedure
+
 ; Rückgabe #True, wenn ein neues Bild da ist
 Procedure.i DsFertig(*a.DsAuftrag)
   Protected neu = #False
   If *a\Daten
-    If FindMapElement(DsBilder(), *a\Schluessel) And DsBilder() = 0          ; sonst inzwischen geleert
-      DsBilder(*a\Schluessel) = DsAusDaten(*a\Daten, *a\Px) : neu = #True
+    If FindMapElement(DsBilder(), *a\Schluessel)                             ; sonst inzwischen geleert
+      If DsBilder() : FreeImage(DsBilder()) : EndIf                          ; das Programm wurde aktualisiert
+      DsBilder() = DsAusDaten(*a\Daten, *a\Px) : neu = #True
+      DsStaende(*a\Schluessel)\Marke = *a\Marke : DsStaende()\Ms = ElapsedMilliseconds()
     EndIf
     FreeMemory(*a\Daten)
   EndIf

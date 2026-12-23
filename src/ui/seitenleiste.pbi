@@ -314,7 +314,7 @@ Procedure.i LeisteEreignis(*b.Seitenleiste, fenster.i, typ.i)
         If LeisteRausBei(*b, fenster, idx) : ProcedureReturn #LSA_Auswerfen : EndIf
         ProcedureReturn #LSA_Oeffnen
       EndIf
-    Case #PB_EventType_RightButtonDown
+    Case #MenueKlick
       my = LeisteMausY(*b, fenster)
       idx = LeisteTrefferBei(*b, my)
       If idx >= 0 And SelectElement(*b\TrefferPfad(), idx) And SelectElement(*b\TrefferName(), idx) And SelectElement(*b\TrefferGruppe(), idx)

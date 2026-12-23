@@ -104,8 +104,12 @@ Structure Einstellungen
   Suche.i                   ; Suche anbieten (Knopf, Menü, Cmd/Strg+F)
   SucheImText.i             ; letzter Stand des Hakens „auch im Text“
   Werkzeuge.i               ; Knopf „Werkzeuge“ in der Seitenleiste
+  WerkzeugeZu.i             ; zugeklappte Gruppen der Werkzeugleiste, Bit = #WzG_*
+  WerkzeugeAus.i            ; ausgeblendete eingebaute Werkzeuge, Bit = Nummer in der Leiste
   List Sicherungen.SicherJob()     ; Werkzeug „Ordner sichern“
   SicherGrenze.i            ; größter Ordner in GB (1 … 25)
+  SicherHinweis.s           ; Name des zuletzt gesicherten Ordners, bis der Hinweis angeklickt ist ("" = bestätigt)
+  SicherHinweisZeit.q       ; Ortszeit dazu
   List Programme.Verknuepfung()    ; eigene Programme in der Werkzeugleiste
   LastAnzeige.i             ; Ampel für Prozessor und Arbeitsspeicher
   BriefOrdner.s             ; "" = Dokumente/Briefe

@@ -334,3 +334,14 @@ Procedure.s SysNFC(text.s)
   ProcedureReturn ergebnis
 EndProcedure
 CompilerEndIf
+
+; Stand eines Programmbündels (.app): ändert sich mit jedem Update und mit einem eigenen Symbol. "" = kein Bündel. Nur im Thread rufen.
+Procedure.s SysBuendelMarke(pfad.s)
+  Protected st.SysStat, m.s, echt.s = pfad
+  If LCase(Right(pfad, 4)) <> ".app" Or Not SysInfo(pfad, @st) : ProcedureReturn "" : EndIf
+  If SysTyp(@st) = #SYS_S_IFLNK : echt = SysEchterPfad(pfad) : If echt = "" Or Not SysInfo(echt, @st) : ProcedureReturn "" : EndIf : EndIf
+  If SysTyp(@st) <> #SYS_S_IFDIR : ProcedureReturn "" : EndIf
+  m = Str(st\Ino) + "." + Str(st\MSek) + "." + Str(st\MNano)
+  If SysInfo(echt + "/Contents/Info.plist", @st) : m + "." + Str(st\Ino) + "." + Str(st\MSek) + "." + Str(st\Groesse) : EndIf
+  ProcedureReturn m
+EndProcedure

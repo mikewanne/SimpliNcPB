@@ -15,6 +15,16 @@ Global CacheMutex.i = CreateMutex()
 #Cache_LangsamMs = 300
 #Cache_MaxBytes = 100 * 1024 * 1024
 #Cache_MaxOrdner = 3000
+#Cache_MaxSymbole = 1000
+#Cache_MaxGroessen = 20000
+
+Structure CacheGroesse
+  Pfad.s
+  Marke.s                 ; Stand des Programmbündels beim Zählen, "" bei Ordnern
+  Bytes.q
+  Mehr.i
+  Alter.q                 ; Sekunden seit dem Zählen
+EndStructure
 
 Procedure.s CacheSql(text.s)
   ProcedureReturn "'" + ReplaceString(text, "'", "''") + "'"
@@ -41,9 +51,13 @@ Procedure.i CacheOeffnen(ordner.s = "")
   EndIf
   CacheDb = OpenDatabase(#PB_Any, CacheDatei, "", "", #PB_Database_SQLite)
   If CacheDb = 0 : ProcedureReturn #False : EndIf
-  DatabaseUpdate(CacheDb, "CREATE TABLE IF NOT EXISTS ordner (pfad TEXT PRIMARY KEY, zeit INTEGER, daten TEXT)")
   DatabaseUpdate(CacheDb, "PRAGMA journal_mode=WAL")
   DatabaseUpdate(CacheDb, "PRAGMA journal_size_limit=4194304")
+  DatabaseUpdate(CacheDb, "PRAGMA synchronous=NORMAL")          ; mit WAL sicher gegen Schäden; nach Stromausfall fehlt höchstens der letzte Eintrag, und der wird neu gelesen
+  DatabaseUpdate(CacheDb, "CREATE TABLE IF NOT EXISTS ordner (pfad TEXT PRIMARY KEY, zeit INTEGER, daten TEXT)")
+  DatabaseUpdate(CacheDb, "CREATE TABLE IF NOT EXISTS symbole (schluessel TEXT PRIMARY KEY, marke TEXT, zeit INTEGER, daten BLOB)")
+  DatabaseUpdate(CacheDb, "CREATE TABLE IF NOT EXISTS groessen (pfad TEXT PRIMARY KEY, eltern TEXT, marke TEXT, zeit INTEGER, bytes INTEGER, mehr INTEGER)")
+  DatabaseUpdate(CacheDb, "CREATE INDEX IF NOT EXISTS groessen_eltern ON groessen (eltern)")
   ProcedureReturn #True
 EndProcedure
 
@@ -111,4 +125,75 @@ EndProcedure
 ; Speichert den Ordner, wenn er groß oder langsam war; sonst wird ein alter Eintrag entfernt.
 Procedure CacheMerken(pfad.s, List e.Eintrag(), dauerMs.i)
   CacheSchreiben(pfad, CacheText(e(), dauerMs))
+EndProcedure
+
+; --- Programmsymbole (dateisymbole.pbi): fertige Pixel, damit sie beim nächsten Start sofort da sind -----------------------
+; Rückgabe: Speicher mit genau „bytes“ Bytes (gehört dem Aufrufer) oder 0. Wartet nie.
+Procedure.i CacheSymbolLesen(schluessel.s, bytes.i, *marke.String)
+  Protected *p = 0
+  If bytes <= 0 Or TryLockMutex(CacheMutex) = 0 : ProcedureReturn 0 : EndIf
+  If CacheDb
+    If DatabaseQuery(CacheDb, "SELECT marke, daten FROM symbole WHERE schluessel = " + CacheSql(schluessel))
+      If NextDatabaseRow(CacheDb)
+        *marke\s = GetDatabaseString(CacheDb, 0)
+        If DatabaseColumnSize(CacheDb, 1) = bytes
+          *p = AllocateMemory(bytes)
+          If *p And GetDatabaseBlob(CacheDb, 1, *p, bytes) = 0 : FreeMemory(*p) : *p = 0 : EndIf
+        EndIf
+      EndIf
+      FinishDatabaseQuery(CacheDb)
+    EndIf
+  EndIf
+  UnlockMutex(CacheMutex)
+  ProcedureReturn *p
+EndProcedure
+
+Procedure CacheSymbolSchreiben(schluessel.s, marke.s, *daten, bytes.i)
+  LockMutex(CacheMutex)
+  If CacheDb And *daten And bytes > 0
+    SetDatabaseBlob(CacheDb, 0, *daten, bytes)
+    DatabaseUpdate(CacheDb, "INSERT OR REPLACE INTO symbole (schluessel, marke, zeit, daten) VALUES (" + CacheSql(schluessel) + ", " + CacheSql(marke) + ", " + Str(Date()) + ", ?)")
+    DatabaseUpdate(CacheDb, "DELETE FROM symbole WHERE schluessel IN (SELECT schluessel FROM symbole ORDER BY zeit DESC LIMIT -1 OFFSET " + Str(#Cache_MaxSymbole) + ")")
+  EndIf
+  UnlockMutex(CacheMutex)
+EndProcedure
+
+; --- Größen von Ordnern und Programmen (groessen.pbi) --------------------------------------------------------------------
+Procedure CacheGroesseSchreiben(pfad.s, marke.s, bytes.q, mehr.i)
+  LockMutex(CacheMutex)
+  If CacheDb
+    DatabaseUpdate(CacheDb, "INSERT OR REPLACE INTO groessen (pfad, eltern, marke, zeit, bytes, mehr) VALUES (" + CacheSql(pfad) + ", " + CacheSql(PfadEltern(pfad)) + ", " + CacheSql(marke) + ", " + Str(Date()) + ", " + Str(bytes) + ", " + Str(Bool(mehr)) + ")")
+    DatabaseUpdate(CacheDb, "DELETE FROM groessen WHERE pfad IN (SELECT pfad FROM groessen ORDER BY zeit DESC LIMIT -1 OFFSET " + Str(#Cache_MaxGroessen) + ")")
+  EndIf
+  UnlockMutex(CacheMutex)
+EndProcedure
+
+; Alle gemerkten Größen direkt unter „eltern“ (oder nur die von „pfad“). warten = #False: nie auf einen Schreiber warten (Hauptthread)
+Procedure.i CacheGroessenLesen(eltern.s, List g.CacheGroesse(), warten.i = #False, pfad.s = "")
+  Protected jetzt.q = Date(), bed.s = "eltern = " + CacheSql(eltern)
+  ClearList(g())
+  If pfad <> "" : bed = "pfad = " + CacheSql(pfad) : EndIf
+  If warten : LockMutex(CacheMutex) : ElseIf TryLockMutex(CacheMutex) = 0 : ProcedureReturn #False : EndIf
+  If CacheDb
+    If DatabaseQuery(CacheDb, "SELECT pfad, marke, bytes, mehr, zeit FROM groessen WHERE " + bed)
+      While NextDatabaseRow(CacheDb)
+        AddElement(g())
+        g()\Pfad = GetDatabaseString(CacheDb, 0) : g()\Marke = GetDatabaseString(CacheDb, 1)
+        g()\Bytes = GetDatabaseQuad(CacheDb, 2) : g()\Mehr = GetDatabaseLong(CacheDb, 3) : g()\Alter = jetzt - GetDatabaseQuad(CacheDb, 4)
+        If g()\Alter < 0 : g()\Alter = 1 << 30 : EndIf          ; Uhr wurde zurückgestellt: als alt behandeln
+      Wend
+      FinishDatabaseQuery(CacheDb)
+    EndIf
+  EndIf
+  UnlockMutex(CacheMutex)
+  ProcedureReturn Bool(ListSize(g()) > 0)
+EndProcedure
+
+; „Aktualisieren“: alles unter diesem Ordner vergessen
+Procedure CacheGroessenWeg(ordner.s)
+  Protected k.s = PfadNormal(ordner)
+  If k <> "/" : k + "/" : EndIf
+  LockMutex(CacheMutex)
+  If CacheDb : DatabaseUpdate(CacheDb, "DELETE FROM groessen WHERE pfad >= " + CacheSql(k) + " AND pfad < " + CacheSql(Left(k, Len(k) - 1) + "0")) : EndIf    ; „0“ folgt auf „/“
+  UnlockMutex(CacheMutex)
 EndProcedure

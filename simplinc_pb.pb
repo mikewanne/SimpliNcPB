@@ -3,7 +3,7 @@
 ; Ziel: genauer Ersatz für SimpliNC (nur macOS). Dateiaktionen laufen im Hintergrund (src/kern/auftraege.pbi).
 EnableExplicit
 
-#VERSION$ = "1.2.1"
+#VERSION$ = "1.2.2"
 #APPNAME$ = "SimpliNC PB"
 
 XIncludeFile "src/werkzeugkasten.pbi"
@@ -94,6 +94,7 @@ Enumeration Gadgets
   #G_RechnerFenster
   #G_Last
   #G_TitelFortschritt
+  #G_SicherHinweis
   #G_PfadEingabe
   #G_LeisteGriff
   ; Einstellungsfenster
@@ -173,6 +174,10 @@ Enumeration MenuePunkte 100
   #MP_WzStarten
   #MP_WzHoch
   #MP_WzRunter
+  #MP_WzTeil1
+  #MP_WzTeil2
+  #MP_WzTeil3
+  #MP_WzTeilAlle
   #MP_WzWeg
   #MP_Briefe
   #MP_BrUmbenennen
@@ -560,6 +565,7 @@ Declare GitVergessen(s.i)
 Global Dim CursorZeigen.i(2)
 ; zeigen: Die Zeile cursorName nach dem Laden ins Bild holen (neu angelegt, umbenannt). Das automatische Aktualisieren
 ; ruft mit #False – dort bleibt die Rollposition stehen.
+Declare GroessenHolen(s.i)
 Declare SucheVergessen(s.i)
 Declare SucheAuffrischen(s.i, cursorName.s)
 Declare.i SucheKennt(s.i, name.s)
@@ -602,6 +608,7 @@ Procedure Gehe(s.i, pfad.s, cursorName.s = "", zeigen.i = #True)
     EndIf
     schnapp\Seite = s : schnapp\Pfad = pfad : schnapp\Nummer = LeserNummer(s)
     ListeUebernehmen(@Seite(s), @schnapp, cursorName)
+    GroessenHolen(s)
     If CursorZeigen(s) : ListeCursorZeigen(@Seite(s)) : EndIf
     Seite(s)\Laedt = #True
   EndIf
@@ -714,9 +721,11 @@ EndProcedure
 Global EreignisProtokoll.i = Bool(GetEnvironmentVariable("SIMPLINC_PB_EREIGNISSE") = "1")
 Declare LastZeigen()
 Declare LastWeichen()
+Declare SichHinweisZeigen()
 XIncludeFile "src/ui/aktionen.pbi"
 XIncludeFile "src/ui/vorschau.pbi"
 XIncludeFile "src/ui/lastanzeige.pbi"
+XIncludeFile "src/ui/sicherhinweis.pbi"
 XIncludeFile "src/ui/werkzeuge.pbi"
 XIncludeFile "src/ui/briefe.pbi"
 
@@ -921,8 +930,10 @@ Procedure AnordnenInnen()
     lz = IIfI(Einst\LastAnzeige, #LastZeileH, 0)
     HideGadget(#G_Last, Bool(lb = 0 Or lz = 0))
     If lb And lz : ResizeGadget(#G_Last, 0, fh - lz, lb, lz) : LastZeichnen() : EndIf
+    HideGadget(#G_SicherHinweis, Bool(lb = 0 Or Not SichHinweisDa()))
+    If lb And SichHinweisDa() : lz + #LastZeileH : ResizeGadget(#G_SicherHinweis, 0, fh - lz, lb, #LastZeileH) : SichHinweisZeichnen(lb) : EndIf
   CompilerEndIf
-  HideGadget(#G_Leiste, zu) : HideGadget(#G_Filter, zu) : HideGadget(#G_Frei, zu) : HideGadget(#G_LeisteGriff, Bool(lb = 0))
+  HideGadget(#G_Leiste, zu) : HideGadget(#G_Filter, zu) : HideGadget(#G_Frei, Bool(zu Or Einst\ZeigeFusszeilen Or Einst\FreiAnzeige <> "sidebar")) : HideGadget(#G_LeisteGriff, Bool(lb = 0))
   HideGadget(#G_WzKnopf, Bool(lb = 0 Or WzHaupt\Modus Or wk = 0)) : HideGadget(#G_Werkzeuge, Bool(WzHaupt\Modus = #Wz_Aus))
   If zu : HideGadget(#G_FilterTipp, #True) : EndIf
   If lb
@@ -1108,6 +1119,7 @@ EndProcedure
 
 Procedure GroesseGeaendert()
   Anordnen()
+  SichHinweisZeigen()                                       ; schmales Fenster: kürzerer Text
 EndProcedure
 
 ; --- Thema / Einstellungen -------------------------------------------------------------------------------------------
@@ -2019,7 +2031,9 @@ Procedure OrdnerGelesen(*a.LeseAuftrag)
     If CursorZeigen(s) : ListeCursorZeigen(@Seite(s)) : CursorZeigen(s) = #False : EndIf
     SigBasis(s) = *a\Signatur                      ; Signatur aus demselben Lauf = Basis (Original K-83)
     Ausstehend(s) = ""
+    GroessenHolen(s)
     ListeZeichnen(@Seite(s))
+    SymboleVorladen(s)
     StapelhoehenNachziehen()
     If Seite(s)\Suche = "" : GitAbfragen(s) : EndIf
   EndIf
@@ -2643,6 +2657,7 @@ Procedure SelbsttestLupe()
 EndProcedure
 
 Procedure SelbsttestVorschau(schritt.i, d.s)
+  Protected NewList gem.CacheGroesse()
   Protected ga.String, gf.String
   Protected kf, kr, ki
   Protected v.s = d + "/vorschau", f, i, b, t.s
@@ -2904,6 +2919,8 @@ Procedure SelbsttestVorschau(schritt.i, d.s)
         If CreateFile(0, d + "/projekt/neu.txt") : CloseFile(0) : EndIf
         CreateDirectory(d + "/projekt/leer")
       EndIf
+      CreateDirectory(d + "/Probe.app") : CreateDirectory(d + "/Probe.app/Contents")
+      If CreateFile(0, d + "/Probe.app/Contents/Info.plist") : WriteString(0, Space(1234)) : CloseFile(0) : EndIf
       Gehe(0, d + "/projekt/leer") : Gehe(1, d)
     Case 33
       If GitProgramm() <> ""
@@ -2927,7 +2944,16 @@ Procedure SelbsttestVorschau(schritt.i, d.s)
       GroeWarten = ElapsedMilliseconds() + 9000
     Case 36
       Pruefe(Bool(GroeLesen(d + "/unter", @i) = 1 And i = 0), "Ordnergröße im Hintergrund gezählt (unter: " + Str(GroeLesen(d + "/unter", @i)) + " Bytes)")
+      Pruefe(Bool(GroeLesen(d + "/Probe.app", @i) = 1234 And i = 0), "Programmgröße gezählt (" + Str(GroeLesen(d + "/Probe.app", @i)) + " Bytes)")
+      Pruefe(CacheGroessenLesen("", gem(), #True, d + "/Probe.app"), "und auf der Platte gemerkt")
       ListenZeichnen() : SelbsttestVsFoto(19)
+      CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+        t = DsSchluessel("Probe.app", #True, d + "/Probe.app", DsPx) : DsLeeren()
+        DsBild("Probe.app", #True, d + "/Probe.app", DsPx) : DsNachholen()
+        Pruefe(Bool(DsPx > 0 And DsBilder(t) <> 0), "Programmsymbol kommt sofort aus dem Vorrat, ohne Warten")
+        ListenZeichnen()
+      CompilerEndIf
+      DeleteDirectory(d + "/Probe.app", "", #PB_FileSystem_Recursive | #PB_FileSystem_Force)
       Einst\OrdnerGroessen = #False : LOrdnerGroessen = #False
       Gehe(0, d) : Gehe(1, d + "/unter")
   EndSelect
@@ -3095,6 +3121,12 @@ Procedure SelbsttestSichern(schritt.i, d.s)                   ; „Ordner sicher
       Gehe(Aktiv, q) : Gehe(ZielSeite(Aktiv), z)
     Case 2
       WzOeffnen(#Wz_Liste) : SiAntwort = "ja"
+      i = ListSize(WzHaupt\Feld()) : SelbsttestWzKlick(@WzHaupt, #WzA_Klappen, Str(#WzG_Eingebaut))
+      Pruefe(Bool(ListSize(WzHaupt\Feld()) = i - #WzEingebaute And Not SelbsttestWzKlick(@WzHaupt, #WzA_Vergleichen)), "Klick auf „Eingebaut“ klappt die Gruppe zu")
+      SelbsttestWzKlick(@WzHaupt, #WzA_Klappen, Str(#WzG_Eingebaut)) : Pruefe(Bool(ListSize(WzHaupt\Feld()) = i And Einst\WerkzeugeZu = 0), "und wieder auf")
+      WzMenue(#MP_WzTeil2) : Pruefe(Bool(ListSize(WzHaupt\Feld()) = i - 1 And Not SelbsttestWzKlick(@WzHaupt, #WzA_Briefe)), "ein einzelnes Werkzeug ausgeblendet")
+      WzMenue(#MP_WzTeilAlle) : Pruefe(Bool(ListSize(WzHaupt\Feld()) = i And Einst\WerkzeugeAus = 0), "„Alle anzeigen“ holt es zurück")
+      Pruefe(Bool(ThemaKontrast(Farbe\Werkzeug, Farbe\Leiste) > 1.1), "Werkzeugleiste hat eine andere Farbe als die Ordner")
       Pruefe(SelbsttestWzKlick(@WzHaupt, #WzA_SichernNeu), "Werkzeugleiste zeigt „Neuer Job …“") : SiNeu()
       Pruefe(Bool(ListSize(Einst\Sicherungen()) = 1 And FirstElement(Einst\Sicherungen()) And Einst\Sicherungen()\Name = "quelle" And Einst\Sicherungen()\Quelle = q And Einst\Sicherungen()\Ziel = z), "Vorschlag: aktives Fenster ins andere")
       SiNeu() : Pruefe(Bool(ListSize(Einst\Sicherungen()) = 2), "zweiter Job")
@@ -3104,10 +3136,29 @@ Procedure SelbsttestSichern(schritt.i, d.s)                   ; „Ordner sicher
       FirstElement(Einst\Sicherungen()) : id = Einst\Sicherungen()\Id : SichStaende(z, id, n())
       Pruefe(Bool(ListSize(n()) = 1 And FindString(SiLetzte, "ist gesichert")), "Sicherung liegt im Ziel: " + SiLetzte)
       Pruefe(Bool(Einst\Sicherungen()\Zuletzt > 0 And SiStandText(@Einst\Sicherungen()) = "heute"), "Leiste zeigt „heute“")
-      WzZeichnen() : SelbsttestVsFoto(41) : SiStarten(id)                             ; dieselbe Minute: darf nichts anfassen
+      Pruefe(Bool(Einst\SicherHinweis = "quelle" And Date() - Einst\SicherHinweisZeit < 60 And SichHinweisDa()), "Hinweis „gesichert“ steht da und bleibt")
+      CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+        Pruefe(MacSicher\Sichtbar, "in der Titelleiste")
+      CompilerElse
+        Pruefe(Bool(GadgetHeight(#G_SicherHinweis) > 12 And GadgetY(#G_SicherHinweis) + GadgetHeight(#G_SicherHinweis) <= WindowHeight(#Fenster) - MenuHeight()), "unten in der Seitenleiste")
+      CompilerEndIf
+      WzZeichnen() : SelbsttestVsFoto(41)
+      SichHinweisEreignis(#PB_EventType_LeftClick) : Pruefe(Bool(Einst\SicherHinweis = "" And Not SichHinweisDa() And Not MacSicher\Sichtbar), "Klick bestätigt: Hinweis ist weg")
+      SiLetzte = "" : SiStarten(id)                             ; dieselbe Minute: darf nichts anfassen
     Case 6
       FirstElement(Einst\Sicherungen()) : SichStaende(z, Einst\Sicherungen()\Id, n())
       Pruefe(Bool(ListSize(n()) >= 1 And ListSize(n()) <= 2 And SelbsttestReste(z) = 0), "noch einmal in derselben Minute: nichts verloren, kein Rest (" + SiLetzte + ")")
+      Pruefe(Bool(Bool(Einst\SicherHinweis <> "") = Bool(FindString(SiLetzte, "ist gesichert") > 0)), "neuer Hinweis nur nach einer fertigen Sicherung")
+      Einst\SicherHinweis = "" : SichHinweisNeu()
+      ; Abbrechen: sofort zu sehen, danach geht das Auftragsfenster von selbst zu
+      AuftraegeErledigteEntfernen() : AuftraegeFensterOeffnen(#False)
+      Protected *ab.Auftrag = AllocateStructure(Auftrag)
+      *ab\Art = #Art_Sichern : *ab\Status = #St_Laeuft : *ab\BytesGesamt = 100 : *ab\BytesFertig = 40
+      Pruefe(Bool(FindString(AktionKurztext(*ab), "40 %")), "laufende Sicherung zeigt den Stand (" + AktionKurztext(*ab) + ")")
+      *ab\Abbrechen = #True : Pruefe(Bool(AktionKurztext(*ab) = "Wird abgebrochen …"), "nach dem Abbrechen steht das sofort da")
+      AuftraegeFensterNachAbbruch(*ab) : Pruefe(Bool(IsWindow(#Fenster_Auftraege) <> 0), "das Fenster bleibt, bis der Auftrag wirklich zu Ende ist")
+      *ab\Status = #St_Abgebrochen : AuftraegeFensterNachAbbruch(*ab) : Pruefe(Bool(IsWindow(#Fenster_Auftraege) = 0), "danach geht es von selbst zu")
+      FreeStructure(*ab)
       ClearList(Einst\Sicherungen()) : WzSchliessen() : Gehe(ZielSeite(Aktiv), d) : Gehe(Aktiv, d)
   EndSelect
 EndProcedure
@@ -3265,10 +3316,15 @@ Procedure SelbsttestWerkzeuge(schritt.i, d.s)
       CompilerElse
         LastDa = #True : LastZeichnen() : LastZeigen()
         Pruefe(Bool(MacLast\Sichtbar), "Ampel steht in der Titelleiste")
+        Protected o.NSPoint, p1.NSPoint, p2.NSPoint
+        Einst\SicherHinweis = "Probe" : Einst\SicherHinweisZeit = Date() : SichHinweisZeigen() : MacJetztAnzeigen(#Fenster)
+        CocoaMessage(@p1, MacSicher\Wrap, "convertPoint:@", @o, "toView:", 0) : CocoaMessage(@p2, MacLast\Wrap, "convertPoint:@", @o, "toView:", 0)
+        Pruefe(Bool(MacSicher\Sichtbar And p1\x > 100 And p1\x + MacSicher\Breite <= p2\x), "Hinweis „gesichert“ steht links neben der Ampel (" + Str(p1\x) + " vor " + Str(p2\x) + ")")
       CompilerEndIf
       SelbsttestVsFoto(33)
       Einst\LastAnzeige = #False : Anordnen() : LastTakt()
       Pruefe(Bool(Not MacLast\Sichtbar), "und verschwindet beim Abschalten")
+      Einst\SicherHinweis = "" : SichHinweisNeu()
     Case 5
       Einst\Werkzeuge = #False : Anordnen() : i = GadgetHeight(#G_Leiste) : WzOeffnen(#Wz_Liste)
       Pruefe(Bool(WzHaupt\Modus = 0 And FindString(Meldung, "ausgeschaltet")), "Werkzeuge abgeschaltet")
@@ -3288,7 +3344,7 @@ Procedure SelbsttestWeiter()
   If Seite(0)\Laedt Or Seite(1)\Laedt Or Seite(2)\Laedt Or AuftraegeAktiv() > 0 : ProcedureReturn : EndIf
   If Seite(0)\SucheLaeuft Or Seite(1)\SucheLaeuft Or SuchePruefend() Or WzPrueft : ProcedureReturn : EndIf
   If VsKopien Or DsLaeuft Or GitWartet(0) Or GitWartet(1) Or GitWartet(2) Or GitAktion : ProcedureReturn : EndIf
-  If GroeWarten > ElapsedMilliseconds() And GroeFehlt(d + "/unter") : ProcedureReturn : EndIf
+  If GroeWarten > ElapsedMilliseconds() And (GroeFehlt(d + "/unter") Or GroeFehlt(d + "/Probe.app")) : ProcedureReturn : EndIf
   If VsOffen() And VsPfad <> "" And (Not VsFertig Or VsWunsch Or VsLaufend) : ProcedureReturn : EndIf
   SelbsttestSchritt + 1
   Select SelbsttestSchritt
@@ -3600,11 +3656,14 @@ Procedure Starten()
   WzNeu()
   CanvasGadget(#G_TitelFortschritt, 0, 0, 260, 22)
   GadgetToolTip(#G_TitelFortschritt, "Aufträge & Fortschritt anzeigen (klicken)")
+  CanvasGadget(#G_SicherHinweis, 0, 0, 260, 22) : HideGadget(#G_SicherHinweis, #True)
+  SetGadgetAttribute(#G_SicherHinweis, #PB_Canvas_Cursor, #PB_Cursor_Hand)
   StringGadget(#G_PfadEingabe, 0, 0, 100, 22, "")
   HideGadget(#G_PfadEingabe, #True)
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
     MacTitelleisteEinhaengen(@MacPille, #Fenster, #G_TitelFortschritt, 260)
     MacTitelleisteEinhaengen(@MacLast, #Fenster, #G_Last, 150)
+    MacTitelleisteEinhaengen(@MacSicher, #Fenster, #G_SicherHinweis, 260)
   CompilerElse
     HideGadget(#G_TitelFortschritt, #True)
   CompilerEndIf
@@ -4007,6 +4066,7 @@ Procedure Verarbeite(ev.i)
             Case #G_WzKnopf : WzOeffnen(#Wz_Liste)
             Case #G_Werkzeuge : WzEreignis(@WzHaupt, typ)
             Case #G_Last : LastEreignis(typ)
+            Case #G_SicherHinweis : SichHinweisEreignis(typ)
             Case #G_TitelFortschritt : TitelPilleEreignis(typ)
             Case #G_PfadEingabe
               If typ = #PB_EventType_LostFocus : PfadEingabeSchliessen() : EndIf

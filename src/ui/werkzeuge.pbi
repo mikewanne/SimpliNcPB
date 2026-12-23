@@ -25,7 +25,18 @@ Enumeration WzAktion 1
   #WzA_Vergleichen
   #WzA_Sichern
   #WzA_SichernNeu
+  #WzA_Klappen
 EndEnumeration
+
+Enumeration WzGruppe
+  #WzG_Eingebaut
+  #WzG_Sichern
+  #WzG_Programme
+EndEnumeration
+#WzSym_Offen = -1            ; Klappdreieck, im Vektor-Durchgang
+#WzSym_Zu = -2
+#WzEingebaut$ = "Taschenrechner|Briefe|Ordner vergleichen"
+#WzEingebaute = 3
 
 Structure WzFeld
   X.i
@@ -79,8 +90,8 @@ EndProcedure
 
 Procedure WzThema()                                          ; nach Themen- oder Schriftwechsel
   SchriftLaden(@SchriftRechner, Einst\SchriftName, SchriftPunkte + 11)
-  MacGadgetFaerben(#G_Werkzeuge, Farbe\Leiste)
-  If IsWindow(#Fenster_Rechner) : MacFensterFaerben(#Fenster_Rechner, Farbe\Leiste) : MacGadgetFaerben(#G_RechnerFenster, Farbe\Leiste) : EndIf
+  MacGadgetFaerben(#G_Werkzeuge, Farbe\Werkzeug)
+  If IsWindow(#Fenster_Rechner) : MacFensterFaerben(#Fenster_Rechner, Farbe\Werkzeug) : MacGadgetFaerben(#G_RechnerFenster, Farbe\Werkzeug) : EndIf
   WzZeichnen()
 EndProcedure
 
@@ -101,16 +112,25 @@ Procedure WzZeile(*f.WzFlaeche, y.i, b.i, h.i, S.d, text.s, aktion.i, wert.s, sy
   EndIf
   If rechts <> ""                                           ; kleiner Zusatz rechts, z. B. der letzte Lauf
     DrawingFont(SchriftKlein\Id) : rb = TextWidth(rechts)
-    DrawText(Int((b - 14) * S) - rb, Int(y * S) + (Int(h * S) - TextHeight("Ä")) / 2, rechts, Farbe\TextGedimmt) : rb + Int(8 * S)
+    DrawText(Int((b - 14) * S) - rb, Int(y * S) + (Int(h * S) - TextHeight("Ä")) / 2, rechts, Farbe\WerkzeugGruppe) : rb + Int(8 * S)
     DrawingFont(IIfI(Bool(SchriftLeiste\Id <> 0), SchriftLeiste\Id, SchriftNormal\Id))
   EndIf
   DrawText(Int(38 * S), Int(y * S) + (Int(h * S) - TextHeight("Ä")) / 2, LeisteTextKurz(text, Int((b - 46) * S) - rb), Farbe\Text)
   WzFeldNeu(*f, 6, y, b - 12, h, aktion, wert, IIfI(Bool(bild = 0), symbol, 0), 13, ThemaMischen(Farbe\TextGedimmt, Farbe\Akzent, 0.55))
 EndProcedure
 
+; Gruppentitel wie in der Seitenleiste: Klick klappt. #True = offen
+Procedure.i WzGruppe(*f.WzFlaeche, y.i, b.i, h.i, S.d, titel.s, g.i)
+  Protected zu = Bool(Einst\WerkzeugeZu & (1 << g))
+  If ListSize(*f\Feld()) = *f\Hover : RoundBox(Int(6 * S), Int(y * S), Int((b - 12) * S), Int(h * S), Int(5 * S), Int(5 * S), Farbe\Hover) : EndIf
+  DrawText(Int(12 * S), Int(y * S) + (Int(h * S) - TextHeight("Ä")) / 2, LeisteTextKurz(titel, Int((b - 40) * S)), Farbe\WerkzeugGruppe)
+  WzFeldNeu(*f, 6, y, b - 12, h, #WzA_Klappen, Str(g), IIfI(zu, #WzSym_Zu, #WzSym_Offen), b - 26, Farbe\WerkzeugGruppe)
+  ProcedureReturn Bool(Not zu)
+EndProcedure
+
 Procedure WzKopf(*f.WzFlaeche, b.i, S.d, titel.s, zurueck.i, fenster.i)
   Protected x = 12, i, a, sy, n
-  Box(0, 0, Int(b * S), Int(36 * S), Farbe\Leiste)
+  Box(0, 0, Int(b * S), Int(36 * S), Farbe\WerkzeugKopf) : Box(0, 0, Int(b * S), Int(3 * S), Farbe\Akzent)
   If zurueck
     x = 34 : If ListSize(*f\Feld()) = *f\Hover : RoundBox(Int(6 * S), Int(5 * S), Int(26 * S), Int(26 * S), Int(5 * S), Int(5 * S), Farbe\Hover) : EndIf
     WzFeldNeu(*f, 6, 5, 26, 26, #WzA_Zurueck, "", #Sym_Zurueck, 5, Farbe\Text)
@@ -130,7 +150,7 @@ Procedure WzRechnerMalen(*f.WzFlaeche, y.i, b.i, h.i, S.d)
   RoundBox(Int(r * S), Int(y * S), Int((b - 2 * r) * S), Int(66 * S), Int(6 * S), Int(6 * S), bg)
   DrawingFont(SchriftKlein\Id) : t = RechnerZeile(@WzRechnen)
   While t <> "" And TextWidth(t) > Int((b - 2 * r - 16) * S) : t = Mid(t, 2) : Wend      ; lange Rechnung: das Ende zählt
-  DrawText(Int((b - r - 8) * S) - TextWidth(t), Int((y + 6) * S), t, Farbe\TextGedimmt)
+  DrawText(Int((b - r - 8) * S) - TextWidth(t), Int((y + 6) * S), t, Farbe\WerkzeugGruppe)
   a = RechnerAnzeige(@WzRechnen)
   DrawingFont(SchriftRechner\Id) : If TextWidth(a) > Int((b - 2 * r - 16) * S) : DrawingFont(SchriftNormal\Id) : EndIf
   a = LeisteTextKurz(a, Int((b - 2 * r - 12) * S))
@@ -144,7 +164,7 @@ Procedure WzRechnerMalen(*f.WzFlaeche, y.i, b.i, h.i, S.d)
       t = StringField(StringField("C<%/ 789* 456- 123+ N0,=", z + 1, " "), 1, "") : t = Mid(t, sp + 1, 1)
       x = r + Int(sp * (tb + 6)) : ky = y + z * (kh + 6)
       bed = Bool(sp = 3 Or z = 0)
-      bg = ThemaMischen(Farbe\Leiste, Farbe\Text, IIfI(bed, 17, 9) / 100.0) : fg = Farbe\Text
+      bg = ThemaMischen(Farbe\Werkzeug, Farbe\Text, IIfI(bed, 17, 9) / 100.0) : fg = Farbe\Text
       If t = "=" : bg = Farbe\Cursor : fg = Farbe\CursorText : EndIf
       If ListSize(*f\Feld()) = *f\Hover : bg = ThemaMischen(bg, Farbe\Text, IIfI(Bool(*f\Druck = *f\Hover), 25, 12) / 100.0) : EndIf
       RoundBox(Int(x * S), Int(ky * S), Int(tb * S), Int(kh * S), Int(6 * S), Int(6 * S), bg)
@@ -159,14 +179,14 @@ Procedure WzRechnerMalen(*f.WzFlaeche, y.i, b.i, h.i, S.d)
 EndProcedure
 
 Procedure WzMalen(*f.WzFlaeche, nochmal.i = #False)
-  Protected S.d, b, h, zh, y, px, i, kopf, NewList bild.i()
+  Protected S.d, b, h, zh, y, px, i, kopf, sx.d, sy.d, NewList bild.i()
   If Not IsGadget(*f\Gadget) Or GadgetWidth(*f\Gadget) < 40 Or GadgetHeight(*f\Gadget) < 40 : ProcedureReturn : EndIf
   b = GadgetWidth(*f\Gadget) : h = GadgetHeight(*f\Gadget)
   If Not StartDrawing(CanvasOutput(*f\Gadget)) : ProcedureReturn : EndIf
   S = OutputWidth() / MaxD(1, b) : If S < 1 : S = 1 : EndIf
   DrawingFont(IIfI(Bool(SchriftLeiste\Id <> 0), SchriftLeiste\Id, SchriftNormal\Id)) : zh = Int(TextHeight("Ägy") / S) + 10
   StopDrawing()
-  If *f\Modus = #Wz_Liste                                   ; Bilder vorher holen, nicht mitten im Zeichnen
+  If *f\Modus = #Wz_Liste And Not Einst\WerkzeugeZu & (1 << #WzG_Programme)      ; Bilder vorher holen, nicht mitten im Zeichnen
     px = Int(18 * S)
     ForEach Einst\Programme()
       If Einst\Programme()\System = #VK_SYSTEM$ And Not FindMapElement(WzFehlt(), Einst\Programme()\Pfad) : AddElement(bild()) : bild() = PrgSymbol(Einst\Programme()\Pfad, px) : EndIf
@@ -175,13 +195,13 @@ Procedure WzMalen(*f.WzFlaeche, nochmal.i = #False)
   EndIf
   If Not StartDrawing(CanvasOutput(*f\Gadget)) : ProcedureReturn : EndIf
   ClearList(*f\Feld())
-  Box(0, 0, OutputWidth(), OutputHeight(), Farbe\Leiste)
+  Box(0, 0, OutputWidth(), OutputHeight(), Farbe\Werkzeug)
   DrawingMode(#PB_2DDrawing_Transparent)
   DrawingFont(IIfI(Bool(SchriftLeiste\Id <> 0), SchriftLeiste\Id, SchriftNormal\Id))
   If *f\Fenster = #Fenster : kopf = 36 : WzKopf(*f, b, S, IIfS(Bool(*f\Modus = #Wz_Rechner), "Rechner", "Werkzeuge"), Bool(*f\Modus = #Wz_Rechner), Bool(*f\Modus = #Wz_Rechner)) : EndIf
   If *f\Fenster = #Fenster_Rechner And Einst\Werkzeuge     ; zurück in die Seitenleiste
     kopf = 30 : i = Int(TextWidth("Einrasten") / S) + 38
-    RoundBox(Int((b - i - 8) * S), Int(6 * S), Int(i * S), Int(26 * S), Int(5 * S), Int(5 * S), ThemaMischen(Farbe\Leiste, Farbe\Text, IIfI(Bool(*f\Hover = 0), 22, 12) / 100.0))
+    RoundBox(Int((b - i - 8) * S), Int(6 * S), Int(i * S), Int(26 * S), Int(5 * S), Int(5 * S), ThemaMischen(Farbe\Werkzeug, Farbe\Text, IIfI(Bool(*f\Hover = 0), 22, 12) / 100.0))
     DrawText(Int((b - i + 22) * S), Int(6 * S) + (Int(26 * S) - TextHeight("Ä")) / 2, "Einrasten", Farbe\Text)
     WzFeldNeu(*f, b - i - 8, 6, i, 26, #WzA_EigenesFenster, "", #Sym_Einrasten, 8, Farbe\Text)
   EndIf
@@ -190,29 +210,50 @@ Procedure WzMalen(*f.WzFlaeche, nochmal.i = #False)
   Else
     y = kopf + 4 - *f\Oben
     ClipOutput(0, Int(kopf * S), OutputWidth(), OutputHeight() - Int(kopf * S))
-    DrawText(Int(12 * S), Int(y * S) + (Int(zh * S) - TextHeight("Ä")) / 2, "Eingebaut", Farbe\Gruppe) : y + zh
-    WzZeile(*f, y, b, zh, S, "Taschenrechner", #WzA_Rechner, "", #Sym_Rechner, 0) : y + zh
-    WzZeile(*f, y, b, zh, S, "Briefe", #WzA_Briefe, "", #Sym_Brief, 0) : y + zh
-    WzZeile(*f, y, b, zh, S, "Ordner vergleichen", #WzA_Vergleichen, "", #Sym_Vergleich, 0) : y + zh + 6
-    DrawText(Int(12 * S), Int(y * S) + (Int(zh * S) - TextHeight("Ä")) / 2, "Ordner sichern", Farbe\Gruppe) : y + zh
-    ForEach Einst\Sicherungen()
-      WzZeile(*f, y, b, zh, S, Einst\Sicherungen()\Name, #WzA_Sichern, Einst\Sicherungen()\Id, #Sym_Sichern, 0, SiStandText(@Einst\Sicherungen())) : y + zh
-    Next
-    WzZeile(*f, y, b, zh, S, "Neuer Job …", #WzA_SichernNeu, "", #Sym_Plus, 0) : y + zh + 6
-    DrawText(Int(12 * S), Int(y * S) + (Int(zh * S) - TextHeight("Ä")) / 2, "Programme", Farbe\Gruppe) : y + zh
-    ForEach Einst\Programme()
-      If Einst\Programme()\System <> #VK_SYSTEM$ Or FindMapElement(WzFehlt(), Einst\Programme()\Pfad) : Continue : EndIf
-      NextElement(bild())
-      WzZeile(*f, y, b, zh, S, Einst\Programme()\Name, #WzA_Programm, Einst\Programme()\Pfad, #Sym_Programm, bild()) : y + zh
-    Next
-    WzZeile(*f, y, b, zh, S, "Hinzufügen …", #WzA_Hinzufuegen, "", #Sym_Plus, 0) : y + zh
+    If WzGruppe(*f, y, b, zh, S, "Eingebaut", #WzG_Eingebaut)
+      For i = 0 To #WzEingebaute - 1
+        If Einst\WerkzeugeAus & (1 << i) : Continue : EndIf
+        y + zh
+        Select i
+          Case 0 : WzZeile(*f, y, b, zh, S, "Taschenrechner", #WzA_Rechner, "", #Sym_Rechner, 0)
+          Case 1 : WzZeile(*f, y, b, zh, S, "Briefe", #WzA_Briefe, "", #Sym_Brief, 0)
+          Case 2 : WzZeile(*f, y, b, zh, S, "Ordner vergleichen", #WzA_Vergleichen, "", #Sym_Vergleich, 0)
+        EndSelect
+      Next
+    EndIf
+    y + zh + 6
+    If WzGruppe(*f, y, b, zh, S, "Ordner sichern", #WzG_Sichern)
+      ForEach Einst\Sicherungen()
+        y + zh : WzZeile(*f, y, b, zh, S, Einst\Sicherungen()\Name, #WzA_Sichern, Einst\Sicherungen()\Id, #Sym_Sichern, 0, SiStandText(@Einst\Sicherungen()))
+      Next
+      y + zh : WzZeile(*f, y, b, zh, S, "Neuer Job …", #WzA_SichernNeu, "", #Sym_Plus, 0)
+    EndIf
+    y + zh + 6
+    If WzGruppe(*f, y, b, zh, S, "Programme", #WzG_Programme)
+      ForEach Einst\Programme()
+        If Einst\Programme()\System <> #VK_SYSTEM$ Or FindMapElement(WzFehlt(), Einst\Programme()\Pfad) : Continue : EndIf
+        NextElement(bild())
+        y + zh : WzZeile(*f, y, b, zh, S, Einst\Programme()\Name, #WzA_Programm, Einst\Programme()\Pfad, #Sym_Programm, bild())
+      Next
+      y + zh : WzZeile(*f, y, b, zh, S, "Hinzufügen …", #WzA_Hinzufuegen, "", #Sym_Plus, 0)
+    EndIf
+    y + zh
     *f\Inhalt = y + *f\Oben + 6
     UnclipOutput()
   EndIf
   StopDrawing()
   If StartVectorDrawing(CanvasVectorOutput(*f\Gadget, #PB_Unit_Pixel))
     ForEach *f\Feld()
-      If *f\Feld()\Symbol And (*f\Feld()\Y >= kopf Or *f\Feld()\Aktion <= #WzA_EigenesFenster)
+      If *f\Feld()\Symbol < 0
+        If *f\Feld()\Y < kopf : Continue : EndIf
+        sx = (*f\Feld()\SymbolX + 6) * S : sy = (*f\Feld()\Y + *f\Feld()\H / 2.0) * S       ; › zu, ⌄ offen, wie in der Seitenleiste
+        If *f\Feld()\Symbol = #WzSym_Zu
+          MovePathCursor(sx - 2 * S, sy - 4 * S) : AddPathLine(sx + 2 * S, sy) : AddPathLine(sx - 2 * S, sy + 4 * S)
+        Else
+          MovePathCursor(sx - 4 * S, sy - 2 * S) : AddPathLine(sx, sy + 2 * S) : AddPathLine(sx + 4 * S, sy - 2 * S)
+        EndIf
+        VectorSourceColor(*f\Feld()\Farbe | $FF000000) : StrokePath(1.6 * S, #PB_Path_RoundEnd | #PB_Path_RoundCorner)
+      ElseIf *f\Feld()\Symbol And (*f\Feld()\Y >= kopf Or *f\Feld()\Aktion <= #WzA_EigenesFenster)
         i = IIfI(Bool(*f\Feld()\Aktion <= #WzA_EigenesFenster), 16, 17)
         SymbolMalen(*f\Feld()\Symbol, (IIfI(Bool(i = 16), *f\Feld()\X + *f\Feld()\SymbolX, *f\Feld()\SymbolX)) * S, (*f\Feld()\Y + (*f\Feld()\H - i) / 2.0) * S, i * S, *f\Feld()\Farbe, 1.6)
       EndIf
@@ -344,6 +385,7 @@ Procedure WzAktionAusfuehren(*f.WzFlaeche, aktion.i, wert.s)
     Case #WzA_Kopieren : WzKopieren()
     Case #WzA_Briefe : WzSchliessen() : BrOeffnen()
     Case #WzA_Sichern : SiStarten(wert)
+    Case #WzA_Klappen : Einst\WerkzeugeZu ! (1 << Val(wert)) : WzHaupt\Oben = 0 : Speichern() : WzZeichnen()
     Case #WzA_SichernNeu : PostEvent(#PB_Event_Menu, #Fenster, #MP_SiNeu)
     Case #WzA_Vergleichen : WzSchliessen() : PostEvent(#PB_Event_Menu, #Fenster, #MP_Vergleichen)     ; erst nach diesem Klick, sonst hängt die Maustaste
   EndSelect
@@ -359,6 +401,18 @@ Procedure WzKontextMenue()
   DisplayPopupMenu(#M_Werkzeuge, WindowID(#Fenster))
 EndProcedure
 
+; Rechtsklick auf „Eingebaut“ oder eines der eingebauten Werkzeuge: einzeln ein- und ausblenden
+Procedure WzEingebautMenue()
+  Protected i
+  If IsMenu(#M_Werkzeuge) : FreeMenu(#M_Werkzeuge) : EndIf
+  CreatePopupMenu(#M_Werkzeuge)
+  For i = 0 To #WzEingebaute - 1
+    MenuItem(#MP_WzTeil1 + i, StringField(#WzEingebaut$, i + 1, "|")) : SetMenuItemState(#M_Werkzeuge, #MP_WzTeil1 + i, Bool(Not Einst\WerkzeugeAus & (1 << i)))
+  Next
+  MenuBar() : MenuItem(#MP_WzTeilAlle, "Alle anzeigen") : DisableMenuItem(#M_Werkzeuge, #MP_WzTeilAlle, Bool(Einst\WerkzeugeAus = 0))
+  DisplayPopupMenu(#M_Werkzeuge, WindowID(#Fenster))
+EndProcedure
+
 Procedure WzMenue(punkt.i)
   Select punkt
     Case #MP_Werkzeuge : If WzHaupt\Modus : WzSchliessen() : Else : WzOeffnen(#Wz_Liste) : EndIf
@@ -366,6 +420,8 @@ Procedure WzMenue(punkt.i)
     Case #MP_WzStarten : WzAktionAusfuehren(@WzHaupt, #WzA_Programm, WzKontext)
     Case #MP_WzHoch, #MP_WzRunter
       If VkSchieben(Einst\Programme(), #VK_SYSTEM$, WzKontext, IIfI(Bool(punkt = #MP_WzHoch), -1, 1), WzFehlt()) : Speichern() : EndIf
+    Case #MP_WzTeil1 To #MP_WzTeil3 : Einst\WerkzeugeAus ! (1 << (punkt - #MP_WzTeil1)) : Speichern()
+    Case #MP_WzTeilAlle : Einst\WerkzeugeAus = 0 : Speichern()
     Case #MP_WzWeg : If VkWeg(Einst\Programme(), #VK_SYSTEM$, WzKontext) : Speichern() : EndIf
   EndSelect
   If punkt >= #MP_WzStarten : WzZeichnen() : EndIf
@@ -375,7 +431,7 @@ Procedure WzEreignis(*f.WzFlaeche, typ.i)
   Protected mx, my, i = -1, aktion, wert.s, alt = *f\Hover, altD = *f\Druck, k, t.s, m
   If Not IsGadget(*f\Gadget) : ProcedureReturn : EndIf
   Select typ
-    Case #PB_EventType_MouseMove, #PB_EventType_MouseEnter, #PB_EventType_LeftButtonDown, #PB_EventType_LeftButtonUp, #PB_EventType_RightButtonDown
+    Case #PB_EventType_MouseMove, #PB_EventType_MouseEnter, #PB_EventType_LeftButtonDown, #PB_EventType_LeftButtonUp, #MenueKlick
       mx = WindowMouseX(*f\Fenster) - GadgetX(*f\Gadget, #PB_Gadget_WindowCoordinate) : my = WindowMouseY(*f\Fenster) - GadgetY(*f\Gadget, #PB_Gadget_WindowCoordinate)
       ForEach *f\Feld()
         If mx >= *f\Feld()\X And my >= *f\Feld()\Y And mx < *f\Feld()\X + *f\Feld()\B And my < *f\Feld()\Y + *f\Feld()\H
@@ -390,10 +446,12 @@ Procedure WzEreignis(*f.WzFlaeche, typ.i)
       ElseIf typ = #PB_EventType_LeftButtonUp
         *f\Druck = -1
         If i >= 0 And i = altD : WzAktionAusfuehren(*f, aktion, wert) : EndIf
-      ElseIf typ = #PB_EventType_RightButtonDown And aktion = #WzA_Programm
+      ElseIf typ = #MenueKlick And aktion = #WzA_Programm
         WzKontext = wert : WzKontextMenue()
-      ElseIf typ = #PB_EventType_RightButtonDown And aktion = #WzA_Sichern
+      ElseIf typ = #MenueKlick And aktion = #WzA_Sichern
         SiKontextMenue(wert)
+      ElseIf typ = #MenueKlick And (aktion = #WzA_Rechner Or aktion = #WzA_Briefe Or aktion = #WzA_Vergleichen Or (aktion = #WzA_Klappen And Val(wert) = #WzG_Eingebaut))
+        WzEingebautMenue()
       EndIf
     Case #PB_EventType_MouseLeave : *f\Hover = -1
     Case #PB_EventType_MouseWheel

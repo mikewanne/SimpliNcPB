@@ -94,7 +94,7 @@ Procedure SiStarten(id.s)
     MeldungZeigen("„" + Einst\Sicherungen()\Name + "“ wird gerade schon gesichert.") : ProcedureReturn
   EndIf
   MeldungZeigen("„" + Einst\Sicherungen()\Name + "“ wird gesichert …", 3000)
-  AuftraegeStarten() : WzZeichnen()
+  AuftraegeStarten() : WzZeichnen() : SichHinweisNeu()
 EndProcedure
 
 Procedure.i SiLaeuft(id.s)
@@ -119,7 +119,8 @@ Procedure SiFertig(*a.Auftrag)                                ; nach dem Auftrag
   Protected *d.SichDaten = *a\Daten, t.s, p.s, n
   If *a\Art <> #Art_Sichern Or *d = 0 : ProcedureReturn : EndIf
   If *d\Ergebnis <> ""
-    If SiFinden(*d\Job\Id) : Einst\Sicherungen()\Zuletzt = Date() : Speichern() : EndIf
+    If SiFinden(*d\Job\Id) : Einst\Sicherungen()\Zuletzt = Date() : EndIf
+    Einst\SicherHinweis = *d\Job\Name : Einst\SicherHinweisZeit = Date() : Speichern()      ; steht, bis er angeklickt ist
     t = "„" + *d\Job\Name + "“ ist gesichert (" + FmtGroesse(*d\Groesse) + "). " + IIfS(Bool(*d\Vorhanden = 1), "Das ist die erste Sicherung.", "Vorhanden sind jetzt " + Str(*d\Vorhanden) + " Sicherungen.")
     MeldungZeigen(t, 8000)
     LockMutex(AuftragMutex)                                   ; fertig, aber nicht alles ist drin: Das muss man sehen
@@ -136,7 +137,7 @@ Procedure SiFertig(*a.Auftrag)                                ; nach dem Auftrag
     t = "Sicherung abgebrochen. " + IIfS(Bool(*d\Geloescht > 0), "Vorhanden sind noch " + Str(*d\Vorhanden) + ".", "Es wurde nichts gelöscht.")
     MeldungZeigen(t, 8000)
   EndIf
-  SiLetzte = t : WzZeichnen()
+  SiLetzte = t : WzZeichnen() : SichHinweisNeu()
 EndProcedure
 
 Procedure SiKontextMenue(id.s)

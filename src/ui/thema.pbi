@@ -20,6 +20,9 @@ Structure Farben
   PfadAktiv.i
   PfadInaktiv.i
   Leiste.i                 ; Seitenleiste
+  Werkzeug.i               ; dieselbe Fläche, solange dort Werkzeuge oder Briefe stehen: sichtbar anders als die Ordner
+  WerkzeugKopf.i
+  WerkzeugGruppe.i         ; Gruppentitel darauf
   Gruppe.i                 ; Gruppentitel in der Seitenleiste
   Auswahl.i                ; gewählter Ort in der Seitenleiste
   Fehler.i
@@ -50,6 +53,14 @@ Structure Farben
 EndStructure
 
 Global Farbe.Farben
+; Rechtsklick-Menüs: Unter Linux (GTK) schließt das Loslassen ein Menü wieder, das beim Drücken aufging (gemessen 23.12.2026, ab 0,03 s Druck).
+; Dort öffnen sie deshalb erst beim Loslassen, auf dem Mac wie üblich beim Drücken.
+CompilerIf #PB_Compiler_OS = #PB_OS_Linux
+  #MenueKlick = #PB_EventType_RightButtonUp
+CompilerElse
+  #MenueKlick = #PB_EventType_RightButtonDown
+CompilerEndIf
+
 Global ThemaDunkel.i
 Global ThemaDeutlich.i     ; Barrierefreiheit: Dateifenster deutlich voneinander abheben (Einst\FensterDeutlich)
 
@@ -215,11 +226,38 @@ Procedure ThemaAbheben(*f.Farben, dunkel.i)
   *f\BandInaktivPfad = ThemaMischen(*f\TextGedimmt, *f\Text, 0.75)
 EndProcedure
 
+Procedure.d ThemaKontrast(a.i, b.i)                       ; nach WCAG, 1 … 21
+  Protected i, f, c, k.d, Dim hell.d(1)
+  For f = 0 To 1
+    For i = 0 To 2
+      c = (IIfI(f, b, a) >> (8 * i)) & $FF : k = c / 255.0
+      If k <= 0.03928 : k / 12.92 : Else : k = Pow((k + 0.055) / 1.055, 2.4) : EndIf
+      Select i : Case 0 : hell(f) + 0.2126 * k : Case 1 : hell(f) + 0.7152 * k : Case 2 : hell(f) + 0.0722 * k : EndSelect
+    Next
+  Next
+  If hell(0) < hell(1) : Swap hell(0), hell(1) : EndIf
+  ProcedureReturn (hell(0) + 0.05) / (hell(1) + 0.05)
+EndProcedure
+
+; Werkzeugleiste (Mike, 23.12.2026: „dass man sieht, dass sie aktiv sind und nicht die Ordner“): Akzentfarbe des Schemas untergemischt.
+; Der Gruppentitel wird so weit zur Textfarbe geschoben, bis er gut lesbar ist (Kontrast 6, die Norm verlangt 4,5).
+Procedure ThemaWerkzeuge(*f.Farben)
+  Protected i, dunkel = Bool(ThemaKontrast(*f\Leiste, 0) < ThemaKontrast(*f\Leiste, $FFFFFF))
+  *f\Werkzeug = ThemaMischen(*f\Leiste, *f\Akzent, IIfI(dunkel, 20, 13) / 100.0)      ; auf dunklem Grund fällt dieselbe Mischung weniger auf
+  *f\WerkzeugKopf = ThemaMischen(*f\Leiste, *f\Akzent, IIfI(dunkel, 36, 30) / 100.0)
+  *f\WerkzeugGruppe = *f\Gruppe
+  For i = 1 To 10
+    If ThemaKontrast(*f\WerkzeugGruppe, *f\Werkzeug) >= 6 : Break : EndIf
+    *f\WerkzeugGruppe = ThemaMischen(*f\Gruppe, *f\Text, i / 10.0)
+  Next
+EndProcedure
+
 Procedure ThemaSetzen(modus.s)
   ThemaDunkel = Bool(ThemaAufloesen(modus) <> "light")
   ThemaAppDarstellung(modus)
   ThemaVorschauFarben(modus, @Farbe)
   If ThemaDeutlich : ThemaAbheben(@Farbe, ThemaDunkel) : EndIf
+  ThemaWerkzeuge(@Farbe)
 EndProcedure
 
 ; --- Schriften ---------------------------------------------------------------------------------------------------------

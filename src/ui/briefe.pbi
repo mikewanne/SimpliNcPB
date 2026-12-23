@@ -158,7 +158,7 @@ Procedure BrListeZeichnen()
   If Not BrOffen() : ProcedureReturn : EndIf
   If Not StartDrawing(CanvasOutput(#G_BrListe)) : ProcedureReturn : EndIf
   S = MaxD(1, OutputWidth() / MaxD(1, GadgetWidth(#G_BrListe)))
-  Box(0, 0, OutputWidth(), OutputHeight(), Farbe\Leiste) : DrawingMode(#PB_2DDrawing_Transparent)
+  Box(0, 0, OutputWidth(), OutputHeight(), Farbe\Werkzeug) : DrawingMode(#PB_2DDrawing_Transparent)
   DrawingFont(SchriftKlein\Id) : i = TextHeight("Ä") : DrawingFont(SchriftNormal\Id)
   BrZeileH = Int((TextHeight("Ä") + i) / S) + 9 : zh = Int(BrZeileH * S)
   BrListeK = IIfI(BrImHaupt(), Int(TextHeight("Ägy") / S) + 16, 0)
@@ -178,15 +178,15 @@ Procedure BrListeZeichnen()
       If da Or i = BrHover : RoundBox(Int(5 * S), y, OutputWidth() - Int(10 * S), zh - Int(2 * S), Int(5 * S), Int(5 * S), IIfI(da, Farbe\Cursor, Farbe\Hover)) : EndIf
       DrawingFont(SchriftNormal\Id) : DrawText(Int(12 * S), y + Int(3 * S), LeisteTextKurz(BrListe()\Name, OutputWidth() - Int(24 * S)), fg)
       DrawingFont(SchriftKlein\Id) : d = BfDatum(BrListe()\Datum) : If da And BrGeaendert : d = "nicht gespeicherte Änderungen" : EndIf
-      DrawText(Int(12 * S), y + zh - TextHeight("Ä") - Int(4 * S), LeisteTextKurz(d, OutputWidth() - Int(24 * S)), IIfI(da, fg, Farbe\TextGedimmt))
+      DrawText(Int(12 * S), y + zh - TextHeight("Ä") - Int(4 * S), LeisteTextKurz(d, OutputWidth() - Int(24 * S)), IIfI(da, fg, Farbe\WerkzeugGruppe))
     EndIf
     y + zh : i + 1
   Next
-  If ListSize(BrListe()) = 0 And Not neu : DrawText(Int(12 * S), Int((BrListeK + 12) * S), "Noch keine Briefe", Farbe\TextGedimmt) : EndIf
+  If ListSize(BrListe()) = 0 And Not neu : DrawText(Int(12 * S), Int((BrListeK + 12) * S), "Noch keine Briefe", Farbe\WerkzeugGruppe) : EndIf
   If BrListeK                                                 ; Überschrift wie „Laufwerke“, bleibt beim Rollen stehen
-    DrawingMode(#PB_2DDrawing_Default) : Box(0, 0, OutputWidth(), Int(BrListeK * S), Farbe\Leiste) : DrawingMode(#PB_2DDrawing_Transparent)
+    DrawingMode(#PB_2DDrawing_Default) : Box(0, 0, OutputWidth(), Int(BrListeK * S), Farbe\WerkzeugKopf) : Box(0, 0, OutputWidth(), Int(3 * S), Farbe\Akzent) : DrawingMode(#PB_2DDrawing_Transparent)
     DrawingFont(IIfI(Bool(SchriftLeiste\Id <> 0), SchriftLeiste\Id, SchriftNormal\Id))
-    DrawText(Int(12 * S), (Int(BrListeK * S) - TextHeight("Ä")) / 2, "Meine Briefe", Farbe\Gruppe)
+    DrawText(Int(12 * S), (Int(BrListeK * S) - TextHeight("Ä")) / 2, "Meine Briefe", Farbe\Text)
   Else
     Box(OutputWidth() - Int(S), 0, Int(S), OutputHeight(), Farbe\Trenner)
   EndIf
@@ -286,7 +286,7 @@ EndProcedure
 Procedure BrThema()
   If Not BrOffen() : ProcedureReturn : EndIf
   SetGadgetColor(#G_BrText, #PB_Gadget_BackColor, Farbe\Liste) : SetGadgetColor(#G_BrText, #PB_Gadget_FrontColor, Farbe\Text)
-  MacGadgetFaerben(#G_BrKopf, Farbe\Leiste) : MacGadgetFaerben(#G_BrListe, Farbe\Leiste) : MacGadgetFaerben(#G_BrBlatt, Farbe\Liste)
+  MacGadgetFaerben(#G_BrKopf, Farbe\Leiste) : MacGadgetFaerben(#G_BrListe, Farbe\Werkzeug) : MacGadgetFaerben(#G_BrBlatt, Farbe\Liste)
   SetGadgetColor(#G_BrFlaeche, #PB_Gadget_BackColor, ThemaMischen(Farbe\Liste, Farbe\Text, 0.12)) : SetGadgetColor(#G_BrRahmen, #PB_Gadget_BackColor, ThemaMischen(Farbe\Liste, Farbe\Text, 0.35))
   If BrArt = 2 : SetWindowColor(#Fenster_Briefe, Farbe\Leiste) : MacFensterFaerben(#Fenster_Briefe, Farbe\Leiste) : EndIf
   BrFormatieren() : BrNeuLegen()

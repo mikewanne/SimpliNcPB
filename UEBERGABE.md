@@ -2,7 +2,7 @@
 
 **Für die nächste Instanz:** Diese Datei ist die vollständige Übergabe. Danach lesen: `FUNKTIONSLISTE.md` (Soll),
 `git log --oneline | head -20` (Ist) und das Wiki `~/Projects/Wissen/programmieren/purebasic/README.md`
-(Werkzeug `pb`, Fallen). Stand: **23.12.2026, Version 1.2.1**, letzter Bearbeiter Claude. Kurzfassung: `HANDOFF.md`.
+(Werkzeug `pb`, Fallen). Stand: **23.12.2026, Version 1.2.2**, letzter Bearbeiter Claude. Kurzfassung: `HANDOFF.md`.
 
 ## Auftrag (Mike, wörtlich)
 - 20.12.2026: „erstelle dafür ein Verzeichnis … und ich würde gerne diesen Dateimanager umgesetzt haben mit allen
@@ -43,11 +43,11 @@ und `STUFE2_ENTWURF.md`.
 ## Start, Bauen, Prüfen
 - **Versionsnummer:** Vor jedem Bau, den Mike bekommt, `#VERSION$` erhöhen (Mike, 20.12.2026: „damit ich sehe, ob neue Version oder nicht“). Kleine Korrekturen erhöhen die letzte Stelle.
 - **Bauen & Starten (Mike, 21.12.2026: „baue immer neue app … und starte auch zum ausprobieren“):** `./build.sh` baut `build/SimpliNC PB.app` (mit `-da`, Bundle-ID, Version, Erlaubnistexte aus `simplinc_pb.info.plist`, App-Icon `assets/SimpliNC-PB.icns`, ad-hoc signiert) und kopiert das fertige Bundle direkt nach `./SimpliNC PB.app`. Danach laufende Alt-Instanz beenden und `open "./SimpliNC PB.app"` starten. Läuft schon eine Instanz, auch eine aus der IDE als `/tmp/PureBasic.0.app`, meldet die App zu Recht „läuft bereits“ (Sperre `~/Library/Application Support/SimpliNC PB/instanz.lock`).
-- **Unit-Tests:** `for f in tests/test_*.pb; do pb test $f; done`. Das sind **397 Tests in 33 Dateien** (1.2.1; unter Linux 393, vier gibt es nur auf dem Mac), unter anderem: Motor 48, Leistenordnung 15, Archive 20, Einträge 18, Anordnung 15, Fehlerprotokoll 9, Fensterlage 9, Filterverlauf 8, Format 13, Tempo 13,
+- **Unit-Tests:** `for f in tests/test_*.pb; do pb test $f; done`. Das sind **409 Tests in 34 Dateien** (1.2.2; einige gibt es nur auf dem Mac), unter anderem: Motor 48, Leistenordnung 15, Archive 20, Einträge 18, Anordnung 15, Fehlerprotokoll 9, Fensterlage 9, Filterverlauf 8, Format 13, Tempo 13,
   Vorschau 13, Härtung 11, Einstellungen 9, Pfade 9, posix 9, Git 8, git-Aufruf 8, Ordnergrößen 8, Orte 6, Rauch 1. Alle laufen in
   Wegwerf-Ordnern; die Motor-Tests hängen kurz eine RAM-Disk ein.
 - **Linux vom Mac aus:** `./tests/linux_pruefen.sh alles` (Unit-Tests, Selbsttest, simulierte Maus; Näheres in `CLAUDE.md`).
-- **GUI-Selbsttest:** `./tests/selbsttest.sh`, 196 Prüfungen (Linux 174). Er baut die App und bedient sie selbst in einem Wegwerf-Ordner
+- **GUI-Selbsttest:** `./tests/selbsttest.sh`, 310 Prüfungen (Linux 284). Er baut die App und bedient sie selbst in einem Wegwerf-Ordner
   mit Wegwerf-Einstellungen: Navigation, Sortieren, Filter, Korb, Anordnung, Einstellungen, Cache, Kopieren, Konflikt,
   Verschieben, Papierkorb, Packen, Auspacken, automatisches Aktualisieren, keine Reste, Vorschau, Knöpfe, Symbole, Archive,
   Ziehen, Git-Stand, Ordnergrößen.
@@ -89,6 +89,7 @@ src/plattform/dateisymbole.pbi  echte Datei-/Programmsymbole (macOS)
 src/plattform/posix_linux.pbi, linux.pbi  Linux-Gegenstücke, seit 0.5.5 unter Linux übersetzt und getestet
 src/ui/knoepfe.pbi, symbole.pbi  selbst gezeichnete Knöpfe und Vektorsymbole
 src/ui/hintergrund.pbi      Git-Stand/-Menü und Takt der Ordnergrößen
+src/ui/sicherhinweis.pbi    Hinweis „✓ Name gesichert“ bis zum Klick
 src/ui/thema.pbi            5 Farbschemata wie Original (Sonnet), Schriften
 src/ui/liste.pbi            selbst gezeichnete Dateiliste (Pixel mit -da, Korb, Spalten, eigene Mausverfolgung)
 src/ui/seitenleiste.pbi     Seitenleiste (Canvas)      src/ui/dialoge.pbi  modale Dialoge mit Weiterreichen
@@ -109,6 +110,14 @@ FUNKTIONSLISTE.md           Soll: 475 Funktionen des Originals mit Fundstellen +
 - 1.1.0: Briefliste im Hauptfenster anstelle der Laufwerke (`BrPlatz(…, leisteB, leisteH)`, Überschrift `BrListeK`), der Werkzeuge-Knopf bleibt darunter. „Eigenes Fenster“/„Einrasten“ fest neben ✕ bei Briefen, auch im Taschenrechner-Fenster (`#WzA_EigenesFenster` in beiden Flächen). Auswurf-Symbol in der Seitenleiste (`Ort\Auswerfbar`, `#LSA_Auswerfen`): `OrtAuswerfbare` fragt nur `getfsstat(MNT_NOWAIT)`, nie das Laufwerk; `OrtDarfRaus` schließt die Startplatte und Verstecktes aus. Linux: nur `/media` und `/run/media`, nicht `/mnt`.
 - 1.0.0: Ordner vergleichen (`src/kern/vergleich.pbi`, `src/ui/vergleich.pbi`): Thread liest beide Bäume, `VglEinordnen` ordnet ein, `VglErlaubt` sperrt gefährliche Taten, `AbgleichAuftrag` prüft jede Datei direkt vorher noch einmal (`VglNochSo`: Inode, Zeiten samt `ctime`, Größe; Ordner mit Prüfsumme über den Baum). Ersetztes geht über `AuftragErsetzenMitKorb` in den Papierkorb. Kopiermotor allgemein: Eine Antwort gilt nur für die Fassung, die beim Fragen da war (`AuftragNochDa`), überall dort, wo eine Rückfrage offen stehen kann. `SysOrtszeit` rechnet mit der Sommerzeit des jeweiligen Tages.
 - 0.9.0: Umwandeln (`src/kern/umwandeln.pbi`, `src/plattform/bildwandel.pbi`, `src/ui/umwandeln.pbi`): Auftragsart `#Art_Umwandeln`, höchstens eine gleichzeitig, läuft neben dem Kopieren. Fehlt ffmpeg, bietet das Fenster die Installation im Terminal an. Behoben: Bei offenem Auftragsfenster wurden Dateien mehrfach bearbeitet (gemeinsamer Lesezeiger der Quellenliste, auch in 0.5.7) – die Anzeige liest jetzt nur `Quelle1`/`QuellenZahl`.
+- 1.2.2 (23.12.2026):
+  - **Symbol-Vorrat:** Programmsymbole liegen als fertige Pixel in `verzeichnisse.db` (Tabelle `symbole`, Schlüssel mit Größe und Pfad, Marke aus `SysBuendelMarke`). `DsAusVorrat` liefert sofort, der Thread prüft danach, ob das Programm neuer ist. `SymboleVorladen` holt nach dem Zeichnen auch die Programme weiter unten.
+  - **Größen:** Programme werden mitgezählt, alle Größen auf Platte gemerkt (Tabelle `groessen`), Programme gelten 7 Tage bei gleicher Marke. Solange gezählt wird, ist die Spalte leer.
+  - **Hinweis „✓ Name gesichert“** (`src/ui/sicherhinweis.pbi`, `Einst\SicherHinweis`): bleibt bis zum Klick, auch nach Neustart. Mac: Titelleiste links neben der Ampel; dort zählt macOS die Teile von rechts nach links. Linux: Zeile in der Seitenleiste.
+  - **Werkzeugleiste:** Gruppen klappen (`Einst\WerkzeugeZu`, Bits), eingebaute Werkzeuge per Rechtsklick ausblenden (`Einst\WerkzeugeAus`), eigene Farbe aus dem Akzent des Schemas (`ThemaWerkzeuge`, Kontrast der Titel mindestens 6 oder volle Textfarbe).
+  - **Einstellungen:** Überschriften groß und fett über der Kachel (`EinstGruppe`). „Zugriff auf Ordner“ (Mac): Freigaben ansehen und per `tccutil` zurücksetzen, immer nur für die eigene Kennung.
+  - **Abbrechen:** „Wird abgebrochen …“ steht sofort da, der Knopf verschwindet, danach geht das Auftragsfenster von selbst zu (`AuftraegeFensterNachAbbruch`). Eigener Text für Sicherungen.
+  - **Linux:** Rechtsklick-Menüs gehen erst beim Loslassen auf (`#MenueKlick`). Zwischenspeicher wartet nicht mehr nach jedem Eintrag auf die Platte.
 - 1.2.1 (Durchsicht „Fehler, Ablauf, Oberfläche“, 22.12.2026):
   - **Motor:** Sofort-Kopie mit `clonefile` auf demselben APFS-Laufwerk; „Geschützte“ Dateien und Löschsperren (ACL) werden kopiert, der Schutz kommt erst nach dem Umbenennen dazu (`SysSchutzLoesen`/`SysSchutzNachziehen`). Auspacken setzt Rechte, Zeit und Hardlinks richtig (`src/kern/archivinfo.pbi` fragt die eingebaute libarchive direkt). `AuftragOhneKlon` erzwingt in Tests den Block-Weg.
   - **Nichts mehr verschweigen:** unlesbare Ordner beim Packen und Kopieren, nicht gespeicherte Einstellungen, misslungenes Journal, unvollständige Sicherung und abgelehnte Druckaufträge (Linux) werden gemeldet. Meldungen aus dem Hintergrund warten auf einen offenen Dialog (`MeldeDialog`).
@@ -238,6 +247,7 @@ Abschnitt 11 aktualisieren). Bekannt offen sind:
   `mikewanne/Wissen`, privat).
 
 ## Verlauf
+- 23.12.2026 · Claude (Opus) + DeepSeek Flash (12 Tests) · 1.2.2 · Symbol-Vorrat, Programmgrößen, Hinweis „gesichert“, Werkzeugleiste klappbar und farbig, Ordnerfreigaben, sichtbares Abbrechen, Linux-Menüs. Auf Zorin gebaut, geprüft und installiert.
 - 22.12.2026 · Claude (Opus) + DeepSeek Flash (Tests, Lesearbeit) · 1.2.1 · Durchsicht der ganzen App: Fehler, Ablauf, Oberfläche, Tempo. Einzelheiten unter „Stand“. Am 23.12. auf Zorin gebaut, geprüft und installiert.
 - 22.12.2026 · Claude · 0.4.24–0.5.0 · Eigene Knöpfe und Symbole, Archive als Ordner, Zielanzeige beim Ziehen, Git-Stand und Ordnergrößen, Linux-Vorbereitung (ungetestet). Einzelheiten unter „Stand“.
 - 22.12.2026 · Claude (Opus) + Sonnet (Tests) · 0.4.17 · Weiches Scrollen, Systemschrift, ruhigere Liste, volle Breite auf dem Hochkant-Monitor, Tempo (Filter, Cache im Hintergrund, statfs, Abgleich-Pause). Einzelheiten: `HANDOFF.md`.

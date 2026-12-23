@@ -364,7 +364,7 @@ Structure MacTitelTeil
   Sichtbar.i
   Breite.i
 EndStructure
-Global MacPille.MacTitelTeil, MacLast.MacTitelTeil            ; Fortschritt · Prozessor/Speicher
+Global MacPille.MacTitelTeil, MacLast.MacTitelTeil, MacSicher.MacTitelTeil   ; Fortschritt · Prozessor/Speicher · „gesichert“
 
 Procedure MacTitelleisteEinhaengen(*t.MacTitelTeil, fenster.i, gadget.i, breite.i)
   If Not IsWindow(fenster) Or Not IsGadget(gadget) : ProcedureReturn : EndIf
@@ -412,7 +412,9 @@ Procedure MacTitelleisteSichtbar(*t.MacTitelTeil, zeigen.i)
   If soll
     If *t\Gadget >= 0 And IsGadget(*t\Gadget) : HideGadget(*t\Gadget, #False) : EndIf
     CocoaMessage(0, *t\VC, "setHidden:", #NO)
-    CocoaMessage(0, WindowID(*t\Fenster), "addTitlebarAccessoryViewController:", *t\VC)
+    ; Rechts in der Titelleiste zählt macOS von rechts nach links: Der Hinweis „gesichert“ kommt ans Ende und steht damit links neben den anderen
+    n = CocoaMessage(0, CocoaMessage(0, WindowID(*t\Fenster), "titlebarAccessoryViewControllers"), "count")
+    CocoaMessage(0, WindowID(*t\Fenster), "insertTitlebarAccessoryViewController:", *t\VC, "atIndex:", IIfI(Bool(*t = @MacSicher), n, 0))
   Else
     arr = CocoaMessage(0, WindowID(*t\Fenster), "titlebarAccessoryViewControllers")
     If arr

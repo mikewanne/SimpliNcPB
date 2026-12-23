@@ -731,15 +731,13 @@ Procedure ListeZeichnen(*l.Liste, nurRollen.i = #False)
         DrawText(xArt + Int(6 * S), ty, k\s, vg)
       EndIf
       If LZeigeGroesse
-        ; Ordner: leer statt „?“ (Mike 22.12.2026, vorher wie Original P-14), App „—“, Datei Größe
-        If *l\Zeile(i)\Typ = #Typ_Ordner
-          txt = ""
+        ; Ordner: leer statt „?“ (Mike 22.12.2026, vorher wie Original P-14), App „—“, mit eingeschalteter Zählung beide leer, bis die Größe da ist, Datei Größe
+        If *l\Zeile(i)\Typ = #Typ_Ordner Or *l\Zeile(i)\App
+          txt = IIfS(Bool(*l\Zeile(i)\App And Not LOrdnerGroessen), "—", "")
           If LOrdnerGroessen
             gross = GroeLesen(ListeEintragPfad(*l, @*l\Zeile(i)), @mehr)
             If gross >= 0 : txt = IIfS(mehr, "> ", "") + FmtGroesse(gross) : EndIf
           EndIf
-        ElseIf *l\Zeile(i)\App
-          txt = "—"
         Else
           txt = FmtGroesse(*l\Zeile(i)\Groesse)
         EndIf
@@ -957,6 +955,7 @@ EndProcedure
 
 Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
   Protected mx, my, zeile, grenze, umschalt, d, sicht, spalte, a, b, hit, S.d = *l\S
+  Static gitDruck
   If S <= 0 : S = 1 : EndIf
   sicht = ListeSichtZeilen(*l)
   Select typ
@@ -1006,7 +1005,12 @@ Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
         EndIf
         ProcedureReturn IIfI(*l\Aktiv, #LA_Nichts, #LA_Aktivieren)
       EndIf
-      If ListeAufGit(*l, mx, my) : ProcedureReturn #LA_GitMenue : EndIf
+      If ListeAufGit(*l, mx, my)
+        CompilerIf #PB_Compiler_OS = #PB_OS_Linux               ; siehe #MenueKlick
+          gitDruck = #True : ProcedureReturn IIfI(*l\Aktiv, #LA_Nichts, #LA_Aktivieren)
+        CompilerEndIf
+        ProcedureReturn #LA_GitMenue
+      EndIf
       zeile = ListeZeileBei(*l, my)
       If zeile >= 0 And zeile < *l\Anzahl
         If umschalt
@@ -1061,6 +1065,10 @@ Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
       ProcedureReturn #LA_Nichts
 
     Case #PB_EventType_LeftButtonUp
+      If gitDruck
+        gitDruck = #False : ListeMaus(*l, fenster, @mx, @my)
+        If ListeAufGit(*l, mx, my) : ProcedureReturn #LA_GitMenue : EndIf
+      EndIf
       If *l\ZiehSpalte : *l\ZiehSpalte = 0 : ProcedureReturn #LA_BreiteGeaendert : EndIf
       *l\ZiehRollen = #False
       *l\ZiehMark = -1
@@ -1087,7 +1095,7 @@ Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
         ProcedureReturn #LA_Oeffnen
       EndIf
 
-    Case #PB_EventType_RightButtonDown
+    Case #MenueKlick
       ListeMaus(*l, fenster, @mx, @my)
       If *l\PfadH > 0 And my >= 0 And my < *l\PfadH
         ProcedureReturn #LA_PfadKontext

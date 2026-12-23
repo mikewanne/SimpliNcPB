@@ -65,6 +65,8 @@ Enumeration EinstDialogGadgets 700
   #EI_BriefStandard
   #EI_UwKnopf
   #EI_SicherGrenze
+  #EI_ZugriffZeigen
+  #EI_ZugriffWeg
   ; Knöpfe
   #EI_Abbrechen
   #EI_Speichern
@@ -253,16 +255,31 @@ EndProcedure
 
 ; --- Zeilen und Gruppen -------------------------------------------------------------------------------------------------
 
+; Überschrift groß und fett über der Kachel, mit Abstand. Der Titel im Rahmen selbst war klein und klebte an der Linie (Mike, 23.12.2026).
 Procedure EinstGruppe(titel.s)
+  Protected kopf = TextGadget(#PB_Any, ED_x + 2, ED_Y, ED_b - 4, 20, titel)
+  Static fett.i
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    Protected gr.CGFloat = 14
+    If fett = 0 : fett = CocoaMessage(0, CocoaMessage(0, 0, "NSFont boldSystemFontOfSize:@", @gr), "retain") : EndIf
+  CompilerElse
+    Protected f
+    If fett = 0 : f = LoadFont(#PB_Any, "Sans", 11, #PB_Font_Bold) : If f : fett = FontID(f) : EndIf : EndIf
+  CompilerEndIf
+  If fett : SetGadgetFont(kopf, fett) : EndIf
+  ED_Y + 25
   ED_Top = ED_Y
-  ED_Rahmen = FrameGadget(#PB_Any, ED_x, ED_Y, ED_b, 40, titel)
-  ED_Y + 28
+  ED_Rahmen = FrameGadget(#PB_Any, ED_x, ED_Y, ED_b, 40, "")
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    CocoaMessage(0, GadgetID(ED_Rahmen), "setTitlePosition:", 0)                        ; NSNoTitle: kein leerer Platz für den Titel
+  CompilerEndIf
+  ED_Y + 12
 EndProcedure
 
 Procedure EinstGruppeEnde()
   Protected h = ED_Y - ED_Top + 2
   ResizeGadget(ED_Rahmen, #PB_Ignore, #PB_Ignore, #PB_Ignore, h)
-  ED_Y = ED_Top + h + 12
+  ED_Y = ED_Top + h + 14
 EndProcedure
 
 Procedure EinstKasten(id.i, text.s, zustand.i, tipp.s = "", zeilen.i = 1)
@@ -297,6 +314,7 @@ EndProcedure
 ; Hinweistext über die ganze Gruppenbreite (umbrechend)
 Procedure EinstHinweis(text.s, einzug.i = 0)
   Protected b = ED_b - 28 - einzug, h = EinstTextHoehe(text, ED_b - 28 - einzug)
+  If einzug = 20 : ED_Y - 8 : EndIf                          ; Erklärung zu einem Kästchen: rückt näher an ihr Kästchen heran
   TextGadget(#PB_Any, ED_x + 14 + einzug, ED_Y, b, h, text)
   ED_Y + h + 10
 EndProcedure
@@ -538,13 +556,24 @@ Procedure EinstSeiteListe(*k.Einstellungen)
   SetGadgetState(#EI_Frei, IIfI(Bool(*k\FreiAnzeige = "sidebar"), 1, 0))
   DisableGadget(#EI_Frei, Bool(*k\ZeigeFusszeilen <> 0))
   EinstGruppeEnde()
+
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    EinstGruppe("Zugriff auf Ordner")
+    EinstHinweis("macOS fragt einmal je Ort: Schreibtisch, Dokumente, Downloads, Wechseldatenträger, Netzlaufwerke. Dein Ja gilt auch für alle Unterordner.")
+    ButtonGadget(#EI_ZugriffZeigen, ED_x + 14, ED_Y, 200, 28, "Freigaben ansehen …")
+    ButtonGadget(#EI_ZugriffWeg, ED_x + 14 + 208, ED_Y, 200, 28, "Neu fragen lassen …")
+    GadgetToolTip(#EI_ZugriffZeigen, EinstUmbruch("Öffnet die Systemeinstellungen bei Datenschutz → Dateien und Ordner."))
+    GadgetToolTip(#EI_ZugriffWeg, EinstUmbruch("Setzt alle Antworten für SimpliNC PB zurück. Nützlich, wenn du einmal auf „Nicht erlauben“ geklickt hast."))
+    ED_Y + 38
+    EinstGruppeEnde()
+  CompilerEndIf
 EndProcedure
 
 Procedure EinstSeiteLeiste(*k.Einstellungen)
   EinstGruppe("Seitenleiste")
   EinstKasten(#EI_Leiste, "Seitenleiste anzeigen", *k\ZeigeSeitenleiste, "Linke Seitenleiste mit Laufwerken und Favoriten. Ein Klick navigiert immer das aktive Dateifenster dorthin — Ersatz für den Favoriten-Stern bei ausgeblendetem Mittelsteg.")
   EinstKasten(#EI_LeisteAuto, "Breite automatisch an die Namen anpassen", *k\LeisteAuto, "Die Seitenleiste wird so breit wie der längste sichtbare Name. Ziehst du ihren Rand selbst, schaltet sich das aus.")
-  EinstKasten(#EI_Werkzeuge, "Knopf „Werkzeuge“ anzeigen", *k\Werkzeuge, "Öffnet statt der Seitenleiste eine Leiste mit Taschenrechner und deinen eigenen Programmen. ✕ bringt die Seitenleiste zurück.")
+  EinstKasten(#EI_Werkzeuge, "Knopf „Werkzeuge“ anzeigen", *k\Werkzeuge, "Öffnet statt der Seitenleiste eine Leiste mit Taschenrechner und deinen eigenen Programmen. ✕ bringt die Seitenleiste zurück. Klick auf eine Überschrift klappt die Gruppe zu, Rechtsklick auf „Eingebaut“ blendet einzelne Werkzeuge aus.")
   EinstAuswahl(#EI_LeisteSchrift, "Schrift", "Eigene Schriftgröße für Laufwerke, Orte, Favoriten und den Schnellfilter in der Seitenleiste — unabhängig von der Schrift der Dateifenster.")
   EinstGroessenFuellen(#EI_LeisteSchrift, "Wie Programmschrift", *k\SeitenleisteSchrift)
   EinstHinweis("Klick auf „Laufwerke“, „Orte“ oder „Favoriten“ klappt die Gruppe ein und aus. Rechtsklick auf „Orte“: einzelne Orte ein- und ausblenden. Orte und Favoriten lassen sich mit der Maus umsortieren.")
@@ -597,15 +626,15 @@ Procedure EinstSeiteLeistung(*k.Einstellungen)
   EinstGruppe("Was im Hintergrund mitläuft")
   EinstKasten(#EI_EchteSymbole, "Echte Datei- und Programmsymbole anzeigen", *k\EchteSymbole, "Symbole wie im Finder. Aus: schlichte gezeichnete Symbole in den Farben des Farbschemas.")
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
-    EinstHinweis("Kostet wenig. In Ordnern mit vielen Programmen erscheinen die Symbole etwas später.", 20)
+    EinstHinweis("Kostet wenig: Jedes Programmsymbol wird nur einmal geholt und dann gemerkt.", 20)
   CompilerElse
     DisableGadget(#EI_EchteSymbole, #True)
     EinstHinweis("Gibt es bisher nur auf dem Mac.", 20)
   CompilerEndIf
   EinstKasten(#EI_Git, "Git-Stand in der Fußzeile anzeigen", *k\GitAnzeige, "In Git-Projekten: Zweig und Zahl der offenen Änderungen. Ein Klick darauf öffnet das Git-Menü.")
   EinstHinweis("Kostet wenig, und nur in Git-Projekten.", 20)
-  EinstKasten(#EI_OrdnerGroessen, "Ordnergrößen im Hintergrund zählen", *k\OrdnerGroessen, "Erscheinen nach und nach in der Spalte Größe. Nicht für System-, Cloud- und Netzordner. macOS kann beim ersten Mal nach Zugriff auf geschützte Ordner fragen.")
-  EinstHinweis("Kostet am meisten: Jeder Unterordner wird vollständig gelesen.", 20)
+  EinstKasten(#EI_OrdnerGroessen, IIfS(Bool(#PB_Compiler_OS = #PB_OS_MacOS), "Größe von Ordnern und Programmen zählen", "Ordnergrößen im Hintergrund zählen"), *k\OrdnerGroessen, "Erscheinen nach und nach in der Spalte Größe und werden gemerkt. Pause, solange ein Auftrag läuft. Nicht für System-, Cloud- und Netzordner. macOS kann beim ersten Mal nach Zugriff auf geschützte Ordner fragen.")
+  EinstHinweis("Kostet am meisten: Jeder Unterordner wird ganz gelesen" + IIfS(Bool(#PB_Compiler_OS = #PB_OS_MacOS), ", Programme nur nach einem Update.", "."), 20)
   EinstKasten(#EI_LastAnzeige, "Prozessor und Arbeitsspeicher als Ampel anzeigen", *k\LastAnzeige, "Grün: alles gut, Gelb: viel zu tun oder Speicher wird eng, Rot: ausgelastet. Mit der Maus darauf stehen die genauen Werte.")
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
     EinstHinweis("Rechts in der Titelleiste. Kostet fast nichts, misst alle 2 Sekunden.", 20)
@@ -860,6 +889,32 @@ Procedure.i EinstUngespeichertFragen()
   ProcedureReturn antwort
 EndProcedure
 
+; Zugriff auf Ordner (macOS): Die Antworten verwaltet das System, die App kann sie nur vergessen lassen.
+#EinstZugriffe$ = "SystemPolicyDesktopFolder|SystemPolicyDocumentsFolder|SystemPolicyDownloadsFolder|SystemPolicyRemovableVolumes|SystemPolicyNetworkVolumes"
+; Rückgabe: Anzahl der zurückgesetzten Arten
+Procedure.i EinstZugriffeVergessen(kennung.s)
+  Protected i, p, n
+  If kennung = "" Or FindString(kennung, " ") : ProcedureReturn 0 : EndIf                ; ohne Kennung träfe der Befehl alle Programme
+  For i = 1 To 5
+    p = RunProgram("/usr/bin/tccutil", "reset " + StringField(#EinstZugriffe$, i, "|") + " " + kennung, "", #PB_Program_Open | #PB_Program_Hide)
+    If p : WaitProgram(p, 3000) : If Not ProgramRunning(p) And ProgramExitCode(p) = 0 : n + 1 : EndIf : CloseProgram(p) : EndIf
+  Next
+  ProcedureReturn n
+EndProcedure
+
+Procedure EinstZugriff(zeigen.i)
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    Protected b, kennung.s
+    If zeigen : RunProgram("/usr/bin/open", "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders", "") : ProcedureReturn : EndIf
+    b = CocoaMessage(0, CocoaMessage(0, 0, "NSBundle mainBundle"), "bundleIdentifier")
+    If b : kennung = PeekS(CocoaMessage(0, b, "UTF8String"), -1, #PB_UTF8) : EndIf
+    If MessageRequester("Neu fragen lassen?", "SimpliNC PB verliert den Zugriff auf Schreibtisch, Dokumente, Downloads, Wechseldatenträger und Netzlaufwerke." + #LF$ + #LF$ + "Beim nächsten Öffnen fragt macOS wieder. Beende die App danach und starte sie neu.", #PB_MessageRequester_YesNo | #PB_MessageRequester_Warning) <> #PB_MessageRequester_Yes : ProcedureReturn : EndIf
+    If EinstZugriffeVergessen(kennung) = 0
+      MessageRequester("Zugriff auf Ordner", "macOS hat das nicht angenommen. In den Systemeinstellungen kannst du es von Hand ändern: Datenschutz → Dateien und Ordner.", #PB_MessageRequester_Error)
+    EndIf
+  CompilerEndIf
+EndProcedure
+
 ; --- der Dialog ---------------------------------------------------------------------------------------------------------
 
 ; Zeigt den Einstellungsdialog (modal, mit Live-Vorschau über EinstLiveHandler und Rückfrage bei ungespeicherten
@@ -905,6 +960,7 @@ Procedure.i EinstDialog(*e.Einstellungen)
     If seitenH(seite) > hoehenMax : hoehenMax = seitenH(seite) : EndIf
   Next
   panelH = hoehenMax + chrome
+  If GetEnvironmentVariable("SIMPLINC_PB_PROBE_HOEHEN") <> "" : For seite = 0 To 6 : PrintN("Reiter " + Str(seite) + ": " + Str(seitenH(seite))) : Next : PrintN("Fenster " + Str(16 + panelH + 56)) : EndIf
   winH = 16 + panelH + 12 + 28 + 16
   Protected sicht.AnoRahmen, hoch, platz = 780
   If MacSchirm(DialogHaupt, @sicht, @hoch) <> "" : platz = sicht\H - 20 : EndIf     ; der Monitor, auf dem das Programm liegt
@@ -963,6 +1019,8 @@ Procedure.i EinstDialog(*e.Einstellungen)
         If datei <> "" : SetGadgetText(#EI_BriefOrdner, PfadNormal(datei)) : EndIf
       Case #EI_BriefStandard
         SetGadgetText(#EI_BriefOrdner, "")
+      Case #EI_ZugriffZeigen : EinstZugriff(#True)
+      Case #EI_ZugriffWeg : EinstZugriff(#False)
     EndSelect
     If g >= #EI_Thema And g <> #EI_Vorschau And g <> #EI_Abbrechen And g <> #EI_Speichern And g <> #D_Ok
       EinstDialogLesen(@k)

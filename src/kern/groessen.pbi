@@ -2,17 +2,21 @@
 ; EIN Thread zählt die gewünschten Ordner nacheinander. Zurückhaltend: nur auf eigenen Laufwerken, nie in Systemordnern,
 ; Cloud-Ordnern oder ~/Library (dort fragt macOS sonst nach Rechten bzw. lädt Dateien herunter), keine Links, nicht auf
 ; andere Laufwerke, höchstens 60 s je Ordner. Ergebnisse gelten 2 Stunden; „Aktualisieren“ vergisst sie.
-; Braucht pfade, orte (OrtStatfs), posix, leser.
+; Programme (.app) zählen mit: Sie ändern sich nur bei einem Update, darum gilt ihr Ergebnis 7 Tage, solange das Bündel dasselbe ist.
+; Alles Gezählte steht auch im Zwischenspeicher und ist beim nächsten Start sofort da (Mike, 23.12.2026).
+; Braucht pfade, orte (OrtStatfs), posix, leser, cache.
 ;
 ;   GroeErlaubt(pfad, home)      darf dieser Ordner gezählt werden?
 ;   GroeZaehlen(pfad, *g)        zählt sofort (Thread, Tests)
 ;   GroeStarten(List pfade())    neue Wunschliste, ersetzt die alte (Hauptthread)
 ;   GroeFertig(*e)               Ergebnis übernehmen, #True = neu zeichnen (Hauptthread, #Ereignis_Groesse)
+;   GroeVonPlatte(ordner)       gemerkte Größen aus dem Zwischenspeicher holen (Hauptthread)
 ;   GroeLesen(pfad, *mehr)       Bytes oder -1 (unbekannt oder Netzlaufwerk); *mehr = nur „mindestens“
 EnableExplicit
 
 #Ereignis_Groesse = #PB_Event_FirstCustomValue + 63  ; EventData() = *GroeErgebnis
 #GROE_GILT_MS = 2 * 60 * 60 * 1000
+#GROE_PROGRAMM_S = 7 * 24 * 60 * 60
 #GROE_MAX_MS = 60000
 #GROE_DATALESS = $40000000                           ; SF_DATALESS: Inhalt liegt nur in der Cloud
 
@@ -32,6 +36,7 @@ Global GroeLaeuft.i                                  ; unter GroeMutex
 Procedure.i GroeErlaubt(pfad.s, home.s)
   Protected p.s = PfadNormal(pfad), h.s = PfadNormal(home), i, t.s
   If p = "/" Or p = "/Users" Or p = "/home" : ProcedureReturn #False : EndIf
+  If p = "/System/Applications" Or StartsWith(p, "/System/Applications/") : ProcedureReturn #True : EndIf      ; Programme von macOS
   For i = 1 To 13
     t = StringField("/System|/Library|/private|/dev|/Volumes|/Network|/cores|/usr|/proc|/sys|/run|/var|/tmp", i, "|")
     If p = t : ProcedureReturn #False : EndIf
@@ -95,6 +100,31 @@ Procedure.i GroeZaehlen(pfad.s, *g.GroeErgebnis, runde.i = 0)
   ProcedureReturn #True
 EndProcedure
 
+; Noch gültiges Ergebnis aus dem Zwischenspeicher? (nur im Thread: fragt die Platte)
+Procedure.i GroeGemerkt(pfad.s, marke.s, *g.GroeErgebnis)
+  Protected NewList gem.CacheGroesse()
+  If Not CacheGroessenLesen("", gem(), #True, pfad) Or Not FirstElement(gem()) Or gem()\Marke <> marke : ProcedureReturn #False : EndIf
+  If gem()\Alter > IIfI(Bool(marke <> ""), #GROE_PROGRAMM_S, #GROE_GILT_MS / 1000) : ProcedureReturn #False : EndIf
+  *g\Pfad = pfad : *g\Bytes = gem()\Bytes : *g\Mehr = gem()\Mehr
+  ProcedureReturn #True
+EndProcedure
+
+; Ein Wunsch: gemerkt oder gezählt. #False = abgebrochen. Bytes -1 = keine Angabe (Netzlaufwerk, Link auf einen Ordner)
+Procedure.i GroeEinen(pfad.s, *e.GroeErgebnis, runde.i)
+  Protected st.SysStat, echt.s = pfad, marke.s = SysBuendelMarke(pfad)
+  *e\Pfad = pfad : *e\Bytes = -1 : *e\Mehr = #False
+  If SysInfo(pfad, @st) And SysTyp(@st) = #SYS_S_IFLNK
+    If marke = "" : ProcedureReturn #True : EndIf
+    echt = SysEchterPfad(pfad)                                 ; Safari ist nur ein Link auf das echte Programm
+  EndIf
+  If echt = "" Or Not GroeLokal(echt) : ProcedureReturn #True : EndIf
+  If GroeGemerkt(pfad, marke, *e) : ProcedureReturn #True : EndIf
+  If Not GroeZaehlen(echt, *e, runde) : ProcedureReturn #False : EndIf
+  *e\Pfad = pfad
+  CacheGroesseSchreiben(pfad, marke, *e\Bytes, *e\Mehr)
+  ProcedureReturn #True
+EndProcedure
+
 Procedure GroeThread(leer.i)
   Protected *e.GroeErgebnis, p.s, runde
   Repeat
@@ -105,8 +135,7 @@ Procedure GroeThread(leer.i)
     p = GroeWunsch() : DeleteElement(GroeWunsch()) : runde = GroeRunde
     UnlockMutex(GroeMutex)
     *e = AllocateStructure(GroeErgebnis)
-    If Not GroeLokal(p) : *e\Pfad = p : *e\Bytes = -1 : PostEvent(#Ereignis_Groesse, LeserFenster, 0, 0, *e) : Continue : EndIf
-    If GroeZaehlen(p, *e, runde) : PostEvent(#Ereignis_Groesse, LeserFenster, 0, 0, *e) : Else : FreeStructure(*e) : EndIf
+    If GroeEinen(p, *e, runde) : PostEvent(#Ereignis_Groesse, LeserFenster, 0, 0, *e) : Else : FreeStructure(*e) : EndIf
   ForEver
   LeserZaehlen(-1)
 EndProcedure
@@ -129,6 +158,18 @@ Procedure.i GroeFertig(*e.GroeErgebnis)
   CopyStructure(*e, @GroeBekannt(*e\Pfad), GroeErgebnis)
   FreeStructure(*e)
   ProcedureReturn #True
+EndProcedure
+
+; Gemerkte Größen der Einträge eines Ordners übernehmen; abgelaufene bleiben sichtbar, bis neu gezählt ist
+Procedure GroeVonPlatte(ordner.s)
+  Protected NewList g.CacheGroesse(), jetzt.q = ElapsedMilliseconds()
+  If Not CacheGroessenLesen(PfadNormal(ordner), g()) : ProcedureReturn : EndIf
+  ForEach g()
+    If FindMapElement(GroeBekannt(), g()\Pfad) = 0
+      AddMapElement(GroeBekannt(), g()\Pfad)
+      GroeBekannt()\Pfad = g()\Pfad : GroeBekannt()\Bytes = g()\Bytes : GroeBekannt()\Mehr = g()\Mehr : GroeBekannt()\Stand = jetzt - g()\Alter * 1000
+    EndIf
+  Next
 EndProcedure
 
 Procedure.q GroeLesen(pfad.s, *mehr.Integer)
@@ -156,4 +197,5 @@ Procedure GroeVergessen(ordner.s)
   ForEach GroeBekannt()
     If StartsWith(MapKey(GroeBekannt()), k) : DeleteMapElement(GroeBekannt()) : EndIf
   Next
+  CacheGroessenWeg(ordner)
 EndProcedure
