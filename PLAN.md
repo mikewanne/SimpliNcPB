@@ -205,7 +205,9 @@ Alles systemunabhängig (macOS und Linux). Die erste Linux-Fassung wurde als 0.5
 
 ## Offene Punkte
 
-### Todo, in dieser Reihenfolge (Mike, 23.12.2026) – die Schnellwahl ist gebaut, der Optimierer noch nicht
+- [x] **Rechtsklick-Menü selbst zusammenstellen** (Mike, 23.12.2026, in 1.4.0): Einträge an- und abwählen, Reihenfolge ziehen, Einstellungen, Reiter „Rechtsklick“.
+
+### Todo, in dieser Reihenfolge (Mike, 23.12.2026) – die Schnellwahl ist gebaut, vom Optimierer die erste Etappe (1.4.0)
 1. **Internet-Schnellwahl in den Werkzeugen**
    - [x] Höchstens **3 Seiten**, Name und Adresse stellt man in den Einstellungen selbst ein.
    - [x] Überdeckt die Dateifenster wie der Brief-Editor und lässt sich als eigenes Fenster lösen.
@@ -214,18 +216,44 @@ Alles systemunabhängig (macOS und Linux). Die erste Linux-Fassung wurde als 0.5
    - [x] Nachgereicht (Mike, 23.12.2026): Schließen beendet alles, keine frühere Seite im Speicher; Cookie-Hinweise auf Wunsch automatisch annehmen.
    - [x] Linux braucht WebKitGTK: fehlt es, steht der Befehl zum Nachinstallieren da.
 2. **„Optimierer“ (macOS und Linux), eigenes Werkzeug für sich, erst nach der Schnellwahl.** Mike, 23.12.2026: zwei Bereiche
+   - **Entschieden im Interview (Mike, 23.12.2026, 8 Fragen, abgeschlossen; sein Ja kam am 23.12.2026):**
+     - Ein Eintrag „Optimierer“ in der Werkzeugleiste unter „Eingebaut“, darin beide Bereiche; ausblendbar wie die anderen.
+     - Reihenfolge: Aufräumen, Programme und Reste, Duplikate und Fotos, System optimieren.
+     - Beim ersten Mal angehakt: nur Ungefährliches (Zwischenspeicher und Protokolle, älter als 30 Tage).
+     - Die Auswahl wird beim Beenden gemerkt und gilt beim nächsten Mal wieder.
+     - **Nur unproblematische Gruppen:** Papierkorb, alte Protokolle, alte Zwischenspeicher, alte temporäre Dateien, alte Systemaktualisierungen, Reste bereits
+       entfernter Programme. Downloads, Browser, Mail-Anhänge und Bildschirmaufnahmen **entfallen ganz** (geht der Gruppenliste weiter unten vor).
+     - **Programme deinstallieren** gehört zum Aufräumen, auf macOS und Linux. Linux: Pakete (apt), Flatpak, Snap, AppImage; vorher zeigen, was sonst noch mit entfernt würde.
+     - **Deinstallieren entfernt nur das Programm selbst**, Einstellungen und Daten bleiben für eine spätere Neuinstallation (macOS: Papierkorb; `apt remove` statt `purge`;
+       Flatpak ohne `--delete-data`). Snap löscht die Daten mit und legt nur eine befristete Sicherung an: vorher sagen.
+     - **Reste entfernter Programme:** angehakt nur Zwischenspeicher und Protokolle; Einstellungen und Daten mit Größe anzeigen, ohne Haken.
+     - **Duplikate:** nichts vorab angehakt; Knöpfe „älteste behalten“ und „diesen Ordner behalten“ haken für alle Gruppen auf einmal an. Eine Datei je Gruppe bleibt immer.
+     - **Zwei Foto-Ordner:** Vergleich nach Inhalt, Ergebnis nur links / nur rechts / in beiden; danach „Fehlende kopieren“ in beide Richtungen, hier wird nichts gelöscht.
+     - **System optimieren:** einzelne Schalter mit jetzigem Zustand und einem Satz, was man verliert, dazu „Alles zurückstellen“. Erlaubt macOS einen Schalter nicht, öffnet der Knopf die passende Systemeinstellung.
+     - **Dazu gewünscht (Mike): Hintergrunddienste anzeigen, abschalten, entfernen.** Vorschlag: Name, zugehöriges Programm, läuft / nach Zeitplan / aus, Arbeitsspeicher samt Unterprozessen,
+       letzter Fehler, „Programm fehlt“. Dienste von Apple und vom Linux-System nicht zum Abschalten anbieten. macOS: `launchctl disable` und `bootout` (nur `bootout` hält nicht bis nach der Anmeldung);
+       `/Library` braucht das Admin-Kennwort. Linux: `systemctl --user` und `~/.config/autostart`, Systemdienste nur aus einer geprüften Liste.
+       **Entschieden:** zwei Schritte. Erst abschalten (umkehrbar), „Entfernen“ nur bei abgeschalteten Diensten, die Datei geht in den Papierkorb.
+     - Vorschlag dazu: größte Verbraucher (RAM, CPU, je Programm zusammengefasst, mit normalem Beenden), Transparenz verringern, Dateiindex, unter Linux „was bremst den Start“, Messung vorher/nachher.
+       Kein „RAM frei machen“. Für den Gewinn durch weniger Transparenz gibt es viele Empfehlungen, aber keine belastbare Messung: nicht versprechen.
+     - **Etappen:** ✅ 1.4.0 Aufräumen und Deinstallieren (gebaut 23.12.2026, wartet auf Mikes Probe) · 1.5.0 Duplikate und Foto-Ordner · 1.6.0 System optimieren und Dienste. Nach jeder probiert Mike aus.
+     - **In 1.4.0 bewusst weggelassen, später möglich:** Einstellungsreste von apt-Paketen (Zustand „rc“), nicht mehr gebrauchte Abhängigkeiten (`autoremove`), ungenutzte
+       Flatpak-Laufzeiten, AppImage, alte Installationsdateien in Downloads, letzte Benutzung eines Programms.
+     - Für die Duplikate merken: Kopien auf demselben APFS-Laufwerk sind oft Klone (auch die von NC selbst) und belegen kaum Platz; Löschen bringt dort fast nichts. Nicht als „frei werdend“ versprechen.
+     - Folgen, vor dem Bau zu klären: Papierkorb leeren ist endgültig (eigene Rückfrage, nur was schon lange darin liegt, nie das eben Aufgeräumte);
+       macOS schützt den Papierkorb und `/Library/Updates`; unter Linux brauchen Pakete und Paket-Zwischenspeicher das Admin-Kennwort. Reste nur bei eindeutiger Zuordnung anhaken.
    - **Bereich A – Aufräumen und Löschen:** Aufräumen, Programme, dazu **Duplikate finden** und **zwei Foto-Ordner vergleichen**.
    - **Bereich B – System optimieren:** Siri, Spotlight, Animationen, Autostart.
    - [ ] **Duplikate:** gleiche Dateien über Größe, dann Teil-Prüfsumme, dann volle Prüfsumme. Von jeder Gruppe bleibt immer mindestens eine Datei.
      Foto- und Musik-Mediathek ausgeschlossen, Ordner frei wählbar.
    - [ ] **Zwei Foto-Ordner vergleichen:** was ist in beiden, was nur links, was nur rechts, nach Inhalt statt nach Name. Prüfen, wie viel „Ordner vergleichen“ schon kann.
-   - [ ] **Aufräumen:** Zwischenspeicher, Protokolle, alte Installationsdateien mit Größe anzeigen; man hakt an, dann in den Papierkorb. Nie automatisch.
-   - [ ] **Programme:** Größe und letzte Benutzung, Entfernen samt Resten (zugeordnet über die Bundle-ID, nicht über den Namen).
+   - [x] **Aufräumen:** Zwischenspeicher, Protokolle mit Größe anzeigen (Installationsdateien aus Downloads entfallen); man hakt an, dann in den Papierkorb. Nie automatisch.
+   - [x] **Programme:** Größe und Deinstallieren; Reste stehen getrennt unter „Aufräumen“ (zugeordnet über die Bundle-ID, nicht über den Namen).
    - [ ] **Schneller machen:** Schalter für **Siri, Spotlight und Animationen**, dazu Autostart. Grund: Das System fühlt sich damit schneller an.
      Jeder Schalter zeigt den jetzigen Zustand und lässt sich zurückstellen.
    - [ ] Vor dem Bau klären: welche Schalter macOS einem Programm erlaubt und welche nur über die Systemeinstellungen gehen;
      was ohne Spotlight nicht mehr geht (Suche im System und in Mail) und beim Schalter dazuschreiben.
-   - [ ] Linux: Paket-Zwischenspeicher, Systemprotokoll, ungenutzte Flatpak-Laufzeiten nur anzeigen und einzeln bestätigen. Vorschläge der
+   - [x] Linux: Paket-Zwischenspeicher, Systemprotokoll (gebaut); ungenutzte Flatpak-Laufzeiten nur anzeigen und einzeln bestätigen. Vorschläge der
      Paketverwaltung nie ungesehen übernehmen: Sie enthielten im Versuch auch benutzte Pakete. `flatpak uninstall --unused` hat keinen Probelauf.
    - [ ] Löschen und Systemschalter sind Hochrisiko: Plan-Review vor dem Code, Tests nur auf Wegwerf-Ordnern.
    - **Regeln aus dem Vorgänger SimpliClean (Python, 12/2026), übernehmen:**

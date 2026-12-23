@@ -2,7 +2,7 @@
 
 **Für die nächste Instanz:** Diese Datei ist die vollständige Übergabe. Danach lesen: `FUNKTIONSLISTE.md` (Soll),
 `git log --oneline | head -20` (Ist) und das Wiki `~/Projects/Wissen/programmieren/purebasic/README.md`
-(Werkzeug `pb`, Fallen). Stand: **23.12.2026, Version 1.3.2**, letzter Bearbeiter Claude. Kurzfassung: `HANDOFF.md`.
+(Werkzeug `pb`, Fallen). Stand: **23.12.2026, Version 1.4.0**, letzter Bearbeiter Claude. Kurzfassung: `HANDOFF.md`.
 
 ## Auftrag (Mike, wörtlich)
 - 20.12.2026: „erstelle dafür ein Verzeichnis … und ich würde gerne diesen Dateimanager umgesetzt haben mit allen
@@ -43,7 +43,7 @@ und `STUFE2_ENTWURF.md`.
 ## Start, Bauen, Prüfen
 - **Versionsnummer:** Vor jedem Bau, den Mike bekommt, `#VERSION$` erhöhen (Mike, 20.12.2026: „damit ich sehe, ob neue Version oder nicht“). Kleine Korrekturen erhöhen die letzte Stelle.
 - **Bauen & Starten (Mike, 21.12.2026: „baue immer neue app … und starte auch zum ausprobieren“):** `./build.sh` baut `build/SimpliNC PB.app` (mit `-da`, Bundle-ID, Version, Erlaubnistexte aus `simplinc_pb.info.plist`, App-Icon `assets/SimpliNC-PB.icns`, ad-hoc signiert) und kopiert das fertige Bundle direkt nach `./SimpliNC PB.app`. Danach laufende Alt-Instanz beenden und `open "./SimpliNC PB.app"` starten. Läuft schon eine Instanz, auch eine aus der IDE als `/tmp/PureBasic.0.app`, meldet die App zu Recht „läuft bereits“ (Sperre `~/Library/Application Support/SimpliNC PB/instanz.lock`).
-- **Unit-Tests:** `for f in tests/test_*.pb; do pb test $f; done`. Das sind **436 Tests in 36 Dateien** (1.3.2; einige gibt es nur auf dem Mac), unter anderem: Motor 48, Leistenordnung 15, Archive 20, Einträge 18, Anordnung 15, Fehlerprotokoll 9, Fensterlage 9, Filterverlauf 8, Format 13, Tempo 13,
+- **Unit-Tests:** `for f in tests/test_*.pb; do pb test $f; done`. Das sind **481 Tests in 39 Dateien** (1.4.0; einige gibt es nur auf dem Mac), unter anderem: Motor 48, Leistenordnung 15, Archive 20, Einträge 18, Anordnung 15, Fehlerprotokoll 9, Fensterlage 9, Filterverlauf 8, Format 13, Tempo 13,
   Vorschau 13, Härtung 11, Einstellungen 9, Pfade 9, posix 9, Git 8, git-Aufruf 8, Ordnergrößen 8, Orte 6, Rauch 1. Alle laufen in
   Wegwerf-Ordnern; die Motor-Tests hängen kurz eine RAM-Disk ein.
 - **Linux vom Mac aus:** `./tests/linux_pruefen.sh alles` (Unit-Tests, Selbsttest, simulierte Maus; Näheres in `CLAUDE.md`).
@@ -110,6 +110,14 @@ FUNKTIONSLISTE.md           Soll: 475 Funktionen des Originals mit Fundstellen +
 - 1.1.0: Briefliste im Hauptfenster anstelle der Laufwerke (`BrPlatz(…, leisteB, leisteH)`, Überschrift `BrListeK`), der Werkzeuge-Knopf bleibt darunter. „Eigenes Fenster“/„Einrasten“ fest neben ✕ bei Briefen, auch im Taschenrechner-Fenster (`#WzA_EigenesFenster` in beiden Flächen). Auswurf-Symbol in der Seitenleiste (`Ort\Auswerfbar`, `#LSA_Auswerfen`): `OrtAuswerfbare` fragt nur `getfsstat(MNT_NOWAIT)`, nie das Laufwerk; `OrtDarfRaus` schließt die Startplatte und Verstecktes aus. Linux: nur `/media` und `/run/media`, nicht `/mnt`.
 - 1.0.0: Ordner vergleichen (`src/kern/vergleich.pbi`, `src/ui/vergleich.pbi`): Thread liest beide Bäume, `VglEinordnen` ordnet ein, `VglErlaubt` sperrt gefährliche Taten, `AbgleichAuftrag` prüft jede Datei direkt vorher noch einmal (`VglNochSo`: Inode, Zeiten samt `ctime`, Größe; Ordner mit Prüfsumme über den Baum). Ersetztes geht über `AuftragErsetzenMitKorb` in den Papierkorb. Kopiermotor allgemein: Eine Antwort gilt nur für die Fassung, die beim Fragen da war (`AuftragNochDa`), überall dort, wo eine Rückfrage offen stehen kann. `SysOrtszeit` rechnet mit der Sommerzeit des jeweiligen Tages.
 - 0.9.0: Umwandeln (`src/kern/umwandeln.pbi`, `src/plattform/bildwandel.pbi`, `src/ui/umwandeln.pbi`): Auftragsart `#Art_Umwandeln`, höchstens eine gleichzeitig, läuft neben dem Kopieren. Fehlt ffmpeg, bietet das Fenster die Installation im Terminal an. Behoben: Bei offenem Auftragsfenster wurden Dateien mehrfach bearbeitet (gemeinsamer Lesezeiger der Quellenliste, auch in 0.5.7) – die Anzeige liest jetzt nur `Quelle1`/`QuellenZahl`.
+- 1.4.0 (23.12.2026), Optimierer Etappe 1 und eigenes Rechtsklick-Menü:
+  - **Aufteilung:** `src/kern/aufraeumen.pbi` (`Ar…`, Suchen und Wegräumen), `src/kern/entfernen.pbi` (`En…`, Programme, Pakete, Linux-Papierkorb), `src/ui/optimierer.pbi` (`Op…`, Seite `#G_OpSeite` über den Dateifenstern).
+  - **Löschweg:** Einzige Stelle ist `ArWegraeumen`. Erlaubnisliste je Gruppe (`ArErlaubt`), Merkmale aus der Suche direkt davor neu geprüft, bei ganzen Ordnern neu gezählt (`ArUnveraendert`), übergeordneter Ordner muss dem Benutzer gehören (`ArElternGut`). Dann `rename` ohne Überschreiben in `<Einstellungsordner>/aufgeraeumt/SimpliNC aufgeräumt <Zeit>/<alter Pfad>` und als EIN Eintrag in den Papierkorb. „Zurücklegen“ überschreibt nie.
+  - **Reste:** Zu einer Einstellungsdatei muss macOS noch etwas anderes unter derselben Kennung angelegt haben (`ArWarProgramm`), sonst war es nur ein Skript. Die erste Fassung hielt sonst u. a. `org.cups.PrintingPrefs` und Handkopien für Reste.
+  - **Pakete (Linux):** Probelauf beim Anzeigen, vor dem Kennwort und noch einmal danach (`EnAptSkript`, Ende-Code 9 = Liste hat sich geändert). `journalctl` ohne `--rotate`, damit nur Angezeigtes geht.
+  - **Tempo:** Entwickler-Ordner (im Versuch 640.000 Dateien) zählt ein zweiter Durchgang still nach (`#Op_Zaehlen`); jede Aktion hält ihn an. Suche bis zur Anzeige 20 s → 0,16 s.
+  - **Rechtsklick-Menü:** `src/kern/menueordnung.pbi`, `Einst\KontextFolge()`/`KontextAus()`, neue Einträge späterer Versionen erscheinen an ihrem gewohnten Platz.
+  - **Review `deepseek-flash`:** Plan 3 Befunde übernommen; Code 5 Befunde: übernommen sind geänderter Papierkorb-Inhalt, geänderte ganze Ordner, fremde Elternordner, Paketliste nach dem Kennwort, `--rotate`, Mega-Ordner. Nicht übernommen: angefangene Paket-Downloads mitzählen (der Ordner ist für normale Benutzer nicht lesbar; es sind Bruchstücke von Downloads).
 - 1.3.2 (23.12.2026):
   - **Leck behoben:** Nach einer Sicherung blieb `SichDaten\E()` (eine Zeile je Datei) am Auftrag hängen, solange er in der Anzeige stand; bei 837.000 Einträgen über 260 MB. `SicherAuftrag` gibt die Liste jetzt am Ende frei, `SichBaum` sammelt über der Grenze nicht mehr, sondern zählt nur noch.
   - **Klick daneben** schickt das Auftragsfenster in den Hintergrund (`AuftraegeDaneben`, aus jedem Gadget-Ereignis anderer Fenster; auf dem Mac zusätzlich beim Aktivieren über `MacKlickNeben`, weil Titelleiste und Internetseite keinen Klick melden). Ausnahmen: gerade erst geöffnet (400 ms), wegen Problemen von selbst geöffnet (`AuftragBleibt`). Pille und Knopf „Aufträge“ schalten um (`AuftraegeUmschalten`).
@@ -271,6 +279,7 @@ Abschnitt 11 aktualisieren). Bekannt offen sind:
   `mikewanne/Wissen`, privat).
 
 ## Verlauf
+- 23.12.2026 · Claude (Opus) + DeepSeek Flash (32 Tests, 2 Reviews) · 1.4.0 · Optimierer: Aufräumen und Deinstallieren; Rechtsklick-Menü selbst zusammenstellen.
 - 23.12.2026 · Claude (Opus) · 1.3.2 · Speicherleck nach Sicherungen, Klick daneben schließt das Auftragsfenster, Trennstriche in der Werkzeugleiste.
 - 23.12.2026 · Claude (Opus) · 1.3.1 · Keine angeschnittenen Zeilen, Fensterhöhe rastet ein, neues Filterfeld (ausblendbar), Aktionen der Werkzeugleiste als Knöpfe.
 - 23.12.2026 · Claude (Opus) + DeepSeek Flash (14 Tests, Review) · 1.3.0 · Internet-Schnellwahl mit drei Seiten, Reiter „Internet“, Dateiaktionen gesperrt, solange etwas die Listen verdeckt.

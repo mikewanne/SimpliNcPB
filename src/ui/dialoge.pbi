@@ -69,6 +69,7 @@ Procedure.i DialogWarten()
       Select ev
         Case #PB_Event_CloseWindow : ProcedureReturn -1
         Case #PB_Event_Gadget : ProcedureReturn EventGadget()
+        Case #PB_Event_GadgetDrop : ProcedureReturn -4        ; nur, wenn der Dialog Ablegen erlaubt
         Case #PB_Event_Timer : ProcedureReturn -3             ; nur, wenn der Dialog einen Zeitgeber anlegt
         Case #PB_Event_Menu
           If EventMenu() = 1 Or EventMenu() = 3 : ProcedureReturn #D_Ok : EndIf

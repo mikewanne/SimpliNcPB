@@ -3,7 +3,7 @@
 ; Ziel: genauer Ersatz für SimpliNC (nur macOS). Dateiaktionen laufen im Hintergrund (src/kern/auftraege.pbi).
 EnableExplicit
 
-#VERSION$ = "1.3.2"
+#VERSION$ = "1.4.0"
 #APPNAME$ = "SimpliNC PB"
 
 XIncludeFile "src/werkzeugkasten.pbi"
@@ -14,6 +14,7 @@ XIncludeFile "src/kern/anordnung.pbi"
 XIncludeFile "src/kern/verknuepfung.pbi"
 XIncludeFile "src/kern/einstellungen.pbi"
 XIncludeFile "src/kern/webseiten.pbi"
+XIncludeFile "src/kern/menueordnung.pbi"
 XIncludeFile "src/kern/orte.pbi"
 XIncludeFile "src/kern/leistenordnung.pbi"
 XIncludeFile "src/kern/rechner.pbi"
@@ -43,6 +44,8 @@ XIncludeFile "src/plattform/programme.pbi"
 XIncludeFile "src/kern/git.pbi"
 XIncludeFile "src/kern/gitlauf.pbi"
 XIncludeFile "src/kern/groessen.pbi"
+XIncludeFile "src/kern/aufraeumen.pbi"
+XIncludeFile "src/kern/entfernen.pbi"
 XIncludeFile "src/kern/protokoll.pbi"
 XIncludeFile "src/kern/filterverlauf.pbi"
 XIncludeFile "src/ui/thema.pbi"
@@ -121,6 +124,7 @@ Enumeration Gadgets
   #G_BrRahmen
   #G_InKopf
   #G_InLeer                    ; Hinweis an der Stelle der Internetseite
+  #G_OpSeite                   ; Optimierer
   #G_FilterRahmen              ; Rahmen, Lupe und ✕ um das Filterfeld
 EndEnumeration
 
@@ -182,6 +186,7 @@ Enumeration MenuePunkte 100
   #MP_WzTeil1
   #MP_WzTeil2
   #MP_WzTeil3
+  #MP_WzTeil4
   #MP_WzTeilAlle
   #MP_WzWeg
   #MP_Briefe
@@ -199,6 +204,11 @@ Enumeration MenuePunkte 100
   #MP_InSeite
   #MP_InBrowser
   #MP_InEinstellen
+  #MP_Optimierer
+  #MP_OpTage0
+  #MP_OpTage1
+  #MP_OpTage2
+  #MP_OpTage3
   #MP_ZielFenster0            ; Zielwahl: + Seite
   #MP_ZielFenster1
   #MP_ZielFenster2
@@ -741,7 +751,8 @@ XIncludeFile "src/ui/sicherhinweis.pbi"
 XIncludeFile "src/ui/werkzeuge.pbi"
 XIncludeFile "src/ui/briefe.pbi"
 XIncludeFile "src/ui/internet.pbi"
-Procedure.i HauptBelegt() : ProcedureReturn Bool(VsAlle() Or BrImHaupt() Or InImHaupt()) : EndProcedure      ; steht etwas über den Dateifenstern?
+XIncludeFile "src/ui/optimierer.pbi"
+Procedure.i HauptBelegt() : ProcedureReturn Bool(VsAlle() Or BrImHaupt() Or InImHaupt() Or OpOffen()) : EndProcedure      ; steht etwas über den Dateifenstern?
 
 ; --- Anordnung -------------------------------------------------------------------------------------------------------
 Global GrenzSchrift.i, GrenzName.i, GrenzM.i          ; Textbreiten je Schrift gemerkt (nicht bei jedem Ziehen messen)
@@ -1052,6 +1063,8 @@ Procedure AnordnenInnen()
     BrPlatz(x0, 4, w, MaxI(1, fh - 8), lb, fh - lz - wk - 4)
   ElseIf InImHaupt()
     InPlatz(x0, 4, w, MaxI(1, fh - 8))
+  ElseIf OpOffen()
+    OpPlatz(x0, 4, w, MaxI(1, fh - 8))
   ElseIf VsAlle()
     ResizeGadget(#G_VCanvas, x0, 4, w, MaxI(1, fh - 8))
     VsZeichnen()
@@ -1192,6 +1205,7 @@ Procedure ThemaAnwenden()
   WzThema()
   BrThema()
   InThema()
+  OpThema()
   TitelPilleZeichnen(#True)
   LastTakt()
 EndProcedure
@@ -1554,6 +1568,7 @@ Procedure MenueEreignis(m.i)
     Case #MP_Vergleichen : AktionVergleichen()
     Case #MP_SiNeu To #MP_SiWeg : SiMenue(m)
     Case #MP_InOeffnen To #MP_InEinstellen : InMenue(m)
+    Case #MP_Optimierer To #MP_OpTage3 : OpMenue(m)
     Case #MP_Briefe To #MP_BrPapierkorb, #MP_BrSchrift To #MP_BrTab + 40 : BrMenue(m)
     Case #PB_Menu_Preferences, #MP_Einstellungen : EinstFensterOeffnen()
     Case #PB_Menu_About
@@ -2115,6 +2130,10 @@ EndProcedure
 ; --- Pixelgenaues Rollen (Trackpad/Mausrad) --------------------------------------------------------------------------
 Procedure.i RadGerollt(view.i, delta.d, genau.i)
   Protected s, px.d
+  If OpOffen() And view = GadgetID(#G_OpSeite)
+    If Not DialogOffen : OpRollen(IIfD(genau, -delta, -Sign(delta) * MaxD(1.0, Abs(delta)) * 48)) : EndIf
+    ProcedureReturn #True
+  EndIf
   If VsOffen()
     If view = GadgetID(#G_VCanvas)
       If genau : px = delta * VsS : Else : px = Sign(delta) * MaxD(1.0, Abs(delta)) * 3 * MaxI(20, VsZeileH) : EndIf
@@ -2393,6 +2412,55 @@ Procedure SelbsttestRasten()
   Einst\FilterFeld = feld : CopyList(alteOrte(), OrteStand()) : ResizeWindow(#Fenster, #PB_Ignore, #PB_Ignore, #PB_Ignore, fh) : OrteAnzeigen() : Anordnen()
 EndProcedure
 
+; Rechtsklick-Menü nach eigener Reihenfolge. Rückgabe: Titel mit | getrennt, Trennstrich = „-“ (Linux: nur, was da ist, ohne Reihenfolge)
+Procedure.i SelbsttestOrte()                                   ; ohne das RAM-Laufwerk, das test_auftraege.pb gleichzeitig einhängen kann
+  Protected n
+  ForEach Leiste\Orte() : If Left(Leiste\Orte()\Name, 7) <> "SPBTEST" : n + 1 : EndIf : Next
+  ProcedureReturn n
+EndProcedure
+
+Procedure.s SelbsttestMenue()
+  Protected t.s, i
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    Protected *m = MenuID(#M_Kontext), *p, *u
+    For i = 0 To CocoaMessage(0, *m, "numberOfItems") - 1
+      *p = CocoaMessage(0, *m, "itemAtIndex:", i)
+      If CocoaMessage(0, *p, "isSeparatorItem") & $FF : t + "-|" : Continue : EndIf
+      *u = CocoaMessage(0, CocoaMessage(0, *p, "title"), "UTF8String") : t + PeekS(*u, -1, #PB_UTF8) + "|"
+    Next
+  CompilerEndIf
+  ProcedureReturn t
+EndProcedure
+Procedure SelbsttestKontext()
+  Protected NewList f.s(), NewList a.s(), t.s, z
+  CopyList(Einst\KontextFolge(), f()) : CopyList(Einst\KontextAus(), a())
+  ClearList(Einst\KontextFolge()) : ClearList(Einst\KontextAus())
+  For z = 0 To Seite(0)\Anzahl - 1 : If Seite(0)\Zeile(z)\Typ <> #Typ_Hoch : Break : EndIf : Next
+  KontextMenueBauen(0, z) : t = SelbsttestMenue()
+  Pruefe(Bool(GetMenuItemText(#M_Kontext, #K_Oeffnen) = "Öffnen" And GetMenuItemText(#M_Kontext, #K_Anpassen) = "Menü anpassen …" And FindString(t, "-|-|") = 0), "Rechtsklick-Menü ab Werk")
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    Pruefe(Bool(StartsWith(t, "Öffnen|Vorschau (Leertaste)|Anzeigen / Eigenschaften|Bearbeiten|Umbenennen …|-|Kopieren") And EndsWith(t, "|Sortieren nach|-|Menü anpassen …|")), "… Reihenfolge wie bisher")
+  CompilerEndIf
+  AddElement(Einst\KontextFolge()) : Einst\KontextFolge() = "-1" : AddElement(Einst\KontextFolge()) : Einst\KontextFolge() = "loeschen"
+  AddElement(Einst\KontextFolge()) : Einst\KontextFolge() = "-2" : AddElement(Einst\KontextFolge()) : Einst\KontextFolge() = "-3"
+  AddElement(Einst\KontextFolge()) : Einst\KontextFolge() = "pfad" : AddElement(Einst\KontextFolge()) : Einst\KontextFolge() = "-4"
+  Restore MoPunkte
+  Protected s.s, titel.s
+  Repeat
+    Read.s s : Read.s titel : If s = "" : Break : EndIf
+    If s <> "loeschen" And s <> "pfad" And Not MoIstStrich(s) : AddElement(Einst\KontextAus()) : Einst\KontextAus() = s : EndIf
+  ForEver
+  KontextMenueBauen(0, z) : t = SelbsttestMenue()
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    Pruefe(Bool(t = "Löschen|-|Pfad kopieren|"), "Rechtsklick-Menü: eigene Reihenfolge, keine doppelten oder losen Striche (" + t + ")")
+  CompilerEndIf
+  AddElement(Einst\KontextAus()) : Einst\KontextAus() = "loeschen" : AddElement(Einst\KontextAus()) : Einst\KontextAus() = "pfad"
+  KontextMenueBauen(0, z)
+  Pruefe(Bool(GetMenuItemText(#M_Kontext, #K_Anpassen) = "Menü anpassen …"), "alles ausgeblendet: „Menü anpassen …“ bleibt")
+  FreeMenu(#M_Kontext)
+  CopyList(f(), Einst\KontextFolge()) : CopyList(a(), Einst\KontextAus())
+EndProcedure
+
 Procedure SelbsttestLeiste(d.s)
   Protected b, i, vor.String, *z.InfoZaehlung, t.s, NewList alteOrte.Ort(), NewList alteFav.Lesezeichen(), hoehe
   CopyList(OrteStand(), alteOrte()) : CopyList(Einst\Lesezeichen(), alteFav())
@@ -2436,7 +2504,7 @@ Procedure SelbsttestLeiste(d.s)
   Pruefe(Bool(*z And ElapsedMilliseconds() - i < 600), "Info schließen bricht die Zählung ab (" + Str(ElapsedMilliseconds() - i) + " ms)")
   CopyList(alteOrte(), OrteStand()) : CopyList(alteFav(), Einst\Lesezeichen()) : ClearList(Einst\OrteReihenfolge())
   OrteAnzeigen()
-  SelbsttestRasten()
+  SelbsttestRasten() : SelbsttestKontext()
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
     If GetEnvironmentVariable("SIMPLINC_PB_VORSCHAU_FOTO") <> "" : LeisteKlappen(#Gruppe_Laufwerke) : MacFensterFoto(#Fenster, GetEnvironmentVariable("SIMPLINC_PB_VORSCHAU_FOTO") + "-leiste.png") : LeisteKlappen(#Gruppe_Laufwerke) : EndIf
   CompilerEndIf
@@ -2516,15 +2584,17 @@ Procedure SelbsttestKlein(schritt.i, d.s)
       Pruefe(Bool(FindString(t, "Ordner lesen: " + d + "/gibt-es-nicht")), "Fehlerprotokoll schreibt den Lesefehler (" + t + ")")
       ProtokollSetzen(#False, "") : Gehe(1, d + "/unter")
       ; Seitenleiste: hängendes Laufwerk hält nichts an
-      laenge = ListSize(Leiste\Orte())
+      laenge = SelbsttestOrte()
       OrteLaeuft = #False : OrteTestWarten = 1200 : KleinWarten = ElapsedMilliseconds()
       OrteStarten(#False) : AddElement(Einst\Lesezeichen()) : Einst\Lesezeichen()\Name = "Probe-Favorit" : Einst\Lesezeichen()\Pfad = d
       OrteNeu()
       Pruefe(Bool(ElapsedMilliseconds() - KleinWarten < 100 And OrteLaeuft And OrteNochmal), "Laufwerk hängt: Oberfläche läuft weiter (" + Str(ElapsedMilliseconds() - KleinWarten) + " ms)")
-      Pruefe(Bool(ListSize(Leiste\Orte()) = laenge + 1), "neuer Favorit erscheint trotzdem sofort")
+      Pruefe(Bool(SelbsttestOrte() = laenge + 1), "neuer Favorit erscheint trotzdem sofort")
       OrteTestWarten = 0
     Case 10 To 18
-      If schritt = 18 : Pruefe(Bool(Not OrteLaeuft And Not OrteNochmal And ListSize(Leiste\Orte()) = laenge + 1), "danach ist die Seitenleiste vollständig (" + Str(ListSize(Leiste\Orte())) + " Orte)") : EndIf
+      If schritt = 18 : Pruefe(Bool(Not OrteLaeuft And Not OrteNochmal And SelbsttestOrte() = laenge + 1), "danach ist die Seitenleiste vollständig (" + Str(SelbsttestOrte()) + " Orte, erwartet " + Str(laenge + 1) + ")")
+        If SelbsttestOrte() <> laenge + 1 : t = "" : ForEach Leiste\Orte() : t + Leiste\Orte()\Name + " | " : Next : PrintN("  Orte: " + t) : EndIf
+      EndIf
     Case 19                                                ; Dialog bleibt auf dem Monitor, auch wenn das Hauptfenster unten hinausragt
       If MacSchirm(#Fenster, @sicht, @hoch) <> ""
         i = WindowX(#Fenster) : n = MacFensterY(#Fenster)
@@ -3575,13 +3645,110 @@ Procedure SelbsttestInternet(schritt.i, d.s)
   EndSelect
 EndProcedure
 
+; --- Optimierer: alles in einem Wegwerf-Ordner, Papierkorb und Befehle sind Attrappen -------------------------------------
+Global SelbsttestBefehle.s
+Procedure.i SelbsttestOpKorb(pfad.s)
+  CreateDirectory(PfadEltern(SelbsttestOrdner) + "/korb")
+  ProcedureReturn RenameFile(pfad, PfadEltern(SelbsttestOrdner) + "/korb/" + PfadName(pfad))
+EndProcedure
+Procedure.i SelbsttestOpKorbVoll(pfad.s) : ProcedureReturn #False : EndProcedure
+Procedure SelbsttestLauf(programm.s, args.s, *l.EnLauf)
+  SelbsttestBefehle + programm + " " + args + #LF$ : *l\Code = 0
+  If FindString(args, "flatpak list") : *l\Aus = "org.probe.Da" + #TAB$ + "Probe" + #TAB$ + "1,5 MB" + #TAB$ + "user" + #LF$ : EndIf
+EndProcedure
+Procedure SelbsttestLege(pfad.s, text.s)
+  Protected i, p.s, f
+  For i = 2 To CountString(pfad, "/") : p = Left(pfad, FindString(pfad, StringField(pfad, i + 1, "/"), Len(p) + 2) - 2) : CreateDirectory(p) : Next
+  f = CreateFile(#PB_Any, pfad, #PB_UTF8) : If f : WriteString(f, text, #PB_UTF8) : CloseFile(f) : EndIf
+EndProcedure
+Procedure.i SelbsttestOpZeile(art.i, name.s)
+  ForEach OpZeile()
+    If OpZeile()\Art <> art : Continue : EndIf
+    If art = #OpZ_Gruppe And OpTitel(OpZeile()\Nr) = name : ProcedureReturn ListIndex(OpZeile()) : EndIf
+    If art = #OpZ_Eintrag And SelectElement(OpSicht(), OpZeile()\Nr) And OpSicht()\Name = name : ProcedureReturn ListIndex(OpZeile()) : EndIf
+  Next
+  ProcedureReturn -1
+EndProcedure
+Procedure SelbsttestOpKlick(z.i, x.i) : If SelectElement(OpZeile(), z) : OpKlick(x, OpKopfH + OpZeile()\Y - OpOben + 12) : EndIf : EndProcedure
+
+Procedure SelbsttestOptimierer(schritt.i, d.s)
+  Static h.s, cache.s, reste.s, sammel.s
+  Protected mac = Bool(#PB_Compiler_OS = #PB_OS_MacOS), i, k, n, b, x, y, t.s, ueber, an, s.q, sAn.q, NewList w.s()
+  Select schritt
+    Case 1
+      h = PfadEltern(d) + "/heim" : cache = h + IIfS(mac, "/Library/Caches", "/.cache") : reste = h + IIfS(mac, "/Library/Application Support/com.weg.programm", "/.var/app/com.weg.programm")
+      SelbsttestLege(cache + "/Altprogramm/unter/größe 1.tmp", "alt") : SelbsttestLege(cache + "/Zweites/a.tmp", "zwei") : SelbsttestLege(cache + "/pip/x/y.whl", "rad") : SelbsttestLege(cache + "/Google/wichtig", "nein")
+      SelbsttestLege(cache + "/MitDatenbank/cache.db", "nein") : SelbsttestLege(h + "/temp/lose.tmp", "lose") : SelbsttestLege(reste + "/daten/spielstand", "merken") : SelbsttestLege(h + "/.local/share/flatpak/app/org.probe.Da/x", "")
+      SelbsttestLege(IIfS(mac, cache + "/com.weg.programm", reste + "/cache") + "/bild", "weg")
+      SelbsttestLege(h + "/Applications/Probe.app/Contents/Info.plist", ~"<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>de.probe.test</string></dict></plist>")
+      OpHeim = h : OpTestVor = 40 * 86400 : ArTestKorb = @SelbsttestOpKorb() : EnTestLauf = @SelbsttestLauf() : OpTestAntwort = 1 : ClearList(Einst\OptimiererWahl())
+      WzOeffnen(#Wz_Liste) : WzZeichnen() : Pruefe(SelbsttestWzKlick(@WzHaupt, #WzA_Optimierer), "Optimierer steht in der Werkzeugleiste")
+      Pruefe(Bool(OpOffen() And HauptBelegt() And OpLaeuft = #Op_Suchen), "öffnet über den Dateifenstern und sucht")
+    Case 2
+      For i = 0 To #Ar_Gruppen - 1 : OpAuf(i) = #True : Next : OpMalen()
+      t = "" : ForEach OpSicht() : t + OpKuerzel(OpSicht()\Gruppe) + ":" + OpSicht()\Name + IIfS(OpSicht()\An, "+", "-") + "|" : Next
+      Pruefe(Bool(FindString(t, "zwischen:Altprogramm+") And FindString(t, "zwischen:Zweites+") And FindString(t, "temp:Einzelne Dateien+") And FindString(t, "entwickler:pip-") And FindString(t, "reste:com.weg.programm+") And FindString(t, "daten:com.weg.programm-")), "gefunden und richtig angehakt (" + t + ")")
+      Pruefe(Bool(FindString(t, "Google") = 0 And FindString(t, "MitDatenbank") = 0), "Browser und Ordner mit Datenbank kommen nicht vor")
+      Pruefe(Bool(VerdecktSperre(#MP_Papierkorb) And Not VerdecktSperre(#MP_Einstellungen) And OpOffen()), "Dateiaktionen sind gesperrt, solange die Listen verdeckt sind")
+      i = SelbsttestOpZeile(#OpZ_Eintrag, "Zweites") : SelbsttestOpKlick(i, 200)
+      Pruefe(Bool(Not OpWahl(#Ar_Zwischen, "Zweites") And OpWahl(#Ar_Zwischen, "Altprogramm")), "Haken weg wird gemerkt")
+      i = SelbsttestOpZeile(#OpZ_Gruppe, OpTitel(#Ar_Zwischen)) : SelbsttestOpKlick(i, 20) : n = OpSumme(#Ar_Zwischen, @an, @s, @sAn)
+      Pruefe(Bool(an = n And ListSize(Einst\OptimiererWahl()) = 0), "Haken an der Gruppe wählt alles")
+      i = SelbsttestOpZeile(#OpZ_Gruppe, OpTitel(#Ar_Zwischen)) : SelbsttestOpKlick(i, 20) : n = OpSumme(#Ar_Zwischen, @an, @s, @sAn)
+      Pruefe(Bool(an = 0 And Not OpWahl(#Ar_Zwischen, "Neues Programm")), "und wieder ab, auch für später Gefundenes")
+      i = SelbsttestOpZeile(#OpZ_Gruppe, OpTitel(#Ar_Zwischen)) : SelbsttestOpKlick(i, 20) : i = SelbsttestOpZeile(#OpZ_Eintrag, "Zweites") : SelbsttestOpKlick(i, 200)
+      i = SelbsttestOpZeile(#OpZ_Eintrag, "com.weg.programm")          ; erster Treffer: Reste, der zweite sind die Einstellungen
+      ForEach OpSicht() : If OpSicht()\Gruppe = #Ar_ResteDaten : k = ListIndex(OpSicht()) : EndIf : Next
+      ForEach OpZeile() : If OpZeile()\Art = #OpZ_Eintrag And OpZeile()\Nr = k : i = ListIndex(OpZeile()) : EndIf : Next
+      OpUmschalten(i) : t = "" : ForEach Einst\OptimiererWahl() : t + Einst\OptimiererWahl() + "|" : Next
+      Pruefe(Bool(t = "-zwischen:Zweites|"), "Einstellungen entfernter Programme werden nie als angehakt gemerkt (" + t + ")")
+      n = WindowWidth(#Fenster)                                ; nichts überlappt, egal wie schmal
+      For b = 640 To 1500 Step 86
+        ResizeWindow(#Fenster, #PB_Ignore, #PB_Ignore, b, #PB_Ignore) : Anordnen()
+        For i = 0 To ListSize(OpKnopf()) - 1
+          SelectElement(OpKnopf(), i) : x = OpKnopf()\X : y = OpKnopf()\Y : k = OpKnopf()\B : If OpKnopf()\Innen : Continue : EndIf
+          If x < 0 Or x + k > GadgetWidth(#G_OpSeite) : ueber + 1 : EndIf
+          While NextElement(OpKnopf()) : If Not OpKnopf()\Innen And OpKnopf()\Y < y + OpKnopf()\H And y < OpKnopf()\Y + OpKnopf()\H And OpKnopf()\X < x + k And x < OpKnopf()\X + OpKnopf()\B : ueber + 1 : EndIf : Wend
+        Next
+      Next
+      ResizeWindow(#Fenster, #PB_Ignore, #PB_Ignore, n, #PB_Ignore) : Anordnen()
+      Pruefe(Bool(ueber = 0), "Knöpfe überlappen in keiner Breite (" + Str(ueber) + ")")
+      SelbsttestBefehle = "" : OpTestFrage = "" : OpDruecken(#OpA_Los)
+      Pruefe(Bool(FindString(OpTestFrage, "Aufräumen: ") = 1 And FindString(OpTestFrage, "Einstellungen und Daten von: com.weg.programm") And OpLaeuft = #Op_Raeumen And Not OpSchliessen()), "fragt vorher, nennt die Einstellungen, bleibt dabei offen")
+    Case 3
+      Pruefe(Bool(FileSize(cache + "/Altprogramm/unter/größe 1.tmp") = -1 And FileSize(h + "/temp/lose.tmp") = -1 And FileSize(reste) = -1), "Angehaktes ist weg (" + OpMeldung + ")")
+      Pruefe(Bool(FileSize(cache + "/Zweites/a.tmp") = 4 And FileSize(cache + "/pip/x/y.whl") = 3 And FileSize(cache + "/Google/wichtig") = 4 And FileSize(cache + "/MitDatenbank/cache.db") = 4), "alles andere liegt unverändert da")
+      i = ExamineDirectory(#PB_Any, PfadEltern(d) + "/korb", #Ar_SammelName$ + "*") : If i : While NextDirectoryEntry(i) : sammel = PfadEltern(d) + "/korb/" + DirectoryEntryName(i) : n + 1 : Wend : FinishDirectory(i) : EndIf
+      Pruefe(Bool(n = 1 And FileSize(OpOrdner() + "/optimierer.log") > 0), "ein einziger Ordner im Papierkorb, alles aufgeschrieben")
+      Pruefe(Bool(FindString(SelbsttestBefehle, "empty trash") = 0 And FindString(SelbsttestBefehle, "pkexec") = 0), "ohne „Endgültig leeren“ bleibt der Papierkorb unberührt")
+      OpZuruecklegen(sammel)
+    Case 4
+      Pruefe(Bool(FileSize(cache + "/Altprogramm/unter/größe 1.tmp") = 3 And FileSize(reste + "/daten/spielstand") = 6 And FileSize(h + "/temp/lose.tmp") = 4 And FileSize(sammel) = -1), "„Zurücklegen“ holt alles an den alten Platz (" + OpMeldung + ")")
+      ArTestKorb = @SelbsttestOpKorbVoll() : OpRaeumen()
+    Case 5
+      Pruefe(Bool(ListSize(OpReste()) = 1 And SelbsttestOpZeile(#OpZ_Rest, "") = -1 And FileSize(cache + "/Altprogramm/unter/größe 1.tmp") = -1), "Papierkorb nimmt nichts an: der Ordner wird oben angeboten")
+      ArTestKorb = @SelbsttestOpKorb() : If FirstElement(OpReste()) : OpZuruecklegen(OpReste()) : EndIf
+    Case 6
+      Pruefe(Bool(ListSize(OpReste()) = 0 And FileSize(cache + "/Altprogramm/unter/größe 1.tmp") = 3), "und lässt sich von dort zurücklegen")
+      OpDruecken(#OpA_Programme) : Pruefe(Bool(OpReiter = 1 And ListSize(*OpFund\P()) = 1 And ListSize(OpZeile()) = 1), "Reiter „Programme“ zeigt das Probe-Programm (" + Str(ListSize(*OpFund\P())) + ")")
+      SelbsttestBefehle = "" : OpTestFrage = "" : If Not mac : OpTestAntwort = 2 : EndIf
+      OpEntfernenFragen(0) : Pruefe(Bool(OpLaeuft = #Op_Pruefen Or OpMeldung <> ""), "Deinstallieren sieht zuerst nach")
+    Case 7
+      If mac : i = Bool(FileSize(h + "/Applications/Probe.app") = -1 And FileSize(PfadEltern(d) + "/korb/Probe.app") = -2)
+      Else : i = Bool(FindString(SelbsttestBefehle, "/usr/bin/flatpak uninstall --noninteractive --app --user org.probe.Da" + #LF$) And FindString(SelbsttestBefehle, "delete-data") = 0) : EndIf
+      Pruefe(Bool(i And FindString(OpTestFrage, "Daten bleiben") And FindString(OpMeldung, "ist entfernt")), "Programm entfernt, Daten bleiben (" + OpMeldung + ")")
+      OpDruecken(#OpA_Zu) : Pruefe(Bool(Not OpOffen() And Not HauptBelegt() And Not IsGadget(#G_OpSeite)), "✕ führt zurück zu den Dateien")
+      OpHeim = "" : OpTestVor = 0 : OpTestAntwort = 0 : ArTestKorb = 0 : EnTestLauf = 0 : ClearList(Einst\OptimiererWahl()) : WzSchliessen()
+  EndSelect
+EndProcedure
+
 Procedure SelbsttestWeiter()
   Protected *l.Liste = @Seite(0), i, n, *a.Auftrag, d.s = SelbsttestOrdner
   Protected NewList q.s()
   ; Jeder Schritt wartet, bis beide Seiten gelesen und alle Aufträge fertig sind
   If Seite(0)\Laedt Or Seite(1)\Laedt Or Seite(2)\Laedt Or AuftraegeAktiv() > 0 : ProcedureReturn : EndIf
   If Seite(0)\SucheLaeuft Or Seite(1)\SucheLaeuft Or SuchePruefend() Or WzPrueft : ProcedureReturn : EndIf
-  If VsKopien Or DsLaeuft Or GitWartet(0) Or GitWartet(1) Or GitWartet(2) Or GitAktion : ProcedureReturn : EndIf
+  If OpLaeuft Or OpZaehlt Or VsKopien Or DsLaeuft Or GitWartet(0) Or GitWartet(1) Or GitWartet(2) Or GitAktion : ProcedureReturn : EndIf
   If GroeWarten > ElapsedMilliseconds() And (GroeFehlt(d + "/unter") Or GroeFehlt(d + "/Probe.app")) : ProcedureReturn : EndIf
   If VsOffen() And VsPfad <> "" And (Not VsFertig Or VsWunsch Or VsLaufend) : ProcedureReturn : EndIf
   SelbsttestSchritt + 1
@@ -3793,8 +3960,10 @@ Procedure SelbsttestWeiter()
       If ProgramParameter(2) <> "--zeigen" And ProgramParameter(3) <> "--dialoge" : If SelbsttestSchritt % 2 : SelbsttestSichern((SelbsttestSchritt - 275) / 2, d) : EndIf : EndIf
     Case 307 To 366
       If ProgramParameter(2) <> "--zeigen" And ProgramParameter(3) <> "--dialoge" : SelbsttestInternet(SelbsttestSchritt - 306, d) : EndIf
+    Case 367 To 373
+      If ProgramParameter(2) <> "--zeigen" And ProgramParameter(3) <> "--dialoge" : SelbsttestOptimierer(SelbsttestSchritt - 366, d) : EndIf
     Default
-      If SelbsttestSchritt >= IIfI(Bool(ProgramParameter(2) = "--zeigen"), 400, 367)
+      If SelbsttestSchritt >= IIfI(Bool(ProgramParameter(2) = "--zeigen"), 400, 374)
         PrintN(IIfS(Bool(SelbsttestFehler = 0), "SELBSTTEST BESTANDEN", "SELBSTTEST: " + Str(SelbsttestFehler) + " Fehler"))
         Beenden = #True
       EndIf
@@ -3814,6 +3983,7 @@ Procedure Starten()
     EndIf
   EndIf
   EinstLaden(@Einst)
+  If GetEnvironmentVariable("SIMPLINC_PB_CONFIG_DIR") <> "" : OpTestVor = Val(GetEnvironmentVariable("SIMPLINC_PB_UHR_VOR")) * 86400 : EndIf      ; Mausprobe: frische Dateien gelten als alt
   ; Einzelinstanz (DeepSeek-Befund 3): Sperre im Einstellungsordner, solange die App läuft
   Global InstanzFd = SysOeffnenSperrdatei(EinstOrdner() + "instanz.lock")
   If InstanzFd < 0 Or SysFlock(InstanzFd, #SYS_LOCK_EX | #SYS_LOCK_NB) <> 0
@@ -3930,6 +4100,7 @@ Procedure Starten()
     MenuItem(#MP_Rechner, "Taschenrechner im eigenen Fenster")
     MenuItem(#MP_Briefe, "Briefe und Notizen")
     MenuItem(#MP_InOeffnen, "Internetseiten")
+    MenuItem(#MP_Optimierer, "Optimierer")
     MenuItem(#MP_Umwandeln, "Bilder und Videos umwandeln …")
     MenuItem(#MP_Vergleichen, "Ordner vergleichen …")
     MenuItem(#MP_SiNeu, "Ordner sichern: neuer Job …")
@@ -4019,7 +4190,7 @@ EndProcedure
 
 Procedure Ende()
   VsMerken()
-  BrEnde() : InEnde()
+  BrEnde() : InEnde() : OpEnde()
   Speichern()
   LeserAnhalten(2000)
   ArcAufraeumen()
@@ -4095,6 +4266,8 @@ Procedure Verarbeite(ev.i)
         BrEntwurfSichern()
       ElseIf EventTimer() = #In_Zeitgeber
         InTakt()
+      ElseIf EventTimer() = #Op_Zeitgeber
+        OpMalen()
       ElseIf EventTimer() = 12
         SucheTakt()
       ElseIf EventTimer() = 11
@@ -4103,7 +4276,8 @@ Procedure Verarbeite(ev.i)
         RemoveWindowTimer(#Fenster, 6)
         TitelPilleZeichnen(#True)
       ElseIf EventTimer() = 7
-        If VsOffen()
+        If OpLaeuft Or OpZaehlt                                   ; erst fertig suchen lassen
+        ElseIf VsOffen()
           If VsFertig And Not VsWunsch And VsLaufend = 0
             FotoTakte + 1
             If FotoTakte = 1 : VsKnopfDruecken(#VsK_Breite) : EndIf
@@ -4117,7 +4291,8 @@ Procedure Verarbeite(ev.i)
         ElseIf Not Seite(0)\Laedt And Not Seite(1)\Laedt And Not Seite(2)\Laedt And Not GitWartet(0) And Not DsLaeuft And GetEnvironmentVariable("SIMPLINC_PB_FOTO_WERKZEUG") <> "" And FotoTakte < 2
           FotoTakte + 1                                       ; Doku-Bild mit Werkzeugleiste („leiste“) oder Brief („brief“)
           If FotoTakte = 1
-            If GetEnvironmentVariable("SIMPLINC_PB_FOTO_WERKZEUG") = "brief" : BrOeffnen() : Else : WzOeffnen(#Wz_Liste) : EndIf
+            If GetEnvironmentVariable("SIMPLINC_PB_FOTO_WERKZEUG") = "brief" : BrOeffnen()
+            ElseIf Left(GetEnvironmentVariable("SIMPLINC_PB_FOTO_WERKZEUG"), 5) = "optim" : WzOeffnen(#Wz_Liste) : OpOeffnen() : If Right(GetEnvironmentVariable("SIMPLINC_PB_FOTO_WERKZEUG"), 1) = "2" : OpDruecken(#OpA_Programme) : EndIf : Else : WzOeffnen(#Wz_Liste) : EndIf
           EndIf
         ElseIf Not Seite(0)\Laedt And Not Seite(1)\Laedt And Not Seite(2)\Laedt And Not GitWartet(0) And Not DsLaeuft And GetEnvironmentVariable("SIMPLINC_PB_FOTO_VORSCHAU") <> ""
           VsOeffnen() : VsDateiZeigen(GetEnvironmentVariable("SIMPLINC_PB_FOTO_VORSCHAU"))
@@ -4213,11 +4388,12 @@ Procedure Verarbeite(ev.i)
       FreeStructure(*ad)
     Case #Ereignis_Git : GitErgebnis(EventData())
     Case #Ereignis_Groesse
-      If GroeFertig(EventData()) : ListenZeichnen() : EndIf
+      If GroeFertig(EventData()) : ListenZeichnen() : OpGroesseDa() : EndIf
     Case #Ereignis_Dateisymbol
       If DsFertig(EventData()) : ListenZeichnen() : WzZeichnen() : EndIf
     Case #Ereignis_Werkzeuge : WzGeprueft(EventData())
     Case #Ereignis_Sicherungen : SiGeschautFertig(EventData())
+    Case #Ereignis_Optimierer : OpFertig(EventData())
     Case #Ereignis_Vorschau
       VsErgebnis(EventData())
     Case #Ereignis_VorschauKopie
@@ -4280,6 +4456,7 @@ Procedure Verarbeite(ev.i)
             Case #G_VCanvas : VsEreignis(typ)
             Case #G_BrKopf To #G_BrBlatt : BrEreignis(g, typ)
             Case #G_InKopf : InEreignis(g, typ)
+            Case #G_OpSeite : OpEreignis(typ)
             Case #G_Griff, #G_Griff2
               If Not GriffZiehen : GriffNr = Bool(g = #G_Griff2) : EndIf
               GriffEreignis(typ)
@@ -4289,6 +4466,7 @@ Procedure Verarbeite(ev.i)
                 Case #LSA_Oeffnen
                   If Leiste\KlickPfad <> "" And BrImHaupt() And Not BrSchliessen() : ProcedureReturn : EndIf
                   If Leiste\KlickPfad <> "" And InImHaupt() : InSchliessen() : EndIf
+                  If Leiste\KlickPfad <> "" And Not OpSchliessen() : ProcedureReturn : EndIf
                   If Leiste\KlickPfad <> "" And VsAlle() : VsSchliessen() : EndIf
                   If Leiste\KlickPfad <> "" : Gehe(Aktiv, Leiste\KlickPfad) : FokusListe() : EndIf
                 Case #LSA_Auswerfen : AuswerfenStarten(Leiste\KlickPfad, PfadName(Leiste\KlickPfad))
@@ -4344,7 +4522,7 @@ Repeat
   UwKnopfPflegen()
   FragenAbarbeiten()
   If Beenden And Not Selbsttest
-    If Not AktionBeendenErlaubt() : Beenden = #False : EndIf
+    If Not OpBeendenErlaubt() Or Not AktionBeendenErlaubt() : Beenden = #False : EndIf
   EndIf
 Until Beenden
 Ende()

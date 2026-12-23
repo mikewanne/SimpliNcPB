@@ -8,7 +8,7 @@ und `PLAN.md` (Fahrplan). Entwickelt wird nur auf dem Mac.
 - **Mac:** `pb check simplinc_pb.pb` · `for f in tests/test_*.pb; do pb test $f; done` · `./tests/selbsttest.sh` ·
   `pb run tests/dialog_probe.pb` · `./tests/fensterlage_pruefen.sh` · `./tests/web_pruefen.sh` (Internetseiten gegen einen eigenen Webserver)
 - **Linux, vom Mac aus:** `./tests/linux_pruefen.sh alles` überträgt, baut und startet Unit-Tests, Selbsttest, Webprobe und Mausprobe
-  gleichzeitig (rund 1 Minute). Einzeln: `bau`, `tests`, `selbsttest`, `web`, `maus`, `maus2`, `dialog 3 5` (Reiter fotografieren).
+  gleichzeitig (rund 1 Minute). Einzeln: `bau`, `tests`, `selbsttest`, `web`, `maus`, `maus2`, `maus3`, `dialog 3 5` (Reiter fotografieren).
   Fotos landen in `build/linux/` und werden **angesehen**. Den Rechner nennt `~/.config/simplinc-pb-linux`.
 
 - **Tempo, vor jeder neuen Version (Mike, 22.12.2026):** `./tests/tempo_start.sh` misst Start, Arbeitsspeicher und Größe gegen die letzte
@@ -21,6 +21,7 @@ dass Linux auf dem Canvas kein `DragStart` meldet. Darum bekommt **jede neue Mau
 (Einstellungsdatei, Dateien), nicht nur das Foto.
 - **Immer eingesperrt:** Die Mausprobe läuft unter `bwrap`, alles außer `/tmp` ist nur lesbar, `HOME` ist ein Wegwerf-Ordner.
   Nie ohne diesen Schutz starten: Am 22.12.2026 lief eine Probe wegen eines falschen Dateinamens im echten Home-Ordner.
+- **Optimierer nur in `maus3` bedienen:** eigener, strengerer Käfig (leeres `/tmp`, kein Systembus, kein `pkexec`), weil er wirklich aufräumt und deinstalliert.
 - Auf dem Mac geht das nicht: Dort würde sich Mikes eigene Maus bewegen. Ziehen auf dem Mac probiert Mike selbst.
 
 ## Feste Regeln
@@ -28,5 +29,5 @@ dass Linux auf dem Canvas kein `DragStart` meldet. Darum bekommt **jede neue Mau
 - Fensterlagen nur über `MacFensterY`/`MacFensterSetzen`/`MacMausFensterY`, nie `WindowY` direkt.
 - Neue Menüpunkte, die nicht auf die Dateilisten wirken, in `VerdecktSperre` (`src/ui/internet.pbi`) eintragen; sonst sind sie bei offenem Brief oder offener Seite gesperrt.
 - Gadgets nur im Hauptthread, kein verschachteltes `StartDrawing`, Quelltexte UTF-8 mit BOM.
-- Nie auf echten Daten testen, nie wirklich drucken. Änderungen an `src/kern/auftraege.pbi` nur mit Tests und Review.
+- Nie auf echten Daten testen, nie wirklich drucken. Änderungen an `src/kern/auftraege.pbi`, `src/kern/aufraeumen.pbi` und `src/kern/entfernen.pbi` nur mit Tests und Review.
 - Neue PureBasic-Erkenntnisse ins Wiki `~/Projects/Wissen/programmieren/purebasic/PROBLEME.md`, danach `~/bin/wissen-sichern`.

@@ -16,6 +16,7 @@ XIncludeFile "../src/kern/anordnung.pbi"
 XIncludeFile "../src/kern/verknuepfung.pbi"
 XIncludeFile "../src/kern/einstellungen.pbi"
 XIncludeFile "../src/kern/webseiten.pbi"
+XIncludeFile "../src/kern/menueordnung.pbi"
 XIncludeFile "../src/kern/orte.pbi"
 XIncludeFile "../src/kern/leser.pbi"
 XIncludeFile "../src/kern/cache.pbi"
@@ -55,6 +56,11 @@ Procedure.i Gruppe(id.i, daten.i)
     If GetGadgetItemData(id, i) = daten : ProcedureReturn i : EndIf
   Next
   ProcedureReturn -1
+EndProcedure
+
+Procedure.s EinstKoSchluessel(i.i)
+  If SelectElement(EinstKo(), i) : ProcedureReturn EinstKo()\Schluessel : EndIf
+  ProcedureReturn ""
 EndProcedure
 
 Procedure Neben(ev.i)
@@ -97,7 +103,8 @@ Procedure Neben(ev.i)
           SetGadgetState(#EI_HoehenHand, 0) : SetGadgetState(#EI_VorschauOrt, 2) : SetGadgetState(#EI_Deutlich, 0) : SetGadgetState(#EI_EchteSymbole, 0) : SetGadgetState(#EI_ArchivOrdner, 0) : SetGadgetState(#EI_Git, 0) : SetGadgetState(#EI_OrdnerGroessen, 1)
           SetGadgetState(#EI_Abstand, 0) : PostEvent(#PB_Event_Gadget, #D_Fenster, #EI_Abstand)
         Case 4
-          Pruefe(Bool(CountGadgetItems(#EI_Reiter) = 8 And GetGadgetItemText(#EI_Reiter, 1) = "Fenster" And GetGadgetItemText(#EI_Reiter, #EinstReiterInternet) = "Internet" And GetGadgetItemText(#EI_Reiter, 7) = "Programme"), "acht Reiter")
+          Pruefe(Bool(CountGadgetItems(#EI_Reiter) = 9 And GetGadgetItemText(#EI_Reiter, 1) = "Fenster" And GetGadgetItemText(#EI_Reiter, #EinstReiterInternet) = "Internet" And GetGadgetItemText(#EI_Reiter, 7) = "Programme" And GetGadgetItemText(#EI_Reiter, #EinstReiterKontext) = "Rechtsklick"), "neun Reiter")
+          Pruefe(Bool(CountGadgetItems(#EI_KoListe) = ListSize(EinstKo()) And GetGadgetItemText(#EI_KoListe, 0) = "Öffnen" And GetGadgetItemState(#EI_KoListe, 0) & #PB_ListIcon_Checked), "Rechtsklick-Menü vorbelegt (" + Str(CountGadgetItems(#EI_KoListe)) + " Zeilen, alle an)")
           CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
             Protected mindest.NSSize
             CocoaMessage(@mindest, GadgetID(#EI_Reiter), "minimumSize")
@@ -131,6 +138,11 @@ Procedure Neben(ev.i)
           SetGadgetText(#EI_Web2Adresse, "file:///etc/hosts") : falsch = EinstSeitenFehler() : SetGadgetText(#EI_Web2Adresse, "")
           SetGadgetText(#EI_Web1Adresse, " tagesschau.de ") : SetGadgetText(#EI_Web3Name, " Wetter ") : SetGadgetText(#EI_Web3Adresse, "http://wetter.example/x") : SetGadgetState(#EI_WebFenster, 1) : SetGadgetState(#EI_WebCookies, 1) : gut = EinstSeitenFehler()
           Pruefe(Bool(gut = "" And FindString(ohne, "Seite 2") And FindString(falsch, "file:///etc/hosts")), "Internetseiten: fehlende und falsche Adressen werden gemeldet")
+          SetGadgetItemState(#EI_KoListe, 3, 0)                           ; Bearbeiten weg
+          SetGadgetState(#EI_KoListe, 1) : EinstKoKnopf(#EI_KoHoch)       ; Vorschau nach oben
+          Pruefe(Bool(GetGadgetItemText(#EI_KoListe, 0) = "Vorschau" And GetGadgetState(#EI_KoListe) = 0 And GetGadgetItemState(#EI_KoListe, 3) & #PB_ListIcon_Checked = 0), "nach oben: Zeile wandert, Auswahl und Haken bleiben")
+          EinstKoKnopf(#EI_KoStrich)
+          Pruefe(Bool(MoIstStrich(EinstKoSchluessel(1)) And GetGadgetState(#EI_KoListe) = 1), "Trennstrich unter die gewählte Zeile")
           SetGadgetState(#EI_HoehenAnpassen, 1)
           E\FensterB = 777                                                ; Hauptprogramm ändert *e, während der Dialog offen ist
         Case 7
@@ -159,7 +171,7 @@ Procedure Neben(ev.i)
     Case 9                                        ; Ansehen
       If Tick = 1 : SetGadgetState(#EI_Reiter, Reiter) : EndIf
       CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
-        If GetEnvironmentVariable("SIMPLINC_PB_PROBE_FOTO") <> "" And Tick % 2 = 0 And Tick <= 14
+        If GetEnvironmentVariable("SIMPLINC_PB_PROBE_FOTO") <> "" And Tick % 2 = 0 And Tick <= 18
           MacFensterFoto(#D_Fenster, GetEnvironmentVariable("SIMPLINC_PB_PROBE_FOTO") + "-" + Str(Tick / 2 - 1) + ".png")
           If Tick / 2 < CountGadgetItems(#EI_Reiter) : SetGadgetState(#EI_Reiter, Tick / 2) : EndIf
         EndIf
@@ -245,6 +257,8 @@ Pruefe(Bool(E\Absender = "Erika Muster" + #LF$ + "Weg 1" + #LF$ + "12345 Ort" An
 FirstElement(E\Webseiten()) : Define webEins.s = E\Webseiten()\Name + "|" + E\Webseiten()\Adresse : NextElement(E\Webseiten())
 Pruefe(Bool(ListSize(E\Webseiten()) = 2 And webEins = "|https://tagesschau.de/" And E\Webseiten()\Name = "Wetter" And E\Webseiten()\Adresse = "http://wetter.example/x" And E\InternetFenster And E\InternetCookies), "Internetseiten gespeichert, Adresse ergänzt, leere Zeile fällt weg")
 Pruefe(Bool(E\LastAnzeige = #True And E\Werkzeuge = #False), "Ampel an, Werkzeuge aus gespeichert")
+FirstElement(E\KontextAus()) : FirstElement(E\KontextFolge()) : webEins = E\KontextFolge() : NextElement(E\KontextFolge())
+Pruefe(Bool(ListSize(E\KontextAus()) = 1 And E\KontextAus() = "bearbeiten" And webEins = "vorschau" And MoIstStrich(E\KontextFolge())), "Rechtsklick-Menü gespeichert: Reihenfolge, Strich, ausgeblendeter Punkt")
 Pruefe(Bool(E\ArchivWieOrdner = #False), "Archive wie Ordner ausgeschaltet gespeichert")
 Pruefe(Bool(E\GitAnzeige = #False And E\OrdnerGroessen), "Git-Anzeige aus, Ordnergrößen an gespeichert")
 Pruefe(Bool(E\EchteSymbole = #False), "echte Symbole ausgeschaltet gespeichert")

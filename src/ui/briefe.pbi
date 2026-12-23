@@ -555,6 +555,7 @@ EndProcedure
 Procedure BrOeffnen()
   Protected e.BriefEntwurf, st.SysStat
   If BrOffen() : If BrArt = 2 : SetActiveWindow(#Fenster_Briefe) : EndIf : BrFokus() : ProcedureReturn : EndIf
+  If Not Einst\BriefFenster And Not OpSchliessen() : ProcedureReturn : EndIf
   BrFormatNeu(#False) : BrGeaendert = #False : BrPfad = "" : BrListeY = 0
   BfListe(BrOrdner(), BrListe())
   BrFlaecheAuf(Einst\BriefFenster) : If Not BrOffen() : ProcedureReturn : EndIf
@@ -581,6 +582,7 @@ EndProcedure
 
 Procedure BrFensterWechseln()                                 ; Text, Format und Stand ziehen mit um
   Protected t.s = BrText(), g = BrGeaendert, neu = Bool(BrArt = 1)
+  If Not neu And Not OpSchliessen() : ProcedureReturn : EndIf
   BrFormatHolen() : BrFlaecheZu()
   Einst\BriefFenster = neu
   BrFlaecheAuf(neu) : If Not BrOffen() : BrFlaecheAuf(#False) : EndIf

@@ -95,9 +95,12 @@ EndProcedure
 Declare.i BrImHaupt()
 Declare BrFokus()
 Declare.i InImHaupt()
+Declare.i OpOffen()
+Declare OpFokus()
+Declare.i OpSchliessen()
 Declare InFokus()
 Procedure FokusListe()
-  If BrImHaupt() : BrFokus() : ElseIf InImHaupt() : InFokus() : ElseIf VsAlle() : SetActiveGadget(#G_VCanvas) : Else : SetActiveGadget(Seite(Aktiv)\Gadget) : EndIf
+  If BrImHaupt() : BrFokus() : ElseIf InImHaupt() : InFokus() : ElseIf OpOffen() : OpFokus() : ElseIf VsAlle() : SetActiveGadget(#G_VCanvas) : Else : SetActiveGadget(Seite(Aktiv)\Gadget) : EndIf
 EndProcedure
 
 ; Bei nur einem Dateifenster gibt es kein anderes zu ersetzen → alles überdecken.

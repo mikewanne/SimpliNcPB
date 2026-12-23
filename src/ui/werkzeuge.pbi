@@ -23,6 +23,7 @@ Enumeration WzAktion 1
   #WzA_Kopieren
   #WzA_Briefe
   #WzA_Vergleichen
+  #WzA_Optimierer
   #WzA_Sichern
   #WzA_SichernNeu
   #WzA_Klappen
@@ -38,8 +39,8 @@ Enumeration WzGruppe
 EndEnumeration
 #WzSym_Offen = -1            ; Klappdreieck, im Vektor-Durchgang
 #WzSym_Zu = -2
-#WzEingebaut$ = "Taschenrechner|Briefe|Ordner vergleichen"
-#WzEingebaute = 3
+#WzEingebaut$ = "Taschenrechner|Briefe|Ordner vergleichen|Optimierer"
+#WzEingebaute = 4
 
 Structure WzFeld
   X.i
@@ -75,6 +76,7 @@ Global WzHaupt.WzFlaeche, WzRechner.WzFlaeche, WzRechnen.Rechner
 Global NewMap WzFehlt.i(), WzPrueft.i, WzKontext.s
 Global SchriftRechner.Schrift
 
+Declare OpOeffnen()
 Declare Anordnen()
 Declare BrOeffnen()
 Declare InOeffnen(nr.i)
@@ -251,6 +253,7 @@ Procedure WzMalen(*f.WzFlaeche, nochmal.i = #False)
           Case 0 : WzZeile(*f, y, b, zh, S, "Taschenrechner", #WzA_Rechner, "", #Sym_Rechner, 0)
           Case 1 : WzZeile(*f, y, b, zh, S, "Briefe", #WzA_Briefe, "", #Sym_Brief, 0)
           Case 2 : WzZeile(*f, y, b, zh, S, "Ordner vergleichen", #WzA_Vergleichen, "", #Sym_Vergleich, 0)
+          Case 3 : WzZeile(*f, y, b, zh, S, "Optimierer", #WzA_Optimierer, "", #Sym_Besen, 0)
         EndSelect
       Next
     EndIf
@@ -428,6 +431,7 @@ Procedure WzAktionAusfuehren(*f.WzFlaeche, aktion.i, wert.s)
     Case #WzA_Kopieren : WzKopieren()
     Case #WzA_Briefe : WzSchliessen() : BrOeffnen()
     Case #WzA_Seite : InOeffnen(Val(wert))
+    Case #WzA_Optimierer : OpOeffnen()
     Case #WzA_Seiten : InEinstellen()
     Case #WzA_Sichern : SiKontextMenue(wert)
     Case #WzA_Klappen : Einst\WerkzeugeZu ! (1 << Val(wert)) : WzHaupt\Oben = 0 : Speichern() : WzZeichnen()
@@ -465,7 +469,7 @@ Procedure WzMenue(punkt.i)
     Case #MP_WzStarten : WzAktionAusfuehren(@WzHaupt, #WzA_Programm, WzKontext)
     Case #MP_WzHoch, #MP_WzRunter
       If VkSchieben(Einst\Programme(), #VK_SYSTEM$, WzKontext, IIfI(Bool(punkt = #MP_WzHoch), -1, 1), WzFehlt()) : Speichern() : EndIf
-    Case #MP_WzTeil1 To #MP_WzTeil3 : Einst\WerkzeugeAus ! (1 << (punkt - #MP_WzTeil1)) : Speichern()
+    Case #MP_WzTeil1 To #MP_WzTeil4 : Einst\WerkzeugeAus ! (1 << (punkt - #MP_WzTeil1)) : Speichern()
     Case #MP_WzTeilAlle : Einst\WerkzeugeAus = 0 : Speichern()
     Case #MP_WzWeg : If VkWeg(Einst\Programme(), #VK_SYSTEM$, WzKontext) : Speichern() : EndIf
   EndSelect
@@ -505,7 +509,7 @@ Procedure WzEreignis(*f.WzFlaeche, typ.i)
         SiKontextMenue(wert)
       ElseIf typ = #MenueKlick And aktion = #WzA_Seite
         InKontextMenue(Val(wert))
-      ElseIf typ = #MenueKlick And (aktion = #WzA_Rechner Or aktion = #WzA_Briefe Or aktion = #WzA_Vergleichen Or (aktion = #WzA_Klappen And Val(wert) = #WzG_Eingebaut))
+      ElseIf typ = #MenueKlick And (aktion = #WzA_Rechner Or aktion = #WzA_Briefe Or aktion = #WzA_Vergleichen Or aktion = #WzA_Optimierer Or (aktion = #WzA_Klappen And Val(wert) = #WzG_Eingebaut))
         WzEingebautMenue()
       EndIf
     Case #PB_EventType_MouseLeave : *f\Hover = -1

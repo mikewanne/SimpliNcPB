@@ -40,6 +40,7 @@ Enumeration KontextPunkte 3000
   #K_AndererOrdnerKopieren
   #K_Vorschau
   #K_Umwandeln
+  #K_Anpassen
 EndEnumeration
 #K_ZielVerschieben = 3200     ; + Index in KontextZiele()
 #K_ZielKopieren = 3400
@@ -183,18 +184,30 @@ Procedure KontextZielMenue(*l.Liste, basis.i, andererOrdner.i)
   MenuItem(andererOrdner, "Anderer Ordner …")
 EndProcedure
 
+; Trennstriche erst zeichnen, wenn davor und danach wirklich etwas steht: Bit 1 = Strich steht aus, Bit 2 = es gibt schon einen Punkt
+Global KontextStrich.i
+Procedure KontextTrenner()
+  If KontextStrich = 3 : MenuBar() : EndIf
+  KontextStrich = 2
+EndProcedure
+Procedure KontextPunkt(nr.i, text.s, gesperrt.i = #False)
+  KontextTrenner() : MenuItem(nr, text)
+  If gesperrt : DisableMenuItem(#M_Kontext, nr, #True) : EndIf
+EndProcedure
+
 Procedure KontextFensterPunkte(s.i, basis.i, text.s)
   Protected i, z
   For i = 1 To 3
     z = SeiteAnPlatz(i)
     If z = s Or Not SeiteIstZiel(z) : Continue : EndIf
-    MenuItem(basis + z, text + FensterName(z) + ": " + SeiteOrdnerName(z))
+    KontextTrenner() : MenuItem(basis + z, text + FensterName(z) + ": " + SeiteOrdnerName(z))
     DisableMenuItem(#M_Kontext, basis + z, Bool(ListSize(KontextQuellen()) = 0 Or PfadNormal(Seite(z)\Pfad) = PfadNormal(Seite(s)\Pfad)))
   Next
 EndProcedure
 
-Procedure KontextMenueZeigen(s.i, zeile.i)
-  Protected imArchiv, *l.Liste = @Seite(s), kurz.s, mixed, n, anzahl, i, aktive = AuftraegeAktiv()
+; Baut das Menü nach der eigenen Reihenfolge (Einstellungen → Rechtsklick)
+Procedure KontextMenueBauen(s.i, zeile.i)
+  Protected imArchiv, *l.Liste = @Seite(s), kurz.s, mixed, n, anzahl, i, aktive = AuftraegeAktiv(), nichts, keinText, nurKop, nurVer, NewList z.MoZeile()
   KontextSeite = s
   KontextGeklickt = ""
   If zeile >= 0 And zeile < *l\Anzahl And *l\Zeile(zeile)\Typ <> #Typ_Hoch
@@ -212,91 +225,80 @@ Procedure KontextMenueZeigen(s.i, zeile.i)
   mixed = Bool(anzahl > 0 And KontextGeklickt <> "" And FindMapElement(*l\Korb(), KontextGeklickt) = 0)
   kurz = PfadName(KontextGeklickt)
   imArchiv = ArcIst(*l\Pfad)
+  nichts = Bool(ListSize(KontextQuellen()) = 0)
+  keinText = Bool(KontextGeklickt = "" Or imArchiv) : If Not keinText : keinText = Bool(*l\Zeile(zeile)\Typ = #Typ_Ordner) : EndIf
 
   If IsMenu(#M_Kontext) : FreeMenu(#M_Kontext) : EndIf
   CreatePopupMenu(#M_Kontext)
-  MenuItem(#K_Oeffnen, "Öffnen")
-  MenuItem(#K_Vorschau, IIfS(VsOffen(), "Vorschau schließen", "Vorschau (Leertaste)"))
-  MenuItem(#K_Info, "Anzeigen / Eigenschaften")
-  MenuItem(#K_Bearbeiten, "Bearbeiten")
-  MenuItem(#K_Umbenennen, "Umbenennen …")
-  DisableMenuItem(#M_Kontext, #K_Oeffnen, Bool(KontextGeklickt = ""))
-  DisableMenuItem(#M_Kontext, #K_Info, Bool(KontextGeklickt = ""))
-  DisableMenuItem(#M_Kontext, #K_Bearbeiten, Bool(KontextGeklickt = "" Or imArchiv Or *l\Zeile(zeile)\Typ = #Typ_Ordner))
-  DisableMenuItem(#M_Kontext, #K_Umbenennen, Bool(KontextGeklickt = "" Or imArchiv))
-  MenuBar()
-  If mixed
-    MenuItem(#K_NurKopieren, "Nur „" + kurz + "“ kopieren")
-    MenuItem(#K_NurVerschieben, "Nur „" + kurz + "“ verschieben")
-    MenuBar()
-  EndIf
-  If Not ZielUnklar()
-    MenuItem(#K_Kopieren, IIfS(Bool(anzahl > 0), Str(anzahl) + " markierte Einträge kopieren", "Kopieren"))
-    MenuItem(#K_Verschieben, IIfS(Bool(anzahl > 0), Str(anzahl) + " markierte Einträge verschieben", "Verschieben"))
-    DisableMenuItem(#M_Kontext, #K_Kopieren, Bool(ListSize(KontextQuellen()) = 0))
-    DisableMenuItem(#M_Kontext, #K_Verschieben, Bool(ListSize(KontextQuellen()) = 0))
-  Else
-    ; Mehrere mögliche Ziele: jedes Fenster direkt zur Wahl (Mike 22.12.2026), nie eins stillschweigend bestimmen
-    KontextFensterPunkte(s, #K_FensterKopieren, IIfS(Bool(anzahl > 0), Str(anzahl) + " markierte kopieren nach ", "Kopieren nach "))
-    KontextFensterPunkte(s, #K_FensterVerschieben, IIfS(Bool(anzahl > 0), Str(anzahl) + " markierte verschieben nach ", "Verschieben nach "))
-  EndIf
-  If ListSize(KontextQuellen())
-    OpenSubMenu("Verschieben nach")
-    KontextZielMenue(*l, #K_ZielVerschieben, #K_AndererOrdnerVerschieben)
-    CloseSubMenu()
-    OpenSubMenu("Kopieren nach")
-    KontextZielMenue(*l, #K_ZielKopieren, #K_AndererOrdnerKopieren)
-    CloseSubMenu()
-  EndIf
-  If KontextUmwandelbar() : MenuItem(#K_Umwandeln, "Umwandeln …") : EndIf
-  MenuItem(#K_NeuerOrdnerAuswahl, "Neuer Ordner mit Auswahl …")
-  DisableMenuItem(#M_Kontext, #K_NeuerOrdnerAuswahl, Bool(ListSize(KontextQuellen()) = 0))
-  If ListSize(LetzteVerschiebung())
-    n = ListSize(LetzteVerschiebung())
-    MenuItem(#K_Rueckgaengig, "Rückgängig: " + Str(n) + IIfS(Bool(n = 1), " verschobenen Eintrag", " verschobene Einträge") + " zurück")
-    DisableMenuItem(#M_Kontext, #K_Rueckgaengig, Bool(aktive > 0))
-  EndIf
-  MenuBar()
-  If mixed : MenuItem(#K_NurLoeschen, "Nur „" + kurz + "“ löschen") : EndIf
-  MenuItem(#K_Loeschen, IIfS(Bool(anzahl > 0), Str(anzahl) + " markierte Einträge löschen", "Löschen"))
-  DisableMenuItem(#M_Kontext, #K_Loeschen, Bool(ListSize(KontextQuellen()) = 0))
-  MenuBar()
-  MenuItem(#K_PfadKopieren, "Pfad kopieren")
-  If *l\Suche <> "" And KontextGeklickt <> "" : MenuItem(#K_ImOrdner, "In seinem Ordner zeigen") : EndIf
-  MenuBar()
-  n = 0
-  If AgentPfad("codex") <> "" : MenuItem(#K_AgentCodex, "Terminal mit Codex öffnen") : n + 1 : EndIf
-  If AgentPfad("claude") <> "" : MenuItem(#K_AgentClaude, "Terminal mit Claude öffnen") : n + 1 : EndIf
-  If AgentPfad("muse") <> "" : MenuItem(#K_AgentMuse, "Terminal mit Muse öffnen") : n + 1 : EndIf
-  If n : MenuBar() : EndIf
-  MenuItem(#K_NeueDatei, "Neue Datei …")
-  MenuItem(#K_NeuerOrdner, "Neuer Ordner …")
-  If KontextGeklickt <> "" And *l\Zeile(zeile)\App : MenuItem(#K_Paketinhalt, "Paketinhalt zeigen") : EndIf
-  MenuItem(#K_Symlink, "Symbolischen Link erstellen …")
-  DisableMenuItem(#M_Kontext, #K_Symlink, Bool(KontextGeklickt = ""))
-  If Not Einst\ZeigeMittelsteg
-    ; Ohne Mittelsteg bleibt alles über dieses Menü erreichbar (wie Original)
-    MenuBar()
-    MenuItem(#K_SeitenleisteZeigen, "Seitenleiste anzeigen")
-    SetMenuItemState(#M_Kontext, #K_SeitenleisteZeigen, Einst\ZeigeSeitenleiste)
-    MenuItem(#K_Lesezeichen, "Lesezeichen / Orte …")
-    MenuItem(#K_AuftraegeZeigen, "Aufträge anzeigen")
-    MenuItem(#K_AnordnungWechseln, "Anordnung wechseln")
-    MenuItem(#K_Einstellungen, "Einstellungen …")
-  EndIf
-  MenuBar()
-  If GitSeite(s)\Wurzel <> "" And Einst\GitAnzeige : OpenSubMenu("Git") : GitMenuePunkte(#M_Kontext, s) : CloseSubMenu() : EndIf
-  OpenSubMenu("Sortieren nach")
-  MenuItem(#K_SortName, "Name") : MenuItem(#K_SortArt, "Art") : MenuItem(#K_SortGroesse, "Größe") : MenuItem(#K_SortDatum, "Datum")
-  SetMenuItemState(#M_Kontext, #K_SortName + *l\SortSpalte, #True)
-  MenuBar()
-  MenuItem(#K_SortAbsteigend, "Absteigend")
-  SetMenuItemState(#M_Kontext, #K_SortAbsteigend, Bool(Not *l\SortAuf))
-  CloseSubMenu()
-  If imArchiv                                             ; dort geht nur Ansehen und Herauskopieren
-    DisableMenuItem(#M_Kontext, #K_NeueDatei, #True) : DisableMenuItem(#M_Kontext, #K_NeuerOrdner, #True)
-    DisableMenuItem(#M_Kontext, #K_NeuerOrdnerAuswahl, #True) : DisableMenuItem(#M_Kontext, #K_Symlink, #True)
-  EndIf
+  MoAufbauen(Einst\KontextFolge(), Einst\KontextAus(), z())
+  nurKop = Bool(mixed And MoStelle(z(), "kopieren") >= 0 And z()\An) : nurVer = Bool(mixed And MoStelle(z(), "verschieben") >= 0 And z()\An)
+  KontextStrich = 0
+  ForEach z()
+    If MoIstStrich(z()\Schluessel) : KontextStrich | 1 : Continue : EndIf
+    If Not z()\An : Continue : EndIf
+    Select z()\Schluessel
+      Case "oeffnen" : KontextPunkt(#K_Oeffnen, "Öffnen", Bool(KontextGeklickt = ""))
+      Case "vorschau" : KontextPunkt(#K_Vorschau, IIfS(VsOffen(), "Vorschau schließen", "Vorschau (Leertaste)"))
+      Case "info" : KontextPunkt(#K_Info, "Anzeigen / Eigenschaften", Bool(KontextGeklickt = ""))
+      Case "bearbeiten" : KontextPunkt(#K_Bearbeiten, "Bearbeiten", keinText)
+      Case "umbenennen" : KontextPunkt(#K_Umbenennen, "Umbenennen …", Bool(KontextGeklickt = "" Or imArchiv))
+      Case "kopieren", "verschieben"
+        If nurKop Or nurVer                                   ; „Nur X …“ steht einmal über beiden
+          KontextStrich | 1
+          If nurKop : KontextPunkt(#K_NurKopieren, "Nur „" + kurz + "“ kopieren") : EndIf
+          If nurVer : KontextPunkt(#K_NurVerschieben, "Nur „" + kurz + "“ verschieben") : EndIf
+          nurKop = 0 : nurVer = 0 : KontextStrich | 1
+        EndIf
+        i = Bool(z()\Schluessel = "verschieben")
+        If ZielUnklar()                                       ; mehrere mögliche Ziele: jedes Fenster direkt zur Wahl (Mike 22.12.2026), nie eins stillschweigend bestimmen
+          KontextFensterPunkte(s, IIfI(i, #K_FensterVerschieben, #K_FensterKopieren), IIfS(Bool(anzahl > 0), Str(anzahl) + " markierte ", "") + IIfS(Bool(anzahl > 0), IIfS(i, "verschieben nach ", "kopieren nach "), IIfS(i, "Verschieben nach ", "Kopieren nach ")))
+        Else
+          KontextPunkt(IIfI(i, #K_Verschieben, #K_Kopieren), IIfS(Bool(anzahl > 0), Str(anzahl) + " markierte Einträge " + IIfS(i, "verschieben", "kopieren"), IIfS(i, "Verschieben", "Kopieren")), nichts)
+        EndIf
+      Case "zielverschieben"
+        If Not nichts : KontextTrenner() : OpenSubMenu("Verschieben nach") : KontextZielMenue(*l, #K_ZielVerschieben, #K_AndererOrdnerVerschieben) : CloseSubMenu() : EndIf
+      Case "zielkopieren"
+        If Not nichts : KontextTrenner() : OpenSubMenu("Kopieren nach") : KontextZielMenue(*l, #K_ZielKopieren, #K_AndererOrdnerKopieren) : CloseSubMenu() : EndIf
+      Case "umwandeln" : If KontextUmwandelbar() : KontextPunkt(#K_Umwandeln, "Umwandeln …") : EndIf
+      Case "auswahlordner" : KontextPunkt(#K_NeuerOrdnerAuswahl, "Neuer Ordner mit Auswahl …", Bool(nichts Or imArchiv))
+      Case "rueckgaengig"
+        n = ListSize(LetzteVerschiebung())
+        If n : KontextPunkt(#K_Rueckgaengig, "Rückgängig: " + Str(n) + IIfS(Bool(n = 1), " verschobenen Eintrag", " verschobene Einträge") + " zurück", Bool(aktive > 0)) : EndIf
+      Case "loeschen"
+        If mixed : KontextPunkt(#K_NurLoeschen, "Nur „" + kurz + "“ löschen") : EndIf
+        KontextPunkt(#K_Loeschen, IIfS(Bool(anzahl > 0), Str(anzahl) + " markierte Einträge löschen", "Löschen"), nichts)
+      Case "pfad" : KontextPunkt(#K_PfadKopieren, "Pfad kopieren")
+      Case "imordner" : If *l\Suche <> "" And KontextGeklickt <> "" : KontextPunkt(#K_ImOrdner, "In seinem Ordner zeigen") : EndIf
+      Case "codex" : If AgentPfad("codex") <> "" : KontextPunkt(#K_AgentCodex, "Terminal mit Codex öffnen") : EndIf
+      Case "claude" : If AgentPfad("claude") <> "" : KontextPunkt(#K_AgentClaude, "Terminal mit Claude öffnen") : EndIf
+      Case "muse" : If AgentPfad("muse") <> "" : KontextPunkt(#K_AgentMuse, "Terminal mit Muse öffnen") : EndIf
+      Case "neuedatei" : KontextPunkt(#K_NeueDatei, "Neue Datei …", imArchiv)
+      Case "neuerordner" : KontextPunkt(#K_NeuerOrdner, "Neuer Ordner …", imArchiv)
+      Case "paket" : If KontextGeklickt <> "" And *l\Zeile(zeile)\App : KontextPunkt(#K_Paketinhalt, "Paketinhalt zeigen") : EndIf
+      Case "link" : KontextPunkt(#K_Symlink, "Symbolischen Link erstellen …", Bool(KontextGeklickt = "" Or imArchiv))
+      Case "steg"
+        If Not Einst\ZeigeMittelsteg                          ; ohne Mittelsteg bleibt alles über dieses Menü erreichbar (wie Original)
+          KontextPunkt(#K_SeitenleisteZeigen, "Seitenleiste anzeigen") : SetMenuItemState(#M_Kontext, #K_SeitenleisteZeigen, Einst\ZeigeSeitenleiste)
+          KontextPunkt(#K_Lesezeichen, "Lesezeichen / Orte …") : KontextPunkt(#K_AuftraegeZeigen, "Aufträge anzeigen")
+          KontextPunkt(#K_AnordnungWechseln, "Anordnung wechseln") : KontextPunkt(#K_Einstellungen, "Einstellungen …")
+        EndIf
+      Case "git" : If GitSeite(s)\Wurzel <> "" And Einst\GitAnzeige : KontextTrenner() : OpenSubMenu("Git") : GitMenuePunkte(#M_Kontext, s) : CloseSubMenu() : EndIf
+      Case "sortieren"
+        KontextTrenner() : OpenSubMenu("Sortieren nach")
+        MenuItem(#K_SortName, "Name") : MenuItem(#K_SortArt, "Art") : MenuItem(#K_SortGroesse, "Größe") : MenuItem(#K_SortDatum, "Datum")
+        SetMenuItemState(#M_Kontext, #K_SortName + *l\SortSpalte, #True)
+        MenuBar()
+        MenuItem(#K_SortAbsteigend, "Absteigend")
+        SetMenuItemState(#M_Kontext, #K_SortAbsteigend, Bool(Not *l\SortAuf))
+        CloseSubMenu()
+      Case "anpassen" : KontextPunkt(#K_Anpassen, "Menü anpassen …")
+    EndSelect
+  Next
+  If KontextStrich & 2 = 0 : KontextPunkt(#K_Anpassen, "Menü anpassen …") : EndIf      ; alles ausgeblendet: hier geht es zurück
+EndProcedure
+
+Procedure KontextMenueZeigen(s.i, zeile.i)
+  KontextMenueBauen(s, zeile)
   DisplayPopupMenu(#M_Kontext, WindowID(#Fenster))
 EndProcedure
 
@@ -415,6 +417,7 @@ Procedure.i KontextEreignis(m.i)
     Case #K_AuftraegeZeigen : AuftraegeFensterOeffnen()
     Case #K_AnordnungWechseln : ManuellAnordnung = IIfI(Bool(Anordnung = #Anordnung_Neben), #Anordnung_Unter, #Anordnung_Neben) : Anordnen()
     Case #K_Einstellungen : EinstFensterOeffnen()
+    Case #K_Anpassen : EinstStartReiter = #EinstReiterKontext : EinstFensterOeffnen()
     Case #K_SortName, #K_SortArt, #K_SortGroesse, #K_SortDatum
       *l\SortSpalte = m - #K_SortName : *l\SortAuf = #True
       ListeSortieren(*l) : ListeSichtBauen(*l) : ListeZeichnen(*l) : Speichern()

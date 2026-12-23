@@ -77,6 +77,11 @@ Enumeration EinstDialogGadgets 700
   #EI_WebFenster
   #EI_WebCookies
   #EI_WebLoeschen
+  #EI_KoListe                ; Rechtsklick-Menü
+  #EI_KoHoch
+  #EI_KoRunter
+  #EI_KoStrich
+  #EI_KoWerk
   ; Knöpfe
   #EI_Abbrechen
   #EI_Speichern
@@ -94,6 +99,10 @@ Global EinstLiveHandler.EinstVorschauProto
 Global EinstWebGeloescht.i                                    ; „Cookies löschen“ gedrückt, das Hauptprogramm räumt danach auf (InNachDialog)
 Global EinstStartReiter.i                                     ; mit welchem Reiter der Dialog aufgeht, gilt einmal
 #EinstReiterInternet = 5
+#EinstReiterKontext = 8
+#EinstReiter$ = "Aussehen|Fenster|Dateiliste|Seitenleiste|Werkzeuge|Internet|Leistung|Programme|Rechtsklick"
+Global EinstKoVon.i = -1                                      ; gezogene Zeile
+Global NewList EinstKo.MoZeile()                              ; Zeilen der Seite „Rechtsklick“
 
 ; Layout des Reiters, der gerade gebaut wird (x/Breite der Gruppenrahmen, aktuelle Zeile, laufende Gruppe)
 Global ED_x.i, ED_b.i, ED_Y.i, ED_Top.i, ED_Rahmen.i, ED_Mess.i, ED_SchriftenGeladen.i
@@ -760,6 +769,68 @@ Procedure EinstSeiteProgramme(*k.Einstellungen)
   EinstGruppeEnde()
 EndProcedure
 
+; Seite „Rechtsklick“ (Mike, 23.12.2026): Punkte an- und abwählen, Reihenfolge mit Knöpfen oder Maus
+Procedure EinstKoZeigen(zeile.i)
+  ClearGadgetItems(#EI_KoListe)
+  ForEach EinstKo()
+    AddGadgetItem(#EI_KoListe, -1, MoTitel(EinstKo()\Schluessel))
+    If EinstKo()\An : SetGadgetItemState(#EI_KoListe, ListIndex(EinstKo()), #PB_ListIcon_Checked) : EndIf
+  Next
+  If zeile >= 0 : SetGadgetState(#EI_KoListe, zeile) : EndIf
+EndProcedure
+Procedure EinstKoHaken()                                      ; Haken aus der Liste übernehmen
+  ForEach EinstKo() : EinstKo()\An = Bool(GetGadgetItemState(#EI_KoListe, ListIndex(EinstKo())) & #PB_ListIcon_Checked) : Next
+EndProcedure
+Procedure EinstKoSchieben(von.i, nach.i)
+  EinstKoHaken()
+  If MoVerschieben(EinstKo(), von, nach) >= 0 : EinstKoZeigen(nach) : EndIf
+  SetActiveGadget(#EI_KoListe)
+EndProcedure
+Procedure EinstKoKnopf(g.i)
+  Protected z = GetGadgetState(#EI_KoListe)
+  Select g
+    Case #EI_KoHoch : EinstKoSchieben(z, z - 1)
+    Case #EI_KoRunter : EinstKoSchieben(z, z + 1)
+    Case #EI_KoStrich : EinstKoHaken() : EinstKoZeigen(MoStrichNeu(EinstKo(), z)) : SetActiveGadget(#EI_KoListe)
+    Case #EI_KoWerk : MoStandard(EinstKo()) : EinstKoZeigen(-1)
+  EndSelect
+EndProcedure
+
+; Zeile, auf der abgelegt wurde. Unter der letzten Zeile = ans Ende
+Procedure.i EinstKoZiel()
+  Protected z = GetGadgetState(#EI_KoListe)
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    Protected p.NSPoint, r.NSRect
+    CocoaMessage(@r, GadgetID(#EI_KoListe), "visibleRect")
+    p\x = 10 : p\y = r\origin\y + EventDropY()
+    z = CocoaMessage(0, GadgetID(#EI_KoListe), "rowAtPoint:@", @p)
+  CompilerEndIf
+  If z < 0 : z = CountGadgetItems(#EI_KoListe) - 1 : EndIf
+  ProcedureReturn z
+EndProcedure
+
+Procedure EinstSeiteKontext(*k.Einstellungen)
+  Protected b = ED_b - 28 - 178, x = ED_x + 14 + b + 14, y
+  EinstGruppe("Rechtsklick-Menü der Dateifenster")
+  EinstHinweis("Haken weg blendet einen Punkt aus. Verschieben: Zeile mit der Maus ziehen oder die Knöpfe nehmen.")
+  y = ED_Y
+  ListIconGadget(#EI_KoListe, ED_x + 14, y, b, 420, "Punkt", b - 64, #PB_ListIcon_CheckBoxes | #PB_ListIcon_FullRowSelect | #PB_ListIcon_AlwaysShowSelection | #PB_ListIcon_NoHeaders)
+  EnableGadgetDrop(#EI_KoListe, #PB_Drop_Private, #PB_Drag_Move, #EI_KoListe)
+  ButtonGadget(#EI_KoHoch, x, y, 164, 28, "Nach oben") : ButtonGadget(#EI_KoRunter, x, y + 36, 164, 28, "Nach unten")
+  ButtonGadget(#EI_KoStrich, x, y + 84, 164, 28, "Trennstrich einfügen") : ButtonGadget(#EI_KoWerk, x, y + 132, 164, 28, "Wie ab Werk")
+  GadgetToolTip(#EI_KoStrich, EinstUmbruch("Kommt unter die gewählte Zeile. Haken weg und speichern entfernt einen Strich wieder."))
+  ED_Y + 430
+  EinstHinweis("Ein Hinweis in Klammern sagt, wann der Punkt erscheint. Ausgeblendetes holst du hier jederzeit zurück.")
+  EinstGruppeEnde()
+  MoAufbauen(*k\KontextFolge(), *k\KontextAus(), EinstKo()) : EinstKoZeigen(-1)
+EndProcedure
+Procedure.i EinstTexteGleich(List a.s(), List b.s())
+  If ListSize(a()) <> ListSize(b()) : ProcedureReturn #False : EndIf
+  ResetList(b())
+  ForEach a() : NextElement(b()) : If a() <> b() : ProcedureReturn #False : EndIf : Next
+  ProcedureReturn #True
+EndProcedure
+
 ; --- Werte zurückschreiben (E-30) ---------------------------------------------------------------------------------------
 
 Procedure EinstDialogLesen(*k.Einstellungen)
@@ -811,6 +882,7 @@ Procedure EinstDialogLesen(*k.Einstellungen)
   For i = 0 To 2
     If Trim(GetGadgetText(#EI_Web1Adresse + 2 * i)) <> "" : AddElement(*k\Webseiten()) : *k\Webseiten()\Name = Trim(GetGadgetText(#EI_Web1Name + 2 * i)) : *k\Webseiten()\Adresse = Trim(GetGadgetText(#EI_Web1Adresse + 2 * i)) : EndIf
   Next
+  EinstKoHaken() : MoAblegen(EinstKo(), *k\KontextFolge(), *k\KontextAus())
   *k\ZeigeMittelsteg = Bool(GetGadgetState(#EI_Mittelsteg) <> 0)
   *k\FensterAnzahl = GetGadgetState(#EI_Anzahl) + 1
   If *k\FensterAnzahl < 1 Or *k\FensterAnzahl > 3 : *k\FensterAnzahl = 2 : EndIf
@@ -863,6 +935,7 @@ Procedure EinstDialogUebernehmen(*von.Einstellungen, *nach.Einstellungen)
   *nach\FilterFeld = *von\FilterFeld : *nach\LeisteAuto = *von\LeisteAuto : *nach\Suche = *von\Suche
   *nach\Werkzeuge = *von\Werkzeuge : *nach\LastAnzeige = *von\LastAnzeige : *nach\UwKnopf = *von\UwKnopf : *nach\SicherGrenze = *von\SicherGrenze
   *nach\ZeigeMittelsteg = *von\ZeigeMittelsteg
+  CopyList(*von\KontextFolge(), *nach\KontextFolge()) : CopyList(*von\KontextAus(), *nach\KontextAus())
   *nach\InternetCookies = *von\InternetCookies : *nach\InternetFenster = *von\InternetFenster : CopyList(*von\Webseiten(), *nach\Webseiten())
   *nach\FensterAnzahl = *von\FensterAnzahl
   *nach\ZeigeSpaltenkoepfe = *von\ZeigeSpaltenkoepfe
@@ -909,6 +982,7 @@ Procedure.i EinstDialogGeaendert(*a.Einstellungen, *b.Einstellungen)
   If Bool(*a\FilterFeld <> 0) <> Bool(*b\FilterFeld <> 0) Or Bool(*a\LeisteAuto <> 0) <> Bool(*b\LeisteAuto <> 0) Or Bool(*a\Suche <> 0) <> Bool(*b\Suche <> 0) : ProcedureReturn #True : EndIf
   If Bool(*a\ZeigeMittelsteg <> 0) <> Bool(*b\ZeigeMittelsteg <> 0) : ProcedureReturn #True : EndIf
   If *a\SicherGrenze <> *b\SicherGrenze : ProcedureReturn #True : EndIf
+  If Not EinstTexteGleich(*a\KontextFolge(), *b\KontextFolge()) Or Not EinstTexteGleich(*a\KontextAus(), *b\KontextAus()) : ProcedureReturn #True : EndIf
   If Bool(*a\InternetFenster <> 0) <> Bool(*b\InternetFenster <> 0) Or Bool(*a\InternetCookies <> 0) <> Bool(*b\InternetCookies <> 0) Or Not EinstSeitenGleich(*a, *b) : ProcedureReturn #True : EndIf
   If Bool(*a\UwKnopf <> 0) <> Bool(*b\UwKnopf <> 0) : ProcedureReturn #True : EndIf
   If Bool(*a\Werkzeuge <> 0) <> Bool(*b\Werkzeuge <> 0) Or Bool(*a\LastAnzeige <> 0) <> Bool(*b\LastAnzeige <> 0) : ProcedureReturn #True : EndIf
@@ -1001,8 +1075,8 @@ EndProcedure
 Procedure.i EinstDialog(*e.Einstellungen)
   Protected k.Einstellungen, altKopie.Einstellungen, startStand.Einstellungen, letzteVorschau.Einstellungen
   Protected datei.s, g, wahl, ergebnis = #False, seite, iw, ih, chrome, panelH, hoehenMax, winH
-  Protected sicht.AnoRahmen, hoch, platz = 780, rollen, Dim rolle.i(7)
-  Protected Dim seitenH.i(7)
+  Protected sicht.AnoRahmen, hoch, platz = 780, rollen, Dim rolle.i(#EinstReiterKontext)
+  Protected Dim seitenH.i(#EinstReiterKontext)
   CopyStructure(*e, @altKopie, Einstellungen)
   CopyStructure(*e, @k, Einstellungen)
   ED_SchriftenGeladen = #False
@@ -1016,8 +1090,8 @@ Procedure.i EinstDialog(*e.Einstellungen)
   ED_Mess = TextGadget(#PB_Any, -3000, -3000, 20, 20, "")          ; Messgadget außerhalb des sichtbaren Bereichs
   PanelGadget(#EI_Reiter, 18, 16, #ED_FensterB - 36, 640)
 
-  For seite = 0 To 7
-    AddGadgetItem(#EI_Reiter, -1, StringField("Aussehen|Fenster|Dateiliste|Seitenleiste|Werkzeuge|Internet|Leistung|Programme", seite + 1, "|"))
+  For seite = 0 To #EinstReiterKontext
+    AddGadgetItem(#EI_Reiter, -1, StringField(#EinstReiter$, seite + 1, "|"))
     iw = GetGadgetAttribute(#EI_Reiter, #PB_Panel_ItemWidth)
     ih = GetGadgetAttribute(#EI_Reiter, #PB_Panel_ItemHeight)
     ED_x = 14 : ED_b = iw - 28 - 18 * rollen : ED_Y = 14
@@ -1031,6 +1105,7 @@ Procedure.i EinstDialog(*e.Einstellungen)
       Case #EinstReiterInternet : EinstSeiteInternet(@k)
       Case 6 : EinstSeiteLeistung(@k)
       Case 7 : EinstSeiteProgramme(@k)
+      Case #EinstReiterKontext : EinstSeiteKontext(@k)
     EndSelect
     seitenH(seite) = ED_Y + 2
     If rollen : CloseGadgetList() : EndIf
@@ -1041,15 +1116,15 @@ Procedure.i EinstDialog(*e.Einstellungen)
 
   ; Fensterhöhe = höchster fester Reiter (wie im Original, das keine feste Höhe hat), begrenzt auf den Bildschirm
   hoehenMax = 0
-  For seite = 0 To 7
+  For seite = 0 To #EinstReiterKontext
     If seitenH(seite) > hoehenMax : hoehenMax = seitenH(seite) : EndIf
   Next
   panelH = hoehenMax + chrome
-  If GetEnvironmentVariable("SIMPLINC_PB_PROBE_HOEHEN") <> "" : For seite = 0 To 7 : PrintN("Reiter " + Str(seite) + ": " + Str(seitenH(seite))) : Next : PrintN("Fenster " + Str(16 + panelH + 56)) : EndIf
+  If GetEnvironmentVariable("SIMPLINC_PB_PROBE_HOEHEN") <> "" : For seite = 0 To #EinstReiterKontext : PrintN("Reiter " + Str(seite) + ": " + Str(seitenH(seite))) : Next : PrintN("Fenster " + Str(16 + panelH + 56)) : EndIf
   winH = 16 + panelH + 12 + 28 + 16
   If winH > platz : winH = platz : panelH = winH - 16 - 12 - 28 - 16 : EndIf
   ResizeGadget(#EI_Reiter, #PB_Ignore, #PB_Ignore, #PB_Ignore, panelH)
-  For seite = 0 To 7 * rollen - 1 + rollen
+  For seite = 0 To (#EinstReiterKontext + 1) * rollen - 1
     ResizeGadget(rolle(seite), #PB_Ignore, #PB_Ignore, #PB_Ignore, panelH - chrome) : SetGadgetAttribute(rolle(seite), #PB_ScrollArea_InnerHeight, MaxI(seitenH(seite), panelH - chrome - 4))
   Next
   DialogInsBild(#D_Fenster, DialogHaupt, winH)
@@ -1108,6 +1183,9 @@ Procedure.i EinstDialog(*e.Einstellungen)
       Case #EI_BriefStandard
         SetGadgetText(#EI_BriefOrdner, "")
       Case #EI_WebLoeschen : WaDatenLoeschen(EinstOrdner()) : EinstWebGeloescht = #True : SetGadgetText(#EI_WebLoeschen, "Gelöscht") : DisableGadget(#EI_WebLoeschen, #True)
+      Case #EI_KoHoch To #EI_KoWerk : EinstKoKnopf(g)
+      Case -4 : If EinstKoVon >= 0 : EinstKoSchieben(EinstKoVon, EinstKoZiel()) : EinstKoVon = -1 : g = #EI_KoListe : EndIf
+      Case #EI_KoListe : If EventType() = #PB_EventType_DragStart : EinstKoVon = GetGadgetState(#EI_KoListe) : DragPrivate(#EI_KoListe, #PB_Drag_Move) : EndIf
       Case #EI_ZugriffZeigen : EinstZugriff(#True)
       Case #EI_ZugriffWeg : EinstZugriff(#False)
     EndSelect
@@ -1116,7 +1194,7 @@ Procedure.i EinstDialog(*e.Einstellungen)
       If EinstDialogGeaendert(@letzteVorschau, @k)
         CopyStructure(@k, @letzteVorschau, Einstellungen)
         Select g                                                  ; Texte ändern am Hauptfenster nichts: nicht bei jedem Buchstaben alles neu aufbauen
-          Case #EI_Absender, #EI_Editor, #EI_EditorWahl, #EI_EditorAuto, #EI_ArgsCodex, #EI_ArgsClaude, #EI_ArgsMuse, #EI_BriefOrdner, #EI_BriefWahl, #EI_BriefStandard, #EI_Web1Name To #EI_WebLoeschen
+          Case #EI_Absender, #EI_Editor, #EI_EditorWahl, #EI_EditorAuto, #EI_ArgsCodex, #EI_ArgsClaude, #EI_ArgsMuse, #EI_BriefOrdner, #EI_BriefWahl, #EI_BriefStandard, #EI_Web1Name To #EI_KoWerk
           Default : If EinstLiveHandler : EinstLiveHandler(@k) : EndIf
         EndSelect
         SetWindowTitle(#D_Fenster, IIfS(Bool(EinstDialogGeaendert(@startStand, @k)), "SimpliNC PB — Einstellungen (ungespeichert)", "SimpliNC PB — Einstellungen"))

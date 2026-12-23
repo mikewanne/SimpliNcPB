@@ -8,5 +8,6 @@
   <key>NSDownloadsFolderUsageDescription</key><string>SimpliNC PB zeigt die Dateien im Ordner Downloads an.</string>
   <key>NSRemovableVolumesUsageDescription</key><string>SimpliNC PB zeigt die Dateien auf Wechseldatenträgern an.</string>
   <key>NSNetworkVolumesUsageDescription</key><string>SimpliNC PB zeigt die Dateien auf Netzlaufwerken an.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Der Optimierer bittet den Finder, den Papierkorb zu leeren oder ein Programm zu löschen, wenn du das anklickst.</string>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoadsInWebContent</key><true/></dict>
 </dict></plist>

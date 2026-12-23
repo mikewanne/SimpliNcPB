@@ -143,6 +143,10 @@ Structure Einstellungen
   InternetH.i
   UwKnopf.i                 ; Knopf „Umwandeln“ in der Mittelleiste
   UwWahl.s                  ; letzte Wahl im Fenster „Umwandeln“ (UwOptionen als JSON)
+  List KontextFolge.s()     ; Rechtsklick-Menü: Reihenfolge der Punkte (menueordnung.pbi), leer = ab Werk
+  List KontextAus.s()       ; Rechtsklick-Menü: ausgeblendete Punkte
+  List OptimiererWahl.s()   ; Optimierer: Haken, die von der Vorgabe abweichen („-zwischen:Name“, „+entwickler:pip“)
+  OptimiererTage.i          ; Optimierer: ab welchem Alter Dateien angeboten werden, 0 = 30
   FilterFeld.i              ; Schnellfilter unten in der Seitenleiste anzeigen
   LeisteAuto.i              ; Breite der Seitenleiste folgt dem längsten Namen; Ziehen am Rand schaltet es aus
   FensterDeutlich.i         ; Barrierefreiheit: Dateifenster deutlich voneinander abheben (Karten, kräftige Kopfzeile, mehr Abstand)
