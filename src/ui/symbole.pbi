@@ -40,10 +40,12 @@ Enumeration Symbole
   #Sym_Vergleich
   #Sym_Einrasten
   #Sym_Sichern
+  #Sym_Werkzeug
   #Sym_Anzahl
 EndEnumeration
 
 Global Dim SymbolPfad.s(#Sym_Anzahl)
+SymbolPfad(#Sym_Werkzeug) = "M 5.2 8.5 L 18.8 8.5 C 19.7 8.5 20.5 9.3 20.5 10.2 L 20.5 17.8 C 20.5 18.7 19.7 19.5 18.8 19.5 L 5.2 19.5 C 4.3 19.5 3.5 18.7 3.5 17.8 L 3.5 10.2 C 3.5 9.3 4.3 8.5 5.2 8.5 Z M 8.7 8.5 L 8.7 6.2 C 8.7 5.4 9.3 4.8 10.1 4.8 L 13.9 4.8 C 14.7 4.8 15.3 5.4 15.3 6.2 L 15.3 8.5 M 3.5 13.2 L 20.5 13.2 M 9 12 L 9 14.6 M 15 12 L 15 14.6"      ; Werkzeugkasten
 SymbolPfad(#Sym_Stopp) = "M 6 6 L 18 18 M 18 6 L 6 18"
 SymbolPfad(#Sym_Kopieren) = "M 10.5 8.5 L 18.5 8.5 C 19.6 8.5 20.5 9.4 20.5 10.5 L 20.5 18.5 C 20.5 19.6 19.6 20.5 18.5 20.5 L 10.5 20.5 C 9.4 20.5 8.5 19.6 8.5 18.5 L 8.5 10.5 C 8.5 9.4 9.4 8.5 10.5 8.5 Z M 5.5 15.5 C 4.3 15.5 3.5 14.7 3.5 13.5 L 3.5 5.5 C 3.5 4.3 4.3 3.5 5.5 3.5 L 13.5 3.5 C 14.7 3.5 15.5 4.3 15.5 5.5"
 SymbolPfad(#Sym_Verschieben) = "M 12 3 L 12 21 M 3 12 L 21 12 M 9.4 5.6 L 12 3 L 14.6 5.6 M 9.4 18.4 L 12 21 L 14.6 18.4 M 5.6 9.4 L 3 12 L 5.6 14.6 M 18.4 9.4 L 21 12 L 18.4 14.6"

@@ -3,7 +3,7 @@
 ; Ziel: genauer Ersatz für SimpliNC (nur macOS). Dateiaktionen laufen im Hintergrund (src/kern/auftraege.pbi).
 EnableExplicit
 
-#VERSION$ = "1.2.2"
+#VERSION$ = "1.2.3"
 #APPNAME$ = "SimpliNC PB"
 
 XIncludeFile "src/werkzeugkasten.pbi"
@@ -3113,7 +3113,7 @@ Procedure SelbsttestBriefe(schritt.i, d.s)
 EndProcedure
 
 Procedure SelbsttestSichern(schritt.i, d.s)                   ; „Ordner sichern“ über die Werkzeugleiste
-  Protected q.s = d + "/sich/quelle", z.s = d + "/sich/ziel", i, NewList n.SichStand(), id.s
+  Protected q.s = d + "/sich/quelle", z.s = d + "/sich/ziel", i, NewList n.SichStand(), id.s, NewList alle.i(), NewList o.SicherOrdner(), NewList fr.SicherOrdner(), alt.SicherJob
   Select schritt
     Case 1
       CreateDirectory(d + "/sich") : CreateDirectory(q) : CreateDirectory(z)
@@ -3131,11 +3131,13 @@ Procedure SelbsttestSichern(schritt.i, d.s)                   ; „Ordner sicher
       Pruefe(Bool(ListSize(Einst\Sicherungen()) = 1 And FirstElement(Einst\Sicherungen()) And Einst\Sicherungen()\Name = "quelle" And Einst\Sicherungen()\Quelle = q And Einst\Sicherungen()\Ziel = z), "Vorschlag: aktives Fenster ins andere")
       SiNeu() : Pruefe(Bool(ListSize(Einst\Sicherungen()) = 2), "zweiter Job")
       LastElement(Einst\Sicherungen()) : SiKontext = Einst\Sicherungen()\Id : SiMenue(#MP_SiWeg) : Pruefe(Bool(ListSize(Einst\Sicherungen()) = 1), "Job aus der Liste entfernt")
-      FirstElement(Einst\Sicherungen()) : Pruefe(SelbsttestWzKlick(@WzHaupt, #WzA_Sichern, Einst\Sicherungen()\Id), "Klick auf den Job startet")
+      FirstElement(Einst\Sicherungen()) : Pruefe(SelbsttestWzKlick(@WzHaupt, #WzA_Sichern, Einst\Sicherungen()\Id), "Klick auf den Job")
+      Pruefe(Bool(IsMenu(#M_Werkzeuge) And GetMenuItemText(#M_Werkzeuge, #MP_SiStarten) = "Jetzt sichern" And Not SichGruppeLaeuft(SiKontext)), "öffnet nur sein Menü, startet noch nichts")
+      i = SichLaufNr : SiMenue(#MP_SiStarten) : Pruefe(Bool(SichLaufNr = i + 1), "„Jetzt sichern“ startet")      ; bei so wenig Daten kann sie schon fertig sein
     Case 4
       FirstElement(Einst\Sicherungen()) : id = Einst\Sicherungen()\Id : SichStaende(z, id, n())
       Pruefe(Bool(ListSize(n()) = 1 And FindString(SiLetzte, "ist gesichert")), "Sicherung liegt im Ziel: " + SiLetzte)
-      Pruefe(Bool(Einst\Sicherungen()\Zuletzt > 0 And SiStandText(@Einst\Sicherungen()) = "heute"), "Leiste zeigt „heute“")
+      Pruefe(Bool(Einst\Sicherungen()\Zuletzt > 0 And SiStandText(@Einst\Sicherungen()) = ""), "Zeile zeigt nur Name und „⋯“, kein Datum")
       Pruefe(Bool(Einst\SicherHinweis = "quelle" And Date() - Einst\SicherHinweisZeit < 60 And SichHinweisDa()), "Hinweis „gesichert“ steht da und bleibt")
       CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
         Pruefe(MacSicher\Sichtbar, "in der Titelleiste")
@@ -3159,6 +3161,61 @@ Procedure SelbsttestSichern(schritt.i, d.s)                   ; „Ordner sicher
       AuftraegeFensterNachAbbruch(*ab) : Pruefe(Bool(IsWindow(#Fenster_Auftraege) <> 0), "das Fenster bleibt, bis der Auftrag wirklich zu Ende ist")
       *ab\Status = #St_Abgebrochen : AuftraegeFensterNachAbbruch(*ab) : Pruefe(Bool(IsWindow(#Fenster_Auftraege) = 0), "danach geht es von selbst zu")
       FreeStructure(*ab)
+      FirstElement(Einst\Sicherungen()) : id = Einst\Sicherungen()\Id
+      Pruefe(Bool(Left(SiTipp(id), 5) = "✓ " + FormatDate("%dd.", Date())), "beim Darüberfahren steht, wann gesichert wurde: " + ReplaceString(SiTipp(id), #LF$, " | "))
+      ; Ein Job mit drei Ordnern, einer davon fehlt gerade
+      CreateDirectory(d + "/sich/bilder") : CreateDirectory(d + "/sich/stick") : If CreateFile(0, d + "/sich/bilder/a.jpg") : WriteString(0, "bild") : CloseFile(0) : EndIf
+      SiOrdnerHolen(@Einst\Sicherungen(), o()) : SiOrdnerHolen(@Einst\Sicherungen(), fr())
+      Pruefe(Bool(SiOrdnerDazu(o(), fr(), d + "/sich/bilder") And SiOrdnerDazu(o(), fr(), d + "/sich/stick") And Not SiOrdnerDazu(o(), fr(), q) And ListSize(o()) = 3), "Ordner dazu, derselbe nicht zweimal")
+      SiOrdnerSetzen(@Einst\Sicherungen(), o()) : Einst\Sicherungen()\Name = "Meine Sachen" : CopyStructure(@Einst\Sicherungen(), @alt, SicherJob)
+      DeleteDirectory(d + "/sich/stick", "")
+      Pruefe(Bool(SiHindernis(@Einst\Sicherungen()) <> "" And SiHindernis(@Einst\Sicherungen(), @alt) = ""), "fehlender Ordner: neu nicht erlaubt, ein vorhandener Job bleibt änderbar")
+      FirstElement(o()) : DeleteElement(o()) : SiOrdnerDazu(o(), fr(), q) : LastElement(o()) : Pruefe(Bool(o()\Id = id), "herausgenommen und wieder dazu: behält seine Sicherungen")
+      SichTestZeit = Date() + 60 : SiLetzte = "" : SiStarten(id)
+    Case 8
+      FirstElement(Einst\Sicherungen()) : id = Einst\Sicherungen()\Id
+      Pruefe(Bool(FindString(SiLetzte, "nur 2 von 3") And Einst\SicherHinweisTeil = "2 von 3" And SichHinweisDa()), "ein Ordner fehlt, die anderen sind gesichert: " + SiLetzte)
+      FirstElement(Einst\Sicherungen()\Weitere()) : SichStaende(z, Einst\Sicherungen()\Weitere()\Id, n())
+      Pruefe(Bool(ListSize(n()) = 1 And FirstElement(n()) And StartsWith(n()\Name, "Meine Sachen - bilder ")), "eigenes ZIP je Ordner")
+      WzZeichnen() : SelbsttestVsFoto(42)
+      FirstElement(Einst\Sicherungen())                        ; das Zeichnen hat die Liste durchlaufen
+      LastElement(Einst\Sicherungen()\Weitere()) : DeleteElement(Einst\Sicherungen()\Weitere())
+      SichTestZeit = Date() + 120 : SiLetzte = "" : SiStarten(id)
+      LockMutex(AuftragMutex) : ForEach AuftragListe() : If SichLaufVon(AuftragListe()) = SichLaufNr : AddElement(alle()) : alle() = AuftragListe() : EndIf : Next : UnlockMutex(AuftragMutex)
+      Pruefe(Bool(ListSize(alle()) = 2 And FirstElement(alle()) And FindString(AktionKurztext(alle()), "Sichern 1 von 2")), "Fortschritt nennt den Ordner: " + AktionKurztext(alle()))
+    Case 10
+      FirstElement(Einst\Sicherungen()) : id = Einst\Sicherungen()\Id
+      Pruefe(Bool(FindString(SiLetzte, "alle 2 Ordner") And Einst\SicherHinweisTeil = "" And Einst\SicherHinweis = "Meine Sachen"), "alles da: " + SiLetzte)
+      SichStaende(z, id, n()) : i = ListSize(n())
+      SichTestZeit = Date() + 180 : SiLetzte = "" : SiStarten(id)
+      LockMutex(AuftragMutex) : ForEach AuftragListe() : If SichLaufVon(AuftragListe()) = SichLaufNr : AddElement(alle()) : alle() = AuftragListe() : EndIf : Next : UnlockMutex(AuftragMutex)
+      AuftraegeAbbrechen(alle())
+      Pruefe(Bool(i = 3 And ListSize(alle()) = 2), "höchstens drei je Ordner (" + Str(i) + ")")
+    Case 11                                                    ; abbrechen, bevor der erste Ordner begonnen hat
+      FirstElement(Einst\Sicherungen()) : id = Einst\Sicherungen()\Id : SiLetzte = "" : SichTestZeit = Date() + 240
+      i = SichGruppeStarten(@Einst\Sicherungen(), 15) : SiLaeufe(Str(SichLaufNr))\Id = id : SiLaeufe(Str(SichLaufNr))\Name = "Meine Sachen" : SiLaeufe(Str(SichLaufNr))\Zahl = i
+      SiAendern(id) : Pruefe(Bool(i = 2 And Not IsWindow(#D_Fenster)), "während der Sicherung lässt sich der Job nicht ändern")
+      LockMutex(AuftragMutex) : ForEach AuftragListe() : If SichLaufVon(AuftragListe()) = SichLaufNr : AddElement(alle()) : alle() = AuftragListe() : EndIf : Next : UnlockMutex(AuftragMutex)
+      AuftraegeAbbrechen(alle()) : Pruefe(Bool(FindString(SiLetzte, "abgebrochen") And MapSize(SiLaeufe()) = 0), "vor dem Beginn abgebrochen: " + SiLetzte)
+    Case 12
+      FirstElement(Einst\Sicherungen()) : id = Einst\Sicherungen()\Id
+      Pruefe(Bool(Not SichGruppeLaeuft(id) And MapSize(SiLaeufe()) = 0 And FindString(SiLetzte, "Meine Sachen")), "Abbrechen beendet den ganzen Job: " + SiLetzte)
+      Pruefe(Bool(SelbsttestReste(z) = 0), "kein Rest am Ziel")
+      Pruefe(Bool(FindString(SiTipp(id), "quelle: ✓ ") And FindString(SiTipp(id), #LF$ + "bilder: ✓ ")), "Hinweis nennt jeden Ordner: " + ReplaceString(SiTipp(id), #LF$, " | "))
+      SichTestZeit = 0 : Einst\SicherHinweis = "" : Einst\SicherHinweisTeil = "" : SichHinweisNeu()
+      SiAendern(id)                                           ; echtes Fenster, die nächsten Schritte laufen in seiner Schleife
+    Case 13
+      Pruefe(Bool(IsWindow(#D_Fenster) And IsGadget(#SG_Ordner) And CountGadgetItems(#SG_Ordner) = 2 And GetGadgetText(#D_Eingabe) = "Meine Sachen"), "„Ändern …“ zeigt Name und beide Ordner")
+      CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+        If GetEnvironmentVariable("SIMPLINC_PB_VORSCHAU_FOTO") <> "" And IsWindow(#D_Fenster) : MacJetztAnzeigen(#D_Fenster) : MacFensterFoto(#D_Fenster, GetEnvironmentVariable("SIMPLINC_PB_VORSCHAU_FOTO") + "-job.png") : EndIf
+      CompilerEndIf
+      If IsGadget(#SG_Ordner) : SetGadgetState(#SG_Ordner, 0) : PostEvent(#PB_Event_Gadget, #D_Fenster, #SG_OrdnerWeg) : EndIf
+    Case 14
+      If IsGadget(#SG_Ordner) : Pruefe(Bool(CountGadgetItems(#SG_Ordner) = 1), "„Entfernen“ nimmt den gewählten Ordner heraus") : PostEvent(#PB_Event_Gadget, #D_Fenster, #D_Ok) : EndIf
+    Case 15
+      FirstElement(Einst\Sicherungen())
+      Pruefe(Bool(Not IsWindow(#D_Fenster) And ListSize(Einst\Sicherungen()\Weitere()) = 0 And PfadName(Einst\Sicherungen()\Quelle) = "bilder"), "übernommen: ein Ordner bleibt")
+      SichStaende(z, Einst\Sicherungen()\Id, n()) : Pruefe(Bool(ListSize(n()) >= 2), "und er kennt seine Sicherungen weiter (" + Str(ListSize(n())) + ")")
       ClearList(Einst\Sicherungen()) : WzSchliessen() : Gehe(ZielSeite(Aktiv), d) : Gehe(Aktiv, d)
   EndSelect
 EndProcedure
@@ -3310,6 +3367,7 @@ Procedure SelbsttestWerkzeuge(schritt.i, d.s)
     Case 4
       Einst\LastAnzeige = #True : Anordnen() : LastMessen(@w) : Delay(120) : LastTakt()
       If Not MacFensterZuSehen(#Fenster) : LastMessen(@LastStand) : EndIf     ; verdeckt misst die App absichtlich nicht
+      For i = 1 To 15 : If LastStand\Cpu >= 0 : Break : EndIf : Delay(120) : LastMessen(@LastStand) : Next      ; macOS hält die Werte bis zu 0,85 s fest (die App misst alle 2 s)
       Pruefe(Bool(LastStand\Cpu >= 0 And LastStand\Gesamt > 1 << 30 And LastStand\Belegt > 1 << 28 And LastStand\Belegt < LastStand\Gesamt), "Auslastung: " + ReplaceString(LastHinweis(@LastStand), #LF$, " · "))
       CompilerIf #PB_Compiler_OS = #PB_OS_Linux
         Pruefe(Bool(GadgetY(#G_Last) + GadgetHeight(#G_Last) = GadgetY(#G_LeisteGriff) + GadgetHeight(#G_LeisteGriff)), "Ampel steht unten in der Seitenleiste")
@@ -3551,10 +3609,10 @@ Procedure SelbsttestWeiter()
       If ProgramParameter(2) <> "--zeigen" And ProgramParameter(3) <> "--dialoge" : SelbsttestUmwandeln(SelbsttestSchritt - 206, d) : EndIf
     Case 247 To 276
       If ProgramParameter(2) <> "--zeigen" And ProgramParameter(3) <> "--dialoge" : SelbsttestVergleichen(SelbsttestSchritt - 246, d) : EndIf
-    Case 277 To 290
+    Case 277 To 306
       If ProgramParameter(2) <> "--zeigen" And ProgramParameter(3) <> "--dialoge" : If SelbsttestSchritt % 2 : SelbsttestSichern((SelbsttestSchritt - 275) / 2, d) : EndIf : EndIf
     Default
-      If SelbsttestSchritt >= IIfI(Bool(ProgramParameter(2) = "--zeigen"), 400, 291)
+      If SelbsttestSchritt >= IIfI(Bool(ProgramParameter(2) = "--zeigen"), 400, 307)
         PrintN(IIfS(Bool(SelbsttestFehler = 0), "SELBSTTEST BESTANDEN", "SELBSTTEST: " + Str(SelbsttestFehler) + " Fehler"))
         Beenden = #True
       EndIf
@@ -3650,7 +3708,7 @@ Procedure Starten()
   KnopfNeu(#G_Packen, #Sym_Keins, "Packen", "Auswahl als ZIP packen")
   KnopfNeu(#G_Auspacken, #Sym_Keins, "Auspacken", "Archiv in einen neuen Ordner auspacken")
   KnopfNeu(#G_Suchen, #Sym_Keins, "Suchen", "Im aktiven Ordner und seinen Unterordnern suchen")
-  KnopfNeu(#G_WzKnopf, #Sym_Keins, "Werkzeuge", "Taschenrechner und eigene Programme")
+  KnopfNeu(#G_WzKnopf, #Sym_Keins, "Werkzeuge", "Taschenrechner, Briefe, Ordner vergleichen und sichern, eigene Programme") : Knoepfe(Str(#G_WzKnopf))\Werkzeug = #True
   CanvasGadget(#G_Werkzeuge, 0, 0, 10, 10, #PB_Canvas_Keyboard) : HideGadget(#G_Werkzeuge, #True)
   CanvasGadget(#G_Last, 0, 0, 150, 22) : HideGadget(#G_Last, #True)
   WzNeu()
@@ -3966,6 +4024,7 @@ Procedure Verarbeite(ev.i)
     Case #Ereignis_Dateisymbol
       If DsFertig(EventData()) : ListenZeichnen() : WzZeichnen() : EndIf
     Case #Ereignis_Werkzeuge : WzGeprueft(EventData())
+    Case #Ereignis_Sicherungen : SiGeschautFertig(EventData())
     Case #Ereignis_Vorschau
       VsErgebnis(EventData())
     Case #Ereignis_VorschauKopie

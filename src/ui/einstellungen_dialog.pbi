@@ -923,11 +923,15 @@ EndProcedure
 Procedure.i EinstDialog(*e.Einstellungen)
   Protected k.Einstellungen, altKopie.Einstellungen, startStand.Einstellungen, letzteVorschau.Einstellungen
   Protected datei.s, g, wahl, ergebnis = #False, seite, iw, ih, chrome, panelH, hoehenMax, winH
+  Protected sicht.AnoRahmen, hoch, platz = 780, rollen, Dim rolle.i(6)
   Protected Dim seitenH.i(6)
   CopyStructure(*e, @altKopie, Einstellungen)
   CopyStructure(*e, @k, Einstellungen)
   ED_SchriftenGeladen = #False
 
+  If MacSchirm(DialogHaupt, @sicht, @hoch) <> "" : platz = sicht\H - 20 : EndIf     ; der Monitor, auf dem das Programm liegt
+  If GetEnvironmentVariable("SIMPLINC_PB_PROBE_PLATZ") <> "" : platz = Val(GetEnvironmentVariable("SIMPLINC_PB_PROBE_PLATZ")) : EndIf
+  rollen = Bool(platz < 800)                                 ; niedriger Bildschirm: Die Reiter rollen, statt unten abgeschnitten zu sein
   DialogOeffnen("SimpliNC PB — Einstellungen", #ED_FensterB, 700)
   AddKeyboardShortcut(#D_Fenster, #PB_Shortcut_Return, 1)
   AddKeyboardShortcut(#D_Fenster, #PB_Shortcut_Escape, 2)
@@ -938,7 +942,8 @@ Procedure.i EinstDialog(*e.Einstellungen)
     AddGadgetItem(#EI_Reiter, -1, StringField("Aussehen|Fenster|Dateiliste|Seitenleiste|Werkzeuge|Leistung|Programme", seite + 1, "|"))
     iw = GetGadgetAttribute(#EI_Reiter, #PB_Panel_ItemWidth)
     ih = GetGadgetAttribute(#EI_Reiter, #PB_Panel_ItemHeight)
-    ED_x = 14 : ED_b = iw - 28 : ED_Y = 14
+    ED_x = 14 : ED_b = iw - 28 - 18 * rollen : ED_Y = 14
+    If rollen : rolle(seite) = ScrollAreaGadget(#PB_Any, 0, 0, iw, ih, iw - 22, 2000, 30, #PB_ScrollArea_BorderLess) : EndIf
     Select seite
       Case 0 : EinstSeiteDarstellung(@k)
       Case 1 : EinstSeiteFenster(@k)
@@ -949,6 +954,7 @@ Procedure.i EinstDialog(*e.Einstellungen)
       Case 6 : EinstSeiteProgramme(@k)
     EndSelect
     seitenH(seite) = ED_Y + 2
+    If rollen : CloseGadgetList() : EndIf
   Next
   chrome = 640 - ih
   CloseGadgetList()
@@ -962,10 +968,11 @@ Procedure.i EinstDialog(*e.Einstellungen)
   panelH = hoehenMax + chrome
   If GetEnvironmentVariable("SIMPLINC_PB_PROBE_HOEHEN") <> "" : For seite = 0 To 6 : PrintN("Reiter " + Str(seite) + ": " + Str(seitenH(seite))) : Next : PrintN("Fenster " + Str(16 + panelH + 56)) : EndIf
   winH = 16 + panelH + 12 + 28 + 16
-  Protected sicht.AnoRahmen, hoch, platz = 780
-  If MacSchirm(DialogHaupt, @sicht, @hoch) <> "" : platz = sicht\H - 20 : EndIf     ; der Monitor, auf dem das Programm liegt
   If winH > platz : winH = platz : panelH = winH - 16 - 12 - 28 - 16 : EndIf
   ResizeGadget(#EI_Reiter, #PB_Ignore, #PB_Ignore, #PB_Ignore, panelH)
+  For seite = 0 To 6 * rollen - 1 + rollen
+    ResizeGadget(rolle(seite), #PB_Ignore, #PB_Ignore, #PB_Ignore, panelH - chrome) : SetGadgetAttribute(rolle(seite), #PB_ScrollArea_InnerHeight, MaxI(seitenH(seite), panelH - chrome - 4))
+  Next
   DialogInsBild(#D_Fenster, DialogHaupt, winH)
 
   ButtonGadget(#EI_Abbrechen, #ED_FensterB - 226, 16 + panelH + 12, 100, 28, "Abbrechen")

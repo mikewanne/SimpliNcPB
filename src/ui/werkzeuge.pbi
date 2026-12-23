@@ -48,6 +48,7 @@ Structure WzFeld
   Symbol.i                  ; für den Vektor-Durchgang, 0 = keins
   SymbolX.i
   Farbe.i
+  Punkte.i                  ; „⋯“ am rechten Rand: Hier öffnet ein Klick ein Menü
 EndStructure
 
 Structure WzFlaeche
@@ -57,6 +58,7 @@ Structure WzFlaeche
   List Feld.WzFeld()
   Hover.i
   Druck.i
+  Tipp.s                    ; gerade gesetzter Hinweis
   Oben.i                    ; Rollversatz der Liste in Punkten
   Inhalt.i
 EndStructure
@@ -72,7 +74,9 @@ Global SchriftRechner.Schrift
 
 Declare Anordnen()
 Declare BrOeffnen()
-Declare SiStarten(id.s)
+Declare SiKontextMenue(id.s)
+Declare SiSchauen()
+Declare.s SiTipp(id.s)
 Declare SiKontextMenue(id.s)
 Declare.s SiStandText(*j.SicherJob)
 Declare WzMalen(*f.WzFlaeche, nochmal.i = #False)
@@ -103,7 +107,7 @@ Procedure WzFeldNeu(*f.WzFlaeche, x.i, y.i, b.i, h.i, aktion.i, wert.s = "", sym
 EndProcedure
 
 ; Zeile der Liste; zeichnet Hintergrund und Text. Innerhalb von StartDrawing().
-Procedure WzZeile(*f.WzFlaeche, y.i, b.i, h.i, S.d, text.s, aktion.i, wert.s, symbol.i, bild.i, rechts.s = "")
+Procedure WzZeile(*f.WzFlaeche, y.i, b.i, h.i, S.d, text.s, aktion.i, wert.s, symbol.i, bild.i, rechts.s = "", punkte.i = #False)
   Protected px, rb
   If ListSize(*f\Feld()) = *f\Hover : RoundBox(Int(6 * S), Int(y * S), Int((b - 12) * S), Int(h * S), Int(5 * S), Int(5 * S), Farbe\Hover) : EndIf
   If bild
@@ -114,9 +118,12 @@ Procedure WzZeile(*f.WzFlaeche, y.i, b.i, h.i, S.d, text.s, aktion.i, wert.s, sy
     DrawingFont(SchriftKlein\Id) : rb = TextWidth(rechts)
     DrawText(Int((b - 14) * S) - rb, Int(y * S) + (Int(h * S) - TextHeight("Ä")) / 2, rechts, Farbe\WerkzeugGruppe) : rb + Int(8 * S)
     DrawingFont(IIfI(Bool(SchriftLeiste\Id <> 0), SchriftLeiste\Id, SchriftNormal\Id))
+  ElseIf punkte                                             ; Knopf „⋯“, die Punkte malt der Vektor-Durchgang
+    rb = Int(30 * S) : RoundBox(Int((b - 40) * S), Int((y + (h - 20) / 2.0) * S), Int(28 * S), Int(20 * S), Int(5 * S), Int(5 * S), ThemaMischen(Farbe\Werkzeug, Farbe\Text, 0.14))
   EndIf
   DrawText(Int(38 * S), Int(y * S) + (Int(h * S) - TextHeight("Ä")) / 2, LeisteTextKurz(text, Int((b - 46) * S) - rb), Farbe\Text)
   WzFeldNeu(*f, 6, y, b - 12, h, aktion, wert, IIfI(Bool(bild = 0), symbol, 0), 13, ThemaMischen(Farbe\TextGedimmt, Farbe\Akzent, 0.55))
+  *f\Feld()\Punkte = Bool(punkte And rechts = "")
 EndProcedure
 
 ; Gruppentitel wie in der Seitenleiste: Klick klappt. #True = offen
@@ -224,7 +231,7 @@ Procedure WzMalen(*f.WzFlaeche, nochmal.i = #False)
     y + zh + 6
     If WzGruppe(*f, y, b, zh, S, "Ordner sichern", #WzG_Sichern)
       ForEach Einst\Sicherungen()
-        y + zh : WzZeile(*f, y, b, zh, S, Einst\Sicherungen()\Name, #WzA_Sichern, Einst\Sicherungen()\Id, #Sym_Sichern, 0, SiStandText(@Einst\Sicherungen()))
+        y + zh : WzZeile(*f, y, b, zh, S, Einst\Sicherungen()\Name, #WzA_Sichern, Einst\Sicherungen()\Id, #Sym_Sichern, 0, SiStandText(@Einst\Sicherungen()), #True)
       Next
       y + zh : WzZeile(*f, y, b, zh, S, "Neuer Job …", #WzA_SichernNeu, "", #Sym_Plus, 0)
     EndIf
@@ -244,6 +251,11 @@ Procedure WzMalen(*f.WzFlaeche, nochmal.i = #False)
   StopDrawing()
   If StartVectorDrawing(CanvasVectorOutput(*f\Gadget, #PB_Unit_Pixel))
     ForEach *f\Feld()
+      If *f\Feld()\Punkte And *f\Feld()\Y >= kopf
+        sx = (b - 26) * S : sy = (*f\Feld()\Y + *f\Feld()\H / 2.0) * S
+        For i = -1 To 1 : AddPathCircle(sx + i * 6.5 * S, sy, 1.7 * S) : Next
+        VectorSourceColor(Farbe\Text | $FF000000) : FillPath()
+      EndIf
       If *f\Feld()\Symbol < 0
         If *f\Feld()\Y < kopf : Continue : EndIf
         sx = (*f\Feld()\SymbolX + 6) * S : sy = (*f\Feld()\Y + *f\Feld()\H / 2.0) * S       ; › zu, ⌄ offen, wie in der Seitenleiste
@@ -302,7 +314,7 @@ Procedure WzOeffnen(modus.i)
   Anordnen()
   WzMalen(@WzHaupt)
   SetActiveGadget(#G_Werkzeuge)
-  If modus = #Wz_Liste : WzPruefen() : EndIf
+  If modus = #Wz_Liste : WzPruefen() : SiSchauen() : EndIf
 EndProcedure
 
 Procedure WzSchliessen()
@@ -384,7 +396,7 @@ Procedure WzAktionAusfuehren(*f.WzFlaeche, aktion.i, wert.s)
     Case #WzA_Taste : WzTaste(wert)
     Case #WzA_Kopieren : WzKopieren()
     Case #WzA_Briefe : WzSchliessen() : BrOeffnen()
-    Case #WzA_Sichern : SiStarten(wert)
+    Case #WzA_Sichern : SiKontextMenue(wert)
     Case #WzA_Klappen : Einst\WerkzeugeZu ! (1 << Val(wert)) : WzHaupt\Oben = 0 : Speichern() : WzZeichnen()
     Case #WzA_SichernNeu : PostEvent(#PB_Event_Menu, #Fenster, #MP_SiNeu)
     Case #WzA_Vergleichen : WzSchliessen() : PostEvent(#PB_Event_Menu, #Fenster, #MP_Vergleichen)     ; erst nach diesem Klick, sonst hängt die Maustaste
@@ -425,6 +437,14 @@ Procedure WzMenue(punkt.i)
     Case #MP_WzWeg : If VkWeg(Einst\Programme(), #VK_SYSTEM$, WzKontext) : Speichern() : EndIf
   EndSelect
   If punkt >= #MP_WzStarten : WzZeichnen() : EndIf
+EndProcedure
+
+; Hinweis beim Darüberfahren: bei einem Sicherungsjob die vorhandenen Stände
+Procedure WzTippZeigen(*f.WzFlaeche)
+  Protected t.s
+  If Not IsGadget(*f\Gadget) Or *f\Fenster <> #Fenster : ProcedureReturn : EndIf
+  If *f\Modus = #Wz_Liste And *f\Hover >= 0 And SelectElement(*f\Feld(), *f\Hover) And *f\Feld()\Aktion = #WzA_Sichern : t = SiTipp(*f\Feld()\Wert) : EndIf
+  If t <> *f\Tipp : *f\Tipp = t : GadgetToolTip(*f\Gadget, t) : EndIf
 EndProcedure
 
 Procedure WzEreignis(*f.WzFlaeche, typ.i)
@@ -475,4 +495,5 @@ Procedure WzEreignis(*f.WzFlaeche, typ.i)
       EndSelect
   EndSelect
   If (alt <> *f\Hover Or altD <> *f\Druck) And IsGadget(*f\Gadget) And *f\Modus : WzMalen(*f) : EndIf
+  If alt <> *f\Hover : WzTippZeigen(*f) : EndIf
 EndProcedure

@@ -219,6 +219,7 @@ EndProcedure
 Procedure.s AktionKurztext(*a.Auftrag)
   Protected text.s = AktionArtText(*a\Art), t.s
   If *a\Abbrechen : ProcedureReturn "Wird abgebrochen …" : EndIf
+  If SichLaufVon(*a) : text + SichNrText(*a) : EndIf
   If *a\Nummer : text = Str(*a\Nummer) + " von " + Str(*a\DateienGesamt) + " ·" : EndIf
   If *a\BytesGesamt > 0 Or *a\DateienGesamt > 0 : text + " " + Str(AktionProzent(*a)) + " %" : Else : text + " …" : EndIf
   t = AktionTempo(*a) : If t <> "" : text + " · " + t : EndIf
@@ -777,34 +778,45 @@ Procedure TitelPilleEreignis(typ.i)
 EndProcedure
 
 ; Stopp mit Rückfrage – gilt nur für die jetzt erfassten Kopier-/Verschiebeaufträge
+Declare SiLaufEnde(lauf.i)
+Procedure AuftraegeAbbrechen(List ziel.i())
+  Protected *a.Auftrag, lauf
+  ForEach ziel()
+    *a = ziel()
+    *a\Abbrechen = #True
+    If *a\Status = #St_Wartet : *a\Status = #St_Abgebrochen : EndIf
+  Next
+  ForEach ziel()                                             ; waren von einem Sicherungsjob nur noch Wartende übrig, kommt kein Ende mehr
+    lauf = SichLaufVon(ziel()) : If lauf And Not SichLaufOffen(lauf) : SiLaufEnde(lauf) : EndIf
+  Next
+EndProcedure
+
 Procedure AktionStopp(*nur.Auftrag = 0)
-  Protected NewList ziel.i(), *a.Auftrag, text.s, sichern
+  Protected NewList ziel.i(), *a.Auftrag, text.s, sichern, lauf = SichLaufVon(*nur), ein = #True
   LockMutex(AuftragMutex)
   ForEach AuftragListe()
     *a = AuftragListe()
-    If (*a\Status = #St_Laeuft Or *a\Status = #St_Wartet) And Not *a\Abbrechen And (*nur = 0 Or *nur = *a)
+    If (*a\Status = #St_Laeuft Or *a\Status = #St_Wartet) And Not *a\Abbrechen And (*nur = 0 Or *nur = *a Or (lauf And SichLaufVon(*a) = lauf))     ; ein Sicherungsjob mit mehreren Ordnern ist EIN Auftrag
       AddElement(ziel()) : ziel() = *a : sichern + Bool(*a\Art = #Art_Sichern)
     EndIf
   Next
   UnlockMutex(AuftragMutex)
   If ListSize(ziel()) = 0 : ProcedureReturn : EndIf
-  If ListSize(ziel()) = 1
+  FirstElement(ziel()) : lauf = SichLaufVon(ziel()) : ForEach ziel() : If lauf = 0 Or SichLaufVon(ziel()) <> lauf : ein = #False : EndIf : Next
+  FirstElement(ziel())
+  If ListSize(ziel()) = 1 Or ein
     *a = ziel() : text = AktionArtText(*a\Art) + " abbrechen?"
   Else
     text = Str(ListSize(ziel())) + " Aufträge abbrechen?"
   EndIf
   If sichern = ListSize(ziel())
-    text + #LF$ + #LF$ + "Die angefangene Sicherung wird wieder entfernt. An deinen eigenen Dateien ändert sich nichts."
+    text + #LF$ + #LF$ + "Die angefangene Sicherung wird wieder entfernt, fertige bleiben. An deinen eigenen Dateien ändert sich nichts."
   Else
     text + #LF$ + #LF$ + "Bereits fertig übertragene Dateien bleiben am Ziel. Die gerade halb geschriebene Datei wird entfernt, ihre Quelle bleibt erhalten."
   EndIf
   DialogOffen = #True
   If DialogWahl("Abbrechen?", text, "Abbrechen", "Weiterlaufen lassen") = 1
-    ForEach ziel()
-      *a = ziel()
-      *a\Abbrechen = #True
-      If *a\Status = #St_Wartet : *a\Status = #St_Abgebrochen : EndIf
-    Next
+    AuftraegeAbbrechen(ziel())
   EndIf
   DialogOffen = #False
   AktionTitel() : TitelPilleZeichnen(#True) : AuftraegeFuellen(#True)

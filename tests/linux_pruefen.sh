@@ -115,12 +115,15 @@ W=$(xdotool search --name '^Ordner vergleichen$' | tail -1); xdotool windowfocus
 xdotool mousemove $((DX+844)) $((DY+594)) click 1; for i in $(seq 1 20); do [ -s $T/b/zwei.txt ] && [ -s $T/b/clip.mkv ] && [ "$(cat $T/b/neu.txt)" = neu ] && break; sleep .2; done; sleep .4; foto vgl3
 ist "Ordner angeglichen, drüben Neueres bleibt" "$(cat $T/b/neu.txt $T/b/alt.txt $T/b/zwei.txt | tr -d '\n') $(ls $T/b | LC_ALL=C sort | tr '\n' ' ')" "neuy$(tr -d '\n' < $T/a/zwei.txt) alt.txt clip.mkv clip.mp4 eins.txt foto.jpg foto.png gesucht.txt neu.txt tief zwei.txt "
 ist "alte Fassung liegt im Papierkorb" "$(cat $(find $HOME -path '*Trash/files/neu.txt') 2>/dev/null)" alt
-# Ordner sichern: „Neuer Job …“ anklicken, Vorschlag mit Return übernehmen, Job anklicken: ZIP mit Datum liegt im Ziel, kein Rest daneben
+# Ordner sichern: „Neuer Job …“ anklicken, Vorschlag mit Return übernehmen, Job anklicken (öffnet nur das Menü), „Jetzt sichern“: ZIP mit Datum liegt im Ziel, kein Rest daneben
 xy 400 400; xdotool click 1; sleep .3; xy 100 605; xdotool click 1; sleep .6; xy 90 235; xdotool click 1; sleep 1
-xdotool windowfocus $(xdotool search --name '^Neue Ordner-Sicherung$' | tail -1); sleep .3; foto sich1; xdotool key Return; sleep .8; foto sich2; xy 60 235; xdotool click 1
+xdotool windowfocus $(xdotool search --name '^Neue Ordner-Sicherung$' | tail -1); sleep .3; foto sich1; xdotool key Return; sleep .8; foto sich2; xy 60 235; xdotool mousedown 1; sleep .1; xdotool mouseup 1; sleep .8; foto sichmenue
+ist "Klick auf den Job startet noch nichts" "$(ls $T/b/a\ 20*.zip 2>/dev/null | wc -l)" 0
+xy 95 249; xdotool click 1
 for i in $(seq 1 30); do ls $T/b/a\ 20*.zip >/dev/null 2>&1 && break; sleep .2; done; sleep .6; foto sich3
 ist "Ordner per Klick gesichert" "$(python3 -c "import zipfile,glob;z=zipfile.ZipFile(glob.glob('$T/b/a 20??-??-?? ??-??.zip')[0]);print(z.testzip(),z.read('a/neu.txt').decode(),len(z.namelist())==$(find $T/a | wc -l))" 2>&1 | tail -1)" "None neu True"
 ist "keine Zwischendatei übrig" "$(ls -A $T/b | grep -c '^\.')" 0
+xy 180 300; sleep .3; xy 120 235; sleep .4; xy 122 236; sleep 1.6; foto sichtipp
 xdotool key Escape; sleep .4
 ist "Hinweis „gesichert“ bleibt stehen" "$(wert SicherHinweis)" a; foto hinweis; xy 100 664; xdotool click 1; sleep .5
 ist "Klick auf den Hinweis bestätigt" "$(wert SicherHinweis)" ""
@@ -132,7 +135,7 @@ ist "Formatdatei liegt versteckt daneben" "$(ls -A "$B" 2>/dev/null | LC_ALL=C s
 grep -E "Ablegen|DragFiles" $T/log | sed "s#$T#T#g"
 kill $p; wait $p 2>/dev/null; rm -rf $T
 E
-  for f in start leiste datei ende suchdialog esc suche treffer werkzeuge wzzu wzmenue wzaus hinweis rechner gerechnet zurueck programme programm ampelaus ampelaus-danach ampelan ampelan-danach uw1 uw2 uw3 uw4 vgl1 vgl2 vgl3 sich1 sich2 sich3 brief1 brief2 brief3 brief4; do scp -q "$R:/tmp/spb-maus-$f.png" build/linux/; done
+  for f in start leiste datei ende suchdialog esc suche treffer werkzeuge wzzu wzmenue wzaus hinweis rechner gerechnet zurueck programme programm ampelaus ampelaus-danach ampelan ampelan-danach uw1 uw2 uw3 uw4 vgl1 vgl2 vgl3 sich1 sich2 sichmenue sich3 sichtipp brief1 brief2 brief3 brief4; do scp -q "$R:/tmp/spb-maus-$f.png" build/linux/; done
 }
 
 # Zweiter Durchgang mit eigenem Fenster: Auswurf-Symbol (nachgestellter USB-Stick, nur im Käfig vorhanden) und „Einrasten“

@@ -22,6 +22,10 @@ EndProcedure
 ; Längster Text, der in „platz“ Pixel passt. Gekürzt wird der Name, nie das Datum. Innerhalb von StartDrawing().
 Procedure.s SichHinweisText(platz.i)
   Protected d.s = FormatDate("%dd.%mm.%yy", Einst\SicherHinweisZeit), t.s, k.String
+  If Einst\SicherHinweisTeil <> ""                            ; nicht alle Ordner: kein Haken, und das Wichtige wird nie weggekürzt
+    t = "! " + Einst\SicherHinweis + ": nur " + Einst\SicherHinweisTeil + " gesichert · " + d : If TextWidth(t) <= platz : ProcedureReturn t : EndIf
+    ProcedureReturn "! nur " + Einst\SicherHinweisTeil + " gesichert " + d
+  EndIf
   t = "✓ " + Einst\SicherHinweis + " gesichert · " + d + ", " + FormatDate("%hh:%ii", Einst\SicherHinweisZeit)
   If TextWidth(t) <= platz : ProcedureReturn t : EndIf
   ListeTextKurzMessen(Einst\SicherHinweis, platz - TextWidth("✓  gesichert " + d), @k)
@@ -47,7 +51,7 @@ Procedure SichHinweisZeichnen(platz.i)                       ; platz = verfügba
   DrawingFont(SchriftKlein\Id)
   DrawText((b - TextWidth(t)) / 2, (h - TextHeight("Ä")) / 2, t, 0)
   StopDrawing()
-  t = "„" + Einst\SicherHinweis + "“ wurde am " + FormatDate("%dd.%mm.%yyyy um %hh:%ii", Einst\SicherHinweisZeit) + " Uhr gesichert." + #LF$ + "Klicken: verstanden, Hinweis ausblenden"
+  t = "„" + Einst\SicherHinweis + "“ wurde " + IIfS(Bool(Einst\SicherHinweisTeil <> ""), "nur zum Teil (" + Einst\SicherHinweisTeil + " Ordnern) ", "") + "am " + FormatDate("%dd.%mm.%yyyy um %hh:%ii", Einst\SicherHinweisZeit) + " Uhr gesichert." + #LF$ + "Klicken: verstanden, Hinweis ausblenden"
   GadgetToolTip(#G_SicherHinweis, t)
 EndProcedure
 

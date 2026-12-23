@@ -28,7 +28,12 @@ Structure SichStand
 EndStructure
 
 Structure SichDaten                       ; hängt am Auftrag
-  Job.SicherJob
+  Job.SicherJob                           ; genau EIN Ordner; ein Job mit mehreren Ordnern wird zu mehreren Aufträgen
+  Gruppe.s                                ; Id und Name des Jobs, zu dem der Ordner gehört
+  GruppeName.s
+  Lauf.i                                  ; gemeinsame Nummer aller Aufträge eines Klicks, 0 = einzeln gestartet
+  Nr.i
+  Zahl.i
   Grenze.q                                ; Bytes
   List E.SichEintrag()
   Map Oben.q()                            ; Größe je Eintrag der obersten Ebene
@@ -44,6 +49,7 @@ Structure SichDaten                       ; hängt am Auftrag
 EndStructure
 
 Global SichTestZeit.q                     ; nur Tests: feste Uhrzeit
+Global SichLaufNr.i
 
 Procedure.s SichNeueId()
   ProcedureReturn RSet(Hex(Random($7FFFFFFF)), 8, "0") + RSet(Hex(Random($7FFFFFFF)), 8, "0")
@@ -308,13 +314,109 @@ Procedure.i SichStarten(*j.SicherJob, grenzeGB.i)
   LockMutex(AuftragMutex)
   ForEach AuftragListe()
     *a = AuftragListe()
-    If *a\Art = #Art_Sichern And *a\Daten And (*a\Status = #St_Wartet Or *a\Status = #St_Laeuft) : *x = *a\Daten : If *x\Job\Id = *j\Id : schon = #True : EndIf : EndIf
+    If *a\Art = #Art_Sichern And *a\Daten And (*a\Status = #St_Wartet Or *a\Status = #St_Laeuft) : *x = *a\Daten : If *j\Id <> "" And *x\Job\Id = *j\Id : schon = #True : EndIf : EndIf
   Next
   UnlockMutex(AuftragMutex)
   If schon : ProcedureReturn 0 : EndIf
-  *d = AllocateStructure(SichDaten) : CopyStructure(*j, @*d\Job, SicherJob)
+  *d = AllocateStructure(SichDaten) : CopyStructure(*j, @*d\Job, SicherJob) : ClearList(*d\Job\Weitere())
+  *d\Gruppe = *j\Id : *d\GruppeName = *j\Name : *d\Nr = 1 : *d\Zahl = 1
   *d\Grenze = ClampI(grenzeGB, 1, #Sich_HoechstGB) * 1073741824
   AddElement(q()) : q() = *j\Quelle
   *a = AuftragNeu(#Art_Sichern, *j\Ziel, q()) : *a\Daten = *d
   ProcedureReturn *a
+EndProcedure
+
+; --- Mehrere Ordner in einem Job: je Ordner ein eigenes ZIP. So wird jeder für sich geprüft, gepackt und gezählt; fehlt ein Laufwerk,
+; werden die anderen trotzdem ganz gesichert. ------------------------------------------------------------------------------------
+; Zerlegt den Job in einen je Ordner. Ein einzelner heißt wie der Job, mehrere „Job - Ordner“, jeder Name nur einmal.
+Procedure SichTeile(*j.SicherJob, List t.SicherJob())
+  Protected NewMap namen.i(), NewMap ids.i(), basis.s, n
+  ClearList(t())
+  AddElement(t()) : t()\Id = *j\Id : t()\Quelle = *j\Quelle : t()\Ziel = *j\Ziel : t()\Zuletzt = *j\Zuletzt
+  ForEach *j\Weitere() : AddElement(t()) : t()\Id = *j\Weitere()\Id : t()\Quelle = *j\Weitere()\Quelle : t()\Ziel = *j\Ziel : Next
+  If ListSize(t()) = 1 : t()\Name = *j\Name : ProcedureReturn : EndIf
+  ForEach t() : ids(t()\Id) + 1 : Next
+  ForEach t()
+    If ids(t()\Id) > 1 : t()\Id = "" : EndIf                   ; doppelte Id (verpfuschte Einstellungen): Keiner von beiden darf je etwas löschen
+    basis = PfadName(t()\Quelle) : If LCase(basis) <> LCase(*j\Name) : basis = *j\Name + " - " + basis : EndIf
+    basis = SichSauber(basis) : t()\Name = basis : n = 1
+    While namen(LCase(t()\Name)) : n + 1 : t()\Name = RTrim(Left(basis, 56)) + " " + Str(n) : Wend
+    namen(LCase(t()\Name)) = 1
+  Next
+EndProcedure
+
+; Läuft oder wartet noch ein Ordner dieses Jobs?
+Procedure.i SichGruppeLaeuft(id.s)
+  Protected *a.Auftrag, *d.SichDaten, ja
+  LockMutex(AuftragMutex)
+  ForEach AuftragListe()
+    *a = AuftragListe()
+    If *a\Art = #Art_Sichern And *a\Daten And (*a\Status = #St_Wartet Or *a\Status = #St_Laeuft) : *d = *a\Daten : If *d\Gruppe = id : ja = #True : EndIf : EndIf
+  Next
+  UnlockMutex(AuftragMutex)
+  ProcedureReturn ja
+EndProcedure
+
+; Legt für jeden Ordner einen Auftrag an. Rückgabe: wie viele; 0 = der Job läuft oder wartet schon
+Procedure.i SichGruppeStarten(*j.SicherJob, grenzeGB.i)
+  Protected NewList t.SicherJob(), *a.Auftrag, *d.SichDaten, n
+  If SichGruppeLaeuft(*j\Id) : ProcedureReturn 0 : EndIf
+  SichTeile(*j, t()) : SichLaufNr + 1
+  ForEach t()
+    *a = SichStarten(@t(), grenzeGB) : If *a = 0 : Continue : EndIf
+    *d = *a\Daten : *d\Gruppe = *j\Id : *d\GruppeName = *j\Name : *d\Lauf = SichLaufNr : *d\Nr = ListIndex(t()) + 1 : *d\Zahl = ListSize(t()) : n + 1
+  Next
+  ProcedureReturn n
+EndProcedure
+
+; Gemeinsame Nummer des Klicks, 0 = kein Sichern-Auftrag oder einzeln
+Procedure.i SichLaufVon(*a.Auftrag)
+  Protected *d.SichDaten
+  If *a = 0 Or *a\Art <> #Art_Sichern Or *a\Daten = 0 : ProcedureReturn 0 : EndIf
+  *d = *a\Daten : ProcedureReturn *d\Lauf
+EndProcedure
+
+Procedure.s SichNrText(*a.Auftrag)                             ; „ 1 von 2 ·“, bei einem einzelnen Ordner ""
+  Protected *d.SichDaten = *a\Daten
+  If *d = 0 Or *d\Zahl < 2 : ProcedureReturn "" : EndIf
+  ProcedureReturn " " + Str(*d\Nr) + " von " + Str(*d\Zahl) + " ·"
+EndProcedure
+
+; Fehlt aus diesem Lauf noch ein Ergebnis? *ohne wird gerade verarbeitet. Wartende, die abgebrochen wurden, melden sich nie.
+Procedure.i SichLaufOffen(lauf.i, *ohne.Auftrag = 0)
+  Protected *a.Auftrag, offen
+  LockMutex(AuftragMutex)
+  ForEach AuftragListe()
+    *a = AuftragListe()
+    If *a <> *ohne And SichLaufVon(*a) = lauf And (*a\Status = #St_Wartet Or *a\Status = #St_Laeuft Or (*a\Thread And Not *a\Gemeldet)) : offen = #True : EndIf
+  Next
+  UnlockMutex(AuftragMutex)
+  ProcedureReturn offen
+EndProcedure
+
+; „2026-12-22 16-30“ → „22.12. 16:30“, aus einem anderen Jahr „22.12.25 16:30“
+Procedure.s SichDatumKurz(d.s, jahr.i)
+  ProcedureReturn Mid(d, 9, 2) + "." + Mid(d, 6, 2) + "." + IIfS(Bool(Val(Left(d, 4)) <> jahr), Mid(d, 3, 2), "") + " " + Mid(d, 12, 2) + ":" + Mid(d, 15, 2)
+EndProcedure
+
+; Was beim Darüberfahren steht: die vorhandenen Stände, neueste zuerst. Liest den Zielordner, darum nur im Thread.
+Procedure.s SichUebersicht(*j.SicherJob, jahr.i)
+  Protected NewList t.SicherJob(), NewList s.SichStand(), z.s, aus.s, n
+  If FileSize(*j\Ziel) <> -2
+    ProcedureReturn IIfS(Bool(*j\Zuletzt = 0), "noch nie gesichert", "zuletzt " + SichDatumKurz(FormatDate("%yyyy-%mm-%dd %hh-%ii", *j\Zuletzt), jahr)) + " · Ziel ist gerade nicht da"
+  EndIf
+  SichTeile(*j, t())
+  ForEach t()
+    z = "" : n = 0
+    If Not SichStaende(t()\Ziel, t()\Id, s()) : ProcedureReturn "Das Ziel lässt sich nicht lesen" : EndIf
+    If LastElement(s())
+      Repeat
+        If z <> "" : z + IIfS(Bool(ListSize(t()) = 1), #LF$, " · ") : EndIf
+        z + IIfS(Bool(ListSize(t()) = 1 Or n = 0), "✓ ", "") + SichDatumKurz(s()\Datum, jahr) : n + 1
+      Until n >= #Sich_Staende Or PreviousElement(s()) = 0
+    Else : z = "noch nicht gesichert" : EndIf
+    If ListSize(t()) > 1 : z = PfadName(t()\Quelle) + ": " + z : EndIf
+    aus + IIfS(Bool(aus <> ""), #LF$, "") + z
+  Next
+  ProcedureReturn aus
 EndProcedure

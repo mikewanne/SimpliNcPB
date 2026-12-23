@@ -273,7 +273,7 @@ Procedure.d Kontrast(a.i, b.i)
   ProcedureReturn (x + 0.05) / (y + 0.05)
 EndProcedure
 Define kn.Knopf, kz, kf, kr, ki, knMin.d
-Define wzMin.d, ab.Farben, vorAb.Farben, schema.s, si, kMin.d
+Define wzMin.d, kMin2.d, ab.Farben, vorAb.Farben, schema.s, si, kMin.d
 For si = 1 To 5
   schema = StringField("light|dark|gruvbox|tokyo-night|dracula", si, "|")
   ThemaVorschauFarben(schema, @vorAb) : ThemaVorschauFarben(schema, @ab) : ThemaAbheben(@ab, Bool(schema <> "light"))
@@ -294,6 +294,9 @@ For si = 1 To 5
   If Kontrast(ab\WerkzeugGruppe, ab\Werkzeug) < wzMin : wzMin = Kontrast(ab\WerkzeugGruppe, ab\Werkzeug) : EndIf
   Pruefe(Bool(wzMin >= 4.5), "Werkzeugleiste lesbar in " + schema + " (kleinster Kontrast " + StrD(wzMin, 2) + ", gedimmt " + StrD(Kontrast(ab\TextGedimmt, ab\Werkzeug), 2) + ")")
   Pruefe(Bool(Kontrast(ab\Werkzeug, ab\Leiste) > 1.06 And Kontrast(ab\WerkzeugKopf, ab\Leiste) > 1.2), "und hebt sich von den Ordnern ab: Fläche " + StrD(Kontrast(ab\Werkzeug, ab\Leiste), 2) + ", Kopf " + StrD(Kontrast(ab\WerkzeugKopf, ab\Leiste), 2))
+  kn\Werkzeug = #True : kn\Hover = #False : kn\Unten = #False : kn\Betont = #False : KnopfFarben(@ab, @kn, @kf, @kr, @ki) : kMin2 = Kontrast(kf, ki) : wzMin = Kontrast(kf, ab\Fenster)
+  kn\Hover = #True : KnopfFarben(@ab, @kn, @kf, @kr, @ki) : kMin2 = MinD(kMin2, Kontrast(kf, ki)) : kn\Werkzeug = #False
+  Pruefe(Bool(kMin2 >= 4.5 And wzMin >= 1.3), "Knopf „Werkzeuge“ fällt auf in " + schema + ": Schrift " + StrD(kMin2, 2) + ", Fläche gegen Fenster " + StrD(wzMin, 2))
   Pruefe(Bool(knMin >= 4.5), "Knöpfe lesbar in " + schema + " (kleinster Kontrast " + StrD(knMin, 2) + ")")
   Pruefe(Bool(kMin >= 4.5), "Kopfzeilen lesbar in " + schema + " (kleinster Kontrast " + StrD(kMin, 2) + ")")
   Pruefe(Bool(Kontrast(ab\Fenster, ab\ListeInaktiv) > Kontrast(vorAb\Fenster, vorAb\ListeInaktiv) + 0.08), "Zwischenraum in " + schema + ": " + StrD(Kontrast(vorAb\Fenster, vorAb\ListeInaktiv), 2) + " → " + StrD(Kontrast(ab\Fenster, ab\ListeInaktiv), 2))

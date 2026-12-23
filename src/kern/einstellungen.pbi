@@ -13,12 +13,18 @@ EndStructure
 
 #Sich_GrenzeGB = 15
 #Sich_HoechstGB = 25
+Structure SicherOrdner
+  Id.s
+  Quelle.s
+EndStructure
+
 Structure SicherJob
-  Id.s                      ; zufällig, steht im Kommentar jeder Sicherung dieses Jobs
+  Id.s                      ; zufällig, steht im Kommentar jeder Sicherung dieses Ordners; zugleich Kennung des Jobs
   Name.s
   Quelle.s
   Ziel.s
-  Zuletzt.q                 ; Ortszeit der letzten gelungenen Sicherung, 0 = noch nie
+  Zuletzt.q                 ; Ortszeit der letzten vollständigen Sicherung, 0 = noch nie
+  List Weitere.SicherOrdner() ; ab dem zweiten Ordner: jeder mit eigener Id, damit seine Stände für sich zählen
 EndStructure
 
 Structure Einstellungen
@@ -110,6 +116,7 @@ Structure Einstellungen
   SicherGrenze.i            ; größter Ordner in GB (1 … 25)
   SicherHinweis.s           ; Name des zuletzt gesicherten Ordners, bis der Hinweis angeklickt ist ("" = bestätigt)
   SicherHinweisZeit.q       ; Ortszeit dazu
+  SicherHinweisTeil.s       ; „1 von 2“, wenn nicht alle Ordner des Jobs gesichert sind, sonst ""
   List Programme.Verknuepfung()    ; eigene Programme in der Werkzeugleiste
   LastAnzeige.i             ; Ampel für Prozessor und Arbeitsspeicher
   BriefOrdner.s             ; "" = Dokumente/Briefe

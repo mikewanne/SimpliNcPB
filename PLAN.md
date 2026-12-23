@@ -204,6 +204,26 @@ Alles systemunabhängig (macOS und Linux). Die erste Linux-Fassung wurde als 0.5
 - Bricht der Vergleich ab oder ist ein Unterordner nicht lesbar, gilt dessen Inhalt nie als „nur drüben vorhanden“ oder „fehlt“.
 
 ## Offene Punkte
+
+### Todo, in dieser Reihenfolge (Mike, 23.12.2026) – noch nichts davon gebaut
+1. **Internet-Schnellwahl in den Werkzeugen**
+   - [ ] Höchstens **3 Seiten**, Name und Adresse stellt man in den Einstellungen selbst ein.
+   - [ ] Überdeckt die Dateifenster wie der Brief-Editor und lässt sich als eigenes Fenster lösen.
+   - [ ] Zurück, Neu laden, „Im Browser öffnen“. Keine Tabs, keine gespeicherten Passwörter, keine Downloads.
+   - [ ] Lädt erst beim Anklicken, wird beim Schließen ganz entladen. Arbeitsspeicher vorher und nachher messen.
+   - [ ] Linux braucht WebKitGTK: prüfen, ob es da ist, sonst anbieten.
+2. **Aufräumen und Optimieren in den Werkzeugen (macOS und Linux)**
+   - [ ] **Aufräumen:** Zwischenspeicher, Protokolle, alte Installationsdateien mit Größe anzeigen; man hakt an, dann in den Papierkorb. Nie automatisch.
+   - [ ] **Programme:** Größe und letzte Benutzung, Entfernen samt Resten (zugeordnet über die Bundle-ID, nicht über den Namen).
+   - [ ] **Schneller machen:** Schalter für **Siri, Spotlight und Animationen**, dazu Autostart. Grund: Das System fühlt sich damit schneller an.
+     Jeder Schalter zeigt den jetzigen Zustand und lässt sich zurückstellen.
+   - [ ] Vor dem Bau klären: welche Schalter macOS einem Programm erlaubt und welche nur über die Systemeinstellungen gehen;
+     was ohne Spotlight nicht mehr geht (Suche im System und in Mail) und beim Schalter dazuschreiben.
+   - [ ] Linux: Paket-Zwischenspeicher, Systemprotokoll, ungenutzte Flatpak-Laufzeiten nur anzeigen und einzeln bestätigen. Vorschläge der
+     Paketverwaltung nie ungesehen übernehmen: Sie enthielten im Versuch auch benutzte Pakete. `flatpak uninstall --unused` hat keinen Probelauf.
+   - [ ] Löschen und Systemschalter sind Hochrisiko: Plan-Review vor dem Code, Tests nur auf Wegwerf-Ordnern.
+
+### Ältere offene Punkte
 - Holt sich die selbst gezeichnete Liste die Systemschrift richtig? Ein Muster für `LoadFont` mit der Systemschrift
   ist zu prüfen (FALLSTRICKE: `LoadFont` meldet auch bei fehlender Schrift Erfolg).
 - Retina: Die Canvas zeichnet mit `-da` in doppelter Auflösung (PRAXIS 3.7). Ob `-da` immer an sein soll, wird mit
