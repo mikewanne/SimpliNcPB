@@ -26,12 +26,15 @@ Enumeration WzAktion 1
   #WzA_Sichern
   #WzA_SichernNeu
   #WzA_Klappen
+  #WzA_Seite
+  #WzA_Seiten
 EndEnumeration
 
 Enumeration WzGruppe
   #WzG_Eingebaut
   #WzG_Sichern
   #WzG_Programme
+  #WzG_Internet             ; steht unter „Eingebaut“, die Nummer ist ein Bit in WerkzeugeZu
 EndEnumeration
 #WzSym_Offen = -1            ; Klappdreieck, im Vektor-Durchgang
 #WzSym_Zu = -2
@@ -74,6 +77,11 @@ Global SchriftRechner.Schrift
 
 Declare Anordnen()
 Declare BrOeffnen()
+Declare InOeffnen(nr.i)
+Declare InEinstellen()
+Declare InKontextMenue(nr.i)
+Declare.i InZahl()
+Declare.s InSeiteName(nr.i)
 Declare SiKontextMenue(id.s)
 Declare SiSchauen()
 Declare.s SiTipp(id.s)
@@ -124,6 +132,24 @@ Procedure WzZeile(*f.WzFlaeche, y.i, b.i, h.i, S.d, text.s, aktion.i, wert.s, sy
   DrawText(Int(38 * S), Int(y * S) + (Int(h * S) - TextHeight("Ä")) / 2, LeisteTextKurz(text, Int((b - 46) * S) - rb), Farbe\Text)
   WzFeldNeu(*f, 6, y, b - 12, h, aktion, wert, IIfI(Bool(bild = 0), symbol, 0), 13, ThemaMischen(Farbe\TextGedimmt, Farbe\Akzent, 0.55))
   *f\Feld()\Punkte = Bool(punkte And rechts = "")
+EndProcedure
+
+; Aktion am Ende einer Gruppe („Neuer Job …“): umrandeter Knopf, damit man sie nicht für einen Eintrag hält (Mike, 23.12.2026)
+#WzKnopfAb = 4                                                ; Abstand zum letzten Eintrag
+Procedure WzKnopfZeile(*f.WzFlaeche, y.i, b.i, h.i, S.d, text.s, aktion.i, symbol.i)
+  Protected x = Int(6 * S), oben = Int((y + 1) * S), w = Int((b - 12) * S), hh = Int((h - 2) * S), d = MaxI(1, Int(S)), r = Int(6 * S), grund = Farbe\Werkzeug
+  If ListSize(*f\Feld()) = *f\Hover : grund = Farbe\Hover : EndIf
+  RoundBox(x, oben, w, hh, r, r, ThemaMischen(Farbe\Werkzeug, Farbe\Text, 0.38))
+  RoundBox(x + d, oben + d, w - 2 * d, hh - 2 * d, r - d, r - d, grund)
+  DrawText(Int(38 * S), Int(y * S) + (Int(h * S) - TextHeight("Ä")) / 2, LeisteTextKurz(text, Int((b - 48) * S)), Farbe\WerkzeugGruppe)
+  WzFeldNeu(*f, 6, y, b - 12, h, aktion, "", symbol, 13, Farbe\WerkzeugGruppe)
+EndProcedure
+
+; Feiner Strich zwischen den Gruppen (Mike, 23.12.2026). Rückgabe: wo die nächste Gruppe beginnt
+#WzTrennH = 15
+Procedure.i WzTrenner(y.i, b.i, S.d)
+  Box(Int(12 * S), Int((y + #WzTrennH / 2) * S), Int((b - 24) * S), MaxI(1, Int(S)), ThemaMischen(Farbe\Werkzeug, Farbe\Text, 0.30))
+  ProcedureReturn y + #WzTrennH
 EndProcedure
 
 ; Gruppentitel wie in der Seitenleiste: Klick klappt. #True = offen
@@ -228,21 +254,26 @@ Procedure WzMalen(*f.WzFlaeche, nochmal.i = #False)
         EndSelect
       Next
     EndIf
-    y + zh + 6
+    y = WzTrenner(y + zh, b, S)
+    If WzGruppe(*f, y, b, zh, S, "Internet", #WzG_Internet)
+      For i = 0 To InZahl() - 1 : y + zh : WzZeile(*f, y, b, zh, S, InSeiteName(i), #WzA_Seite, Str(i), #Sym_Netz, 0) : Next
+      y + zh + #WzKnopfAb : WzKnopfZeile(*f, y, b, zh, S, IIfS(Bool(InZahl()), "Seiten einstellen …", "Seite hinzufügen …"), #WzA_Seiten, IIfI(Bool(InZahl()), #Sym_Zahnrad, #Sym_Plus))
+    EndIf
+    y = WzTrenner(y + zh, b, S)
     If WzGruppe(*f, y, b, zh, S, "Ordner sichern", #WzG_Sichern)
       ForEach Einst\Sicherungen()
         y + zh : WzZeile(*f, y, b, zh, S, Einst\Sicherungen()\Name, #WzA_Sichern, Einst\Sicherungen()\Id, #Sym_Sichern, 0, SiStandText(@Einst\Sicherungen()), #True)
       Next
-      y + zh : WzZeile(*f, y, b, zh, S, "Neuer Job …", #WzA_SichernNeu, "", #Sym_Plus, 0)
+      y + zh + #WzKnopfAb : WzKnopfZeile(*f, y, b, zh, S, "Neuer Job …", #WzA_SichernNeu, #Sym_Plus)
     EndIf
-    y + zh + 6
+    y = WzTrenner(y + zh, b, S)
     If WzGruppe(*f, y, b, zh, S, "Programme", #WzG_Programme)
       ForEach Einst\Programme()
         If Einst\Programme()\System <> #VK_SYSTEM$ Or FindMapElement(WzFehlt(), Einst\Programme()\Pfad) : Continue : EndIf
         NextElement(bild())
         y + zh : WzZeile(*f, y, b, zh, S, Einst\Programme()\Name, #WzA_Programm, Einst\Programme()\Pfad, #Sym_Programm, bild())
       Next
-      y + zh : WzZeile(*f, y, b, zh, S, "Hinzufügen …", #WzA_Hinzufuegen, "", #Sym_Plus, 0)
+      y + zh + #WzKnopfAb : WzKnopfZeile(*f, y, b, zh, S, "Hinzufügen …", #WzA_Hinzufuegen, #Sym_Plus)
     EndIf
     y + zh
     *f\Inhalt = y + *f\Oben + 6
@@ -396,6 +427,8 @@ Procedure WzAktionAusfuehren(*f.WzFlaeche, aktion.i, wert.s)
     Case #WzA_Taste : WzTaste(wert)
     Case #WzA_Kopieren : WzKopieren()
     Case #WzA_Briefe : WzSchliessen() : BrOeffnen()
+    Case #WzA_Seite : InOeffnen(Val(wert))
+    Case #WzA_Seiten : InEinstellen()
     Case #WzA_Sichern : SiKontextMenue(wert)
     Case #WzA_Klappen : Einst\WerkzeugeZu ! (1 << Val(wert)) : WzHaupt\Oben = 0 : Speichern() : WzZeichnen()
     Case #WzA_SichernNeu : PostEvent(#PB_Event_Menu, #Fenster, #MP_SiNeu)
@@ -470,6 +503,8 @@ Procedure WzEreignis(*f.WzFlaeche, typ.i)
         WzKontext = wert : WzKontextMenue()
       ElseIf typ = #MenueKlick And aktion = #WzA_Sichern
         SiKontextMenue(wert)
+      ElseIf typ = #MenueKlick And aktion = #WzA_Seite
+        InKontextMenue(Val(wert))
       ElseIf typ = #MenueKlick And (aktion = #WzA_Rechner Or aktion = #WzA_Briefe Or aktion = #WzA_Vergleichen Or (aktion = #WzA_Klappen And Val(wert) = #WzG_Eingebaut))
         WzEingebautMenue()
       EndIf

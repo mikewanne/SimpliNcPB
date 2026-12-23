@@ -7,6 +7,7 @@ CompilerElse
 
 
 ImportC ""
+  MacKlickAlter.d(quelle.l, art.l) As "_CGEventSourceSecondsSinceLastEventType"
   MacObjectGetClass.i(obj.i) As "_object_getClass"
   MacObjcGetClass.i(name.p-ascii) As "_objc_getClass"
   MacObjcAllocateClassPair.i(superCls.i, name.p-ascii, extra.i) As "_objc_allocateClassPair"
@@ -493,6 +494,38 @@ Procedure MacFensterSetzen(fenster.i, x.i, y.i, b.i = #PB_Ignore, h.i = #PB_Igno
   CocoaMessage(@s, CocoaMessage(0, CocoaMessage(0, 0, "NSScreen screens"), "objectAtIndex:", 0), "frame")
   p\x = x : p\y = s\size\height - y
   CocoaMessage(0, WindowID(fenster), "setFrameTopLeftPoint:@", @p)
+EndProcedure
+
+; --- Fensterhöhe einrasten (23.12.2026): Zieht gerade jemand am Rand, und an welchem? 1 = unten, 2 = oben, 0 = seitlich
+Procedure.i MacZieht(fenster.i) : ProcedureReturn Bool(CocoaMessage(0, WindowID(fenster), "inLiveResize") & $FF) : EndProcedure
+Procedure.i MacZiehKante(fenster.i)
+  Protected r.NSRect, m.NSPoint, u.d, o.d
+  CocoaMessage(@r, WindowID(fenster), "frame") : CocoaMessage(@m, 0, "NSEvent mouseLocation")
+  u = Abs(m\y - r\origin\y) : o = Abs(m\y - r\origin\y - r\size\height)
+  If MinD(u, o) > 24 : ProcedureReturn 0 : EndIf
+  ProcedureReturn IIfI(Bool(u <= o), 1, 2)
+EndProcedure
+; Wie weit kann das Fenster an dieser Kante noch wachsen, ohne unter Dock oder Menüleiste zu geraten?
+Procedure.i MacHoehePlatz(fenster.i, kante.i)
+  Protected r.NSRect, s.NSRect, schirm = CocoaMessage(0, WindowID(fenster), "screen")
+  If schirm = 0 : ProcedureReturn 0 : EndIf
+  CocoaMessage(@r, WindowID(fenster), "frame") : CocoaMessage(@s, schirm, "visibleFrame")
+  If kante = 2 : ProcedureReturn MaxI(0, Int(s\origin\y + s\size\height - r\origin\y - r\size\height)) : EndIf
+  ProcedureReturn MaxI(0, Int(r\origin\y - s\origin\y))
+EndProcedure
+Procedure MacHoeheAendern(fenster.i, kante.i, d.i)            ; die andere Kante bleibt stehen
+  Protected r.NSRect
+  CocoaMessage(@r, WindowID(fenster), "frame")
+  r\size\height + d : If kante <> 2 : r\origin\y - d : EndIf
+  CocoaMessage(0, WindowID(fenster), "setFrame:@", @r, "display:", #YES)
+EndProcedure
+
+; Kam gerade ein Mausklick, und zwar nicht auf dieses Fenster? (Titelleiste, Internetseite: dort meldet PureBasic keinen Klick)
+Procedure.i MacKlickNeben(fenster.i)
+  Protected r.NSRect, m.NSPoint
+  If MacKlickAlter(0, 1) > 0.6 And MacKlickAlter(0, 3) > 0.6 : ProcedureReturn #False : EndIf          ; 0 = Sitzung, 1 = linke, 3 = rechte Taste gedrückt
+  CocoaMessage(@r, WindowID(fenster), "frame") : CocoaMessage(@m, 0, "NSEvent mouseLocation")
+  ProcedureReturn Bool(m\x < r\origin\x Or m\y < r\origin\y Or m\x > r\origin\x + r\size\width Or m\y > r\origin\y + r\size\height)
 EndProcedure
 
 ; Liegt gerade eine andere App vorn?

@@ -6,9 +6,9 @@ und `PLAN.md` (Fahrplan). Entwickelt wird nur auf dem Mac.
 
 ## Prüfen (vor jedem Bau für Mike, auf beiden Systemen)
 - **Mac:** `pb check simplinc_pb.pb` · `for f in tests/test_*.pb; do pb test $f; done` · `./tests/selbsttest.sh` ·
-  `pb run tests/dialog_probe.pb` · `./tests/fensterlage_pruefen.sh`
-- **Linux, vom Mac aus:** `./tests/linux_pruefen.sh alles` überträgt, baut und startet Unit-Tests, Selbsttest und Mausprobe
-  gleichzeitig (rund 1 Minute). Einzeln: `bau`, `tests`, `selbsttest`, `maus`, `maus2`, `dialog 3 5` (Reiter fotografieren).
+  `pb run tests/dialog_probe.pb` · `./tests/fensterlage_pruefen.sh` · `./tests/web_pruefen.sh` (Internetseiten gegen einen eigenen Webserver)
+- **Linux, vom Mac aus:** `./tests/linux_pruefen.sh alles` überträgt, baut und startet Unit-Tests, Selbsttest, Webprobe und Mausprobe
+  gleichzeitig (rund 1 Minute). Einzeln: `bau`, `tests`, `selbsttest`, `web`, `maus`, `maus2`, `dialog 3 5` (Reiter fotografieren).
   Fotos landen in `build/linux/` und werden **angesehen**. Den Rechner nennt `~/.config/simplinc-pb-linux`.
 
 - **Tempo, vor jeder neuen Version (Mike, 22.12.2026):** `./tests/tempo_start.sh` misst Start, Arbeitsspeicher und Größe gegen die letzte
@@ -26,6 +26,7 @@ dass Linux auf dem Canvas kein `DragStart` meldet. Darum bekommt **jede neue Mau
 ## Feste Regeln
 - Vor jedem Bau für Mike `#VERSION$` erhöhen, dann `./build.sh`. Committen, pushen und veröffentlichen nur auf Auftrag.
 - Fensterlagen nur über `MacFensterY`/`MacFensterSetzen`/`MacMausFensterY`, nie `WindowY` direkt.
+- Neue Menüpunkte, die nicht auf die Dateilisten wirken, in `VerdecktSperre` (`src/ui/internet.pbi`) eintragen; sonst sind sie bei offenem Brief oder offener Seite gesperrt.
 - Gadgets nur im Hauptthread, kein verschachteltes `StartDrawing`, Quelltexte UTF-8 mit BOM.
 - Nie auf echten Daten testen, nie wirklich drucken. Änderungen an `src/kern/auftraege.pbi` nur mit Tests und Review.
 - Neue PureBasic-Erkenntnisse ins Wiki `~/Projects/Wissen/programmieren/purebasic/PROBLEME.md`, danach `~/bin/wissen-sichern`.

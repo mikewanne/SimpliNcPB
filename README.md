@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Kleiner, schnell startender Zweispalten-Dateimanager in PureBasic 6.50 (C-Backend)</strong><br>
-  <em>Zwei oder drei Dateifenster · Vorschau mit PDF-Zoom · Suche · Briefe · Umwandeln · Ordner vergleichen und sichern · 4,3 MB groß</em>
+  <em>Zwei oder drei Dateifenster · Vorschau mit PDF-Zoom · Suche · Briefe · Umwandeln · Ordner vergleichen und sichern · 4,4 MB groß</em>
 </p>
 
 <p align="center">
@@ -27,27 +27,27 @@
 - 🪟 **Zwei Dateifenster nebeneinander oder bis zu drei untereinander**; passt sich Hochkant-Monitoren an.
 - 🛡️ **Sicher kopieren:** nichts wird still überschrieben, beim Verschieben auf ein anderes Laufwerk wird zurückgelesen und verglichen.
 - 🔎 **Eigene Suche** in allen Unterordnern, nach Namen und auf Wunsch im Text; ohne Spotlight und ohne Suchdienst im Hintergrund.
-- 🧰 **Werkzeugleiste** mit Taschenrechner und deinen eigenen Programmen, auf Wunsch dazu eine kleine Ampel für Prozessor und Arbeitsspeicher.
+- 🧰 **Werkzeugleiste** mit Taschenrechner, bis zu drei eigenen Internetseiten und deinen eigenen Programmen, auf Wunsch dazu eine kleine Ampel für Prozessor und Arbeitsspeicher.
 - ✉️ **Briefe und Notizen:** kleiner Schreibbereich mit Vorlage für den Fensterumschlag, gespeichert als einfache TXT, dazu PDF und Drucken.
 - 🎬 **Bilder und Videos umwandeln:** markieren, Größe wählen, fertig. Videos werden Apple-TV-taugliches MP4 (braucht `ffmpeg`, die App hilft beim Installieren).
 - 🔁 **Zwei Ordner vergleichen und angleichen**, mit Vorschau jeder einzelnen Änderung; Ersetztes landet im Papierkorb.
 - 💾 **Ordner sichern:** ein Job packt einen oder mehrere Ordner als ZIP mit Datum an einen anderen Ort, höchstens drei Stände je Ordner. Kein Ersatz für ein Backup.
 - 🌿 **Git-Stand** in der Fußzeile, 🎨 **fünf Farbschemata** plus System-Automatik, eigene Knöpfe und Symbole.
 - 🚀 **Schneller Start:** Das Fenster ist im Mittel nach 0,25 s da, bei der Python-Version nach 0,49 s.
-- 🪶 **4,3 MB auf der Platte, 4 Dateien, keine mitgelieferten Bibliotheken.** Der Arbeitsspeicher ist nicht kleiner als bei der Python-Version (siehe unten).
+- 🪶 **4,4 MB auf der Platte, 4 Dateien, keine mitgelieferten Bibliotheken.** Der Arbeitsspeicher ist nicht kleiner als bei der Python-Version (siehe unten).
 
-> **Stand 1.2.3:** läuft auf macOS mit Apple Silicon. Unter Linux gibt es eine erste Fassung: Sie übersetzt auf Zorin OS 18.2 (x86_64) und besteht dort alle Tests, ist im Alltag aber noch wenig erprobt. Das fertige Linux-Paket unter [Releases](https://github.com/mikewanne/SimpliNcPB/releases) ist noch **Version 0.5.7**; die Werkzeuge ab 0.6 gibt es bisher nur im Quelltext.
+> **Stand 1.3.2:** läuft auf macOS mit Apple Silicon. Unter Linux gibt es eine erste Fassung: Sie übersetzt auf Zorin OS 18.2 (x86_64) und besteht dort alle Tests, ist im Alltag aber noch wenig erprobt. Das fertige Linux-Paket unter [Releases](https://github.com/mikewanne/SimpliNcPB/releases) ist noch **Version 0.5.7**; die Werkzeuge ab 0.6 gibt es bisher nur im Quelltext.
 
 ---
 
 ## Vergleich mit der Python-Version
 
-**SimpliNC PB** ist der native Nachbau des in Python/PySide6 geschriebenen Dateimanagers **SimpliNC**. Beide Apps wurden am 22.12.2026 auf demselben Mac gemessen (Apple Silicon, macOS 27; SimpliNC PB 0.5.2 gegen SimpliNC 0.5.38; App-Größe: 1.0.0):
+**SimpliNC PB** ist der native Nachbau des in Python/PySide6 geschriebenen Dateimanagers **SimpliNC**. Beide Apps wurden am 22.12.2026 auf demselben Mac gemessen (Apple Silicon, macOS 27; SimpliNC PB 0.5.2 gegen SimpliNC 0.5.38; App-Größe: 1.3.0):
 
 | | PureBasic (`SimpliNC PB`) | Python / PySide6 (`SimpliNC`) | Ergebnis |
 |---|---:|---:|---|
 | **Start bis sichtbares Fenster** (Median aus 9 Starts) | **0,25 s** (0,22–0,41) | 0,49 s (0,48–0,57) | **etwa doppelt so schnell** |
-| **Größe der App** | **4,3 MB** | 101,5 MB | **rund 24× kleiner** |
+| **Größe der App** | **4,4 MB** | 101,5 MB | **rund 23× kleiner** |
 | **Dateien in der App** | **4** | 251 | weniger |
 | **Arbeitsspeicher nach gut 20 s** (4 Starts) | 115–126 MB | 118–150 MB | **etwa gleich** |
 | **Arbeitsspeicher, Spitze kurz nach dem Start** | rund 250 MB | 119–151 MB | **Python ist besser** |
@@ -55,7 +55,8 @@
 **Was die Zahlen nicht sagen:**
 
 - **Klein heißt hier: klein auf der Platte.** Schon ein leeres PureBasic-Fenster dieser Größe belegt auf demselben Mac 63 MB Arbeitsspeicher, mit einer fenstergroßen Zeichenfläche 107 MB. Ein Terminal-Programm wie der Midnight Commander kommt mit wenigen MB aus.
-- **Mehr Funktionen, gleiches Tempo:** 0.5.7 und 1.2.3 am 23.12.2026 abwechselnd gemessen (`./tests/tempo_start.sh`, Median aus 9 Starts, Mac nebenbei stark ausgelastet): Start 296 gegen 309 ms, Arbeitsspeicher in Ruhe 126 gegen 128 MB, App 3,6 gegen 4,3 MB. Bei offenem Brief, großer Suche oder beim Umwandeln ist der Speicherbedarf höher; das ist nicht gemessen.
+- **Mehr Funktionen, gleiches Tempo:** 0.5.7 und 1.3.2 am 23.12.2026 abwechselnd gemessen (`./tests/tempo_start.sh`, Median aus 9 Starts, Mac nebenbei ausgelastet): Start 252 gegen 269 ms, Arbeitsspeicher in Ruhe 126 gegen 126 MB, App 3,6 gegen 4,4 MB. Bei offenem Brief, großer Suche oder beim Umwandeln ist der Speicherbedarf höher; das ist nicht gemessen.
+- **Eine offene Internetseite kostet so viel wie in jedem Browser:** große Nachrichtenseiten 300 bis 450 MB (macOS), fast alles in eigenen Prozessen von WebKit. Schließt man die Seite, sind nach gut einer Sekunde alle diese Prozesse beendet, auf beiden Systemen nachgezählt. Frühere Seiten bleiben nicht im Speicher, „Zurück“ lädt neu. Wer keine Seite öffnet, zahlt nichts.
 - **Beim Benutzen schwankt der Arbeitsspeicher:** Zeichnet die App ihr Fenster neu, steigt er für einige Sekunden auf 200 MB und mehr und fällt dann wieder auf den Ruhewert.
 - **Gemessen wurden wiederholte Starts** mit gleichen Ordnern und gleicher Fenstergröße (1280 × 792). Der erste Start nach einem Neustart des Macs dauert länger und wurde nicht gemessen.
 - **Kopiertempo und Zeichnen der Liste** sind nicht unter gleichen Bedingungen gegen die Python-Version gemessen. Deshalb steht hier kein Vergleich.
@@ -132,7 +133,7 @@ Neben **Dunkel** (oben) und **System (hell/dunkel automatisch)** bringt SimpliNC
 
 PureBasic gibt es für macOS, Linux und Windows. Von selbst läuft diese App dort aber nicht: Vieles ist direkt für macOS geschrieben und muss je System ersetzt werden.
 
-**SimpliNC PB** ist dafür in Schichten getrennt. **Stand 1.2.3: erste Linux-Fassung.** Sie übersetzt auf Zorin OS 18.2 (x86_64, GTK 3) und besteht dort alle 417 Tests und den GUI-Selbsttest auf einem unsichtbaren Bildschirm. Im Alltag ist sie noch wenig erprobt; gedruckt wurde unter Linux noch nie, und die Zwei-Finger-Gesten sind nur für den Mac gebaut. Einrichten: fertiges Paket aus den [Releases](https://github.com/mikewanne/SimpliNcPB/releases) entpacken und `./linux_installieren.sh` starten (ab Ubuntu 24.04 / Zorin OS 18). Aus dem Quelltext geht es mit demselben Skript und PureBasic 6.50. Zu Windows gibt es keine Vorbereitung.
+**SimpliNC PB** ist dafür in Schichten getrennt. **Stand 1.3.2: erste Linux-Fassung.** Sie übersetzt auf Zorin OS 18.2 (x86_64, GTK 3) und besteht dort alle 431 Tests und den GUI-Selbsttest auf einem unsichtbaren Bildschirm. Im Alltag ist sie noch wenig erprobt; gedruckt wurde unter Linux noch nie, und die Zwei-Finger-Gesten sind nur für den Mac gebaut. Einrichten: fertiges Paket aus den [Releases](https://github.com/mikewanne/SimpliNcPB/releases) entpacken und `./linux_installieren.sh` starten (ab Ubuntu 24.04 / Zorin OS 18). Aus dem Quelltext geht es mit demselben Skript und PureBasic 6.50. Zu Windows gibt es keine Vorbereitung.
 
 | Schicht | Ordner | Stand |
 |---|---|---|
@@ -154,14 +155,15 @@ PureBasic gibt es für macOS, Linux und Windows. Von selbst läuft diese App dor
 - **Eigene Optik:** selbst gezeichnete Knöpfe und Vektorsymbole in den Farben des Schemas; echte Datei- und Programmsymbole vom System (abschaltbar).
 - **Suche (`Cmd+F` / `Strg+F`):** ab dem aktuellen Ordner durch alle Unterordner. Treffer stehen als normale Dateiliste im Fenster und lassen sich kopieren, verschieben, ansehen und löschen. Ohne Index: Auf großen Laufwerken dauert sie entsprechend. Die Textsuche liest nur Textdateien bis 20 MB, keine PDF- und Office-Dateien. Abschaltbar.
 - **Werkzeuge:** Ein Knopf in der Seitenleiste (oder das Menü) blendet statt der Orte eine Werkzeugleiste ein, `✕` oder `Esc` bringt sie zurück. Einfacher Taschenrechner (Punkt vor Strich, Prozent, keine Klammern), auch als eigenes Fenster und mit „Einrasten“ wieder zurück; Klick auf das Ergebnis kopiert es. Eigene Programme lassen sich mit Symbol ablegen, für macOS und Linux getrennt; nicht mehr installierte werden ausgeblendet. Abschaltbar.
+- **Internet-Schnellwahl:** bis zu drei Seiten, Name und Adresse stellst du selbst ein (Einstellungen, Reiter „Internet“). Die Seite steht über den Dateifenstern oder in einem eigenen Fenster; beim Wechsel lädt sie nicht neu. Zurück, Vor, Neu laden, „Im Browser“. Bewusst kein Browser: keine Tabs, keine Adresszeile, kein Herunterladen oder Hochladen, kein Drucken, keine Kamera, kein Mikrofon, keine gespeicherten Kennwörter. Cookies bleiben und lassen sich löschen. Auf Wunsch (ab Werk aus) klickt die App Cookie-Hinweise selbst weg, und zwar auf „Akzeptieren“: Damit stimmt man auch Werbung und Tracking zu. Am 23.12.2026 klappte das auf sechs von sechs ausprobierten Nachrichtenseiten; überall klappt es sicher nicht. Solange eine Seite die Dateien verdeckt, sind alle Dateiaktionen gesperrt. Unter Linux braucht es die Pakete `libwebkit2gtk-4.1-0` und `bubblewrap`; ohne Abschottung bleibt die Seite zu, der Rest der App läuft normal.
 - **Briefe:** Beim Schreiben steht die Liste der Briefe anstelle der Laufwerke in der Seitenleiste; der ganze Bereich lässt sich als eigenes Fenster abkoppeln und wieder einrasten. Drei Schriften, vier Größen, links- oder rechtsbündig, Tabulatoren, Zwischensicherung. Die TXT-Datei bleibt reiner Text, das Aussehen steht in einer kleinen Datei daneben. Kein Ersatz für eine Textverarbeitung: keine Bilder, keine Tabellen, kein Fettdruck. Unter Linux gibt es im Textfeld kein „Rückgängig“. Geschrieben wird auf einem Blatt in den Maßen von DIN A4 mit den Rändern des Ausdrucks; auf dem Mac bricht der Text an denselben Stellen um wie im Druck, unter Linux kann ein Wort an der Kante verrutschen. Absender und Anschrift setzt erst „Ansehen“ an ihren Platz.
 - **Umwandeln:** Bilder zu JPG oder PNG (Drehung und Aufnahmedaten bleiben), Videos zu MP4 mit H.264 und Stereoton bis Full HD, nie vergrößert. Bei Mehrkanalton wird die Lautstärke von Sprache und Rest je Film gemessen und angeglichen. Ein Auftrag für viele Dateien mit Fortschritt („3 von 10 · 45 % · noch 12 min“), das Kopieren läuft daneben weiter. Originale bleiben immer unverändert.
 - **Ordner vergleichen:** nach Name, Größe und Datum, auf Wunsch Byte für Byte. Was drüben neuer ist, wird nie überschrieben; was es nur drüben gibt, bleibt ohne ausdrückliche Wahl unangetastet. Direkt vor jeder Änderung wird geprüft, ob die Datei noch so ist wie beim Vergleich. Das ist ein Abgleich auf Knopfdruck, keine laufende Synchronisation.
 - **Ordner sichern:** In der Werkzeugleiste einmal Name, Ordner und Ziel festlegen, danach „Jetzt sichern“. Es entsteht `Name 2026-12-22 16-30.zip`; der Ordner selbst wird nur gelesen. Ein Job kann mehrere Ordner haben: Jeder bekommt ein eigenes ZIP und eigene drei Stände. Fehlt einer, weil sein Laufwerk nicht steckt, werden die anderen trotzdem ganz gesichert, und die App meldet, was fehlt. Vor der vierten Sicherung wird die älteste gelöscht, und zwar **vor** dem Packen. Deshalb wird vorher geprüft, ob das Ziel da ist, alles lesbar ist, der Platz reicht und die Grenze (15 GB, einstellbar bis 25) eingehalten ist; sonst bleibt alles, wie es war. Das ZIP bekommt seinen Namen erst, nachdem es vollständig zurückgelesen und geprüft wurde. Geht nach dem Löschen etwas schief, fehlt also die älteste Sicherung, die übrigen bleiben. Kein Zeitplan, kein Zurückspielen auf Knopfdruck: ZIP mit `Enter` öffnen und herauskopieren (Links legt SimpliNC PB dabei nicht an, `unzip` schon).
 - **Prozessor und Arbeitsspeicher als Ampel** (ab Werk aus): auf dem Mac rechts in der Titelleiste, unter Linux unten in der Seitenleiste. Die Farbe beim Speicher richtet sich nach dem Speicherdruck des Systems, nicht nach dem freien Rest.
-- **Seitenleiste & Filter:** Laufwerke (`/Volumes`), Orte, Favoriten, Speicherplatz-Anzeige; Auswurf-Symbol rechts neben externen und Netzlaufwerken (nicht bei Bereichen der Startplatte); Gruppen klappen ein und aus, Orte lassen sich ausblenden und mit der Maus umsortieren, die Breite folgt auf Wunsch dem längsten Namen; NFC-normalisierter Live-Filter (findet Umlaute zuverlässig auf APFS) mit Verlauf und grauem Vorschlag.
+- **Seitenleiste & Filter:** Laufwerke (`/Volumes`), Orte, Favoriten, Speicherplatz-Anzeige; Auswurf-Symbol rechts neben externen und Netzlaufwerken (nicht bei Bereichen der Startplatte); Gruppen klappen ein und aus, Orte lassen sich ausblenden und mit der Maus umsortieren, die Breite folgt auf Wunsch dem längsten Namen; NFC-normalisierter Live-Filter (findet Umlaute zuverlässig auf APFS) mit Verlauf und grauem Vorschlag, das Feld lässt sich ausblenden. Unten steht nie eine angeschnittene Zeile; auf dem Mac rastet die Fensterhöhe nach dem Ziehen auf ganze Zeilen der Seitenleiste ein.
 - **Bedienung:** Maus (Umschalt+Klick/Ziehen-Markierungskorb, erster Klick in inaktives Fenster wirkt sofort), Tastatur (Pfeile, `Enter`, `Rücktaste`, `Tab`), Kontextmenü inkl. „Rückgängig“ für die letzte Verschiebung, Symlink, Paketinhalt und Terminal-/iTerm2-Start.
-- **Getestet:** **421 PureUnit-Tests** (macOS; unter Linux einige weniger) + automatischer **GUI-Selbsttest** (`./tests/selbsttest.sh`).
+- **Getestet:** **435 PureUnit-Tests** (macOS; unter Linux einige weniger) + automatischer **GUI-Selbsttest** (`./tests/selbsttest.sh`).
 
 ---
 

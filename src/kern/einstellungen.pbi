@@ -27,6 +27,11 @@ Structure SicherJob
   List Weitere.SicherOrdner() ; ab dem zweiten Ordner: jeder mit eigener Id, damit seine Stände für sich zählen
 EndStructure
 
+Structure WebSeite
+  Name.s
+  Adresse.s
+EndStructure
+
 Structure Einstellungen
   Version.i                 ; Formatversion dieser Datei
   PfadLinks.s
@@ -129,8 +134,16 @@ Structure Einstellungen
   BriefSchrift.s            ; zuletzt benutzt: "sans" | "serif" | "mono"
   BriefGroesse.i
   BriefTab.i
+  List Webseiten.WebSeite() ; Internet-Schnellwahl, höchstens 3
+  InternetCookies.i         ; Cookie-Hinweise der Seiten automatisch annehmen (cookies.js), ab Werk aus
+  InternetFenster.i         ; Seiten im eigenen Fenster statt über den Dateifenstern
+  InternetX.i
+  InternetY.i
+  InternetB.i
+  InternetH.i
   UwKnopf.i                 ; Knopf „Umwandeln“ in der Mittelleiste
   UwWahl.s                  ; letzte Wahl im Fenster „Umwandeln“ (UwOptionen als JSON)
+  FilterFeld.i              ; Schnellfilter unten in der Seitenleiste anzeigen
   LeisteAuto.i              ; Breite der Seitenleiste folgt dem längsten Namen; Ziehen am Rand schaltet es aus
   FensterDeutlich.i         ; Barrierefreiheit: Dateifenster deutlich voneinander abheben (Karten, kräftige Kopfzeile, mehr Abstand)
 EndStructure
@@ -183,6 +196,7 @@ Procedure EinstStandard(*e.Einstellungen)
   *e\EchteSymbole = #True
   *e\GitAnzeige = #True
   *e\LeisteAuto = #True
+  *e\FilterFeld = #True
   *e\Suche = #True
   *e\Werkzeuge = #True
   *e\SicherGrenze = #Sich_GrenzeGB

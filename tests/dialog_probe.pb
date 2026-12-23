@@ -15,12 +15,14 @@ XIncludeFile "../src/kern/eintraege.pbi"
 XIncludeFile "../src/kern/anordnung.pbi"
 XIncludeFile "../src/kern/verknuepfung.pbi"
 XIncludeFile "../src/kern/einstellungen.pbi"
+XIncludeFile "../src/kern/webseiten.pbi"
 XIncludeFile "../src/kern/orte.pbi"
 XIncludeFile "../src/kern/leser.pbi"
 XIncludeFile "../src/kern/cache.pbi"
 XIncludeFile "../src/plattform/posix.pbi"
 XIncludeFile "../src/kern/auftraege.pbi"
 XIncludeFile "../src/plattform/mac.pbi"
+XIncludeFile "../src/plattform/webansicht.pbi"
 XIncludeFile "../src/ui/thema.pbi"
 XIncludeFile "../src/ui/symbole.pbi"
 XIncludeFile "../src/ui/knoepfe.pbi"
@@ -95,7 +97,7 @@ Procedure Neben(ev.i)
           SetGadgetState(#EI_HoehenHand, 0) : SetGadgetState(#EI_VorschauOrt, 2) : SetGadgetState(#EI_Deutlich, 0) : SetGadgetState(#EI_EchteSymbole, 0) : SetGadgetState(#EI_ArchivOrdner, 0) : SetGadgetState(#EI_Git, 0) : SetGadgetState(#EI_OrdnerGroessen, 1)
           SetGadgetState(#EI_Abstand, 0) : PostEvent(#PB_Event_Gadget, #D_Fenster, #EI_Abstand)
         Case 4
-          Pruefe(Bool(CountGadgetItems(#EI_Reiter) = 7 And GetGadgetItemText(#EI_Reiter, 1) = "Fenster" And GetGadgetItemText(#EI_Reiter, 5) = "Leistung" And GetGadgetItemText(#EI_Reiter, 6) = "Programme"), "sieben Reiter")
+          Pruefe(Bool(CountGadgetItems(#EI_Reiter) = 8 And GetGadgetItemText(#EI_Reiter, 1) = "Fenster" And GetGadgetItemText(#EI_Reiter, #EinstReiterInternet) = "Internet" And GetGadgetItemText(#EI_Reiter, 7) = "Programme"), "acht Reiter")
           CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
             Protected mindest.NSSize
             CocoaMessage(@mindest, GadgetID(#EI_Reiter), "minimumSize")
@@ -118,12 +120,17 @@ Procedure Neben(ev.i)
           SetGadgetState(#EI_Knoepfe, 0) : SetGadgetState(#EI_Pfadzeilen, 2) : SetGadgetState(#EI_PfadTitel, 1)
           SetGadgetState(#EI_Spaltenkoepfe, 0) : SetGadgetState(#EI_Art, 0) : SetGadgetState(#EI_Groesse, 0) : SetGadgetState(#EI_Datum, 0)
           SetGadgetState(#EI_Fusszeilen, 0) : SetGadgetState(#EI_Frei, 1)
-          SetGadgetState(#EI_Leiste, 1) : SetGadgetState(#EI_LeisteSchrift, Gruppe(#EI_LeisteSchrift, 18)) : SetGadgetState(#EI_Filter, 1)
+          SetGadgetState(#EI_FilterFeld, 0) : SetGadgetState(#EI_Leiste, 1) : SetGadgetState(#EI_LeisteSchrift, Gruppe(#EI_LeisteSchrift, 18)) : SetGadgetState(#EI_Filter, 1)
           SetGadgetState(#EI_UwKnopf, 0) : SetGadgetState(#EI_LastAnzeige, 1) : SetGadgetState(#EI_Werkzeuge, 0)
           SetGadgetState(#EI_Schonend, 1) : SetGadgetState(#EI_Ablegen, 1) : SetGadgetState(#EI_Protokoll, 1)
           SetGadgetText(#EI_Editor, "  /Applications/Zed.app  ")
           SetGadgetText(#EI_Absender, "Erika Muster" + #LF$ + "Weg 1" + #LF$ + "12345 Ort" + #LF$) : SetGadgetText(#EI_BriefOrdner, "/tmp/briefe")
           SetGadgetText(#EI_ArgsCodex, " --a ") : SetGadgetText(#EI_ArgsClaude, "--verbose  ") : SetGadgetText(#EI_ArgsMuse, "")
+          Protected gut.s, ohne.s, falsch.s
+          SetGadgetText(#EI_Web2Name, "Nur ein Name") : ohne = EinstSeitenFehler() : SetGadgetText(#EI_Web2Name, "")
+          SetGadgetText(#EI_Web2Adresse, "file:///etc/hosts") : falsch = EinstSeitenFehler() : SetGadgetText(#EI_Web2Adresse, "")
+          SetGadgetText(#EI_Web1Adresse, " tagesschau.de ") : SetGadgetText(#EI_Web3Name, " Wetter ") : SetGadgetText(#EI_Web3Adresse, "http://wetter.example/x") : SetGadgetState(#EI_WebFenster, 1) : SetGadgetState(#EI_WebCookies, 1) : gut = EinstSeitenFehler()
+          Pruefe(Bool(gut = "" And FindString(ohne, "Seite 2") And FindString(falsch, "file:///etc/hosts")), "Internetseiten: fehlende und falsche Adressen werden gemeldet")
           SetGadgetState(#EI_HoehenAnpassen, 1)
           E\FensterB = 777                                                ; Hauptprogramm ändert *e, während der Dialog offen ist
         Case 7
@@ -231,10 +238,12 @@ Pruefe(Bool(E\FensterAnzahl = 3 And E\AutoAnordnung = 0 And E\ZeigeMittelsteg = 
 Pruefe(Bool(E\ZeigePfadzeilen = #False And E\PfadBeiDrei = #False And E\HoehenHandHalten = #False), "Pfadzeile nie, Höhe von Hand nicht halten")
 Pruefe(Bool(E\ZeigePfadzeilen = #False And E\PfadImTitel = #True And E\ZeigeSpaltenkoepfe = #False And E\ZeigeFusszeilen = #False And E\FreiAnzeige = "sidebar"), "Kopf-/Fußzeilen")
 Pruefe(Bool(E\ZeigeArt = #False And E\ZeigeGroesse = #False And E\ZeigeDatum = #False), "Spalten Art/Größe/Datum aus")
-Pruefe(Bool(E\ZeigeSeitenleiste = #True And E\SeitenleisteSchrift = 18 And E\FilterModus = "leave"), "Seitenleiste an / 18 pt / leave")
+Pruefe(Bool(E\ZeigeSeitenleiste = #True And E\SeitenleisteSchrift = 18 And E\FilterModus = "leave" And Not E\FilterFeld), "Seitenleiste an / 18 pt / leave / Filterfeld aus")
 Pruefe(Bool(E\Schonend And E\AufOrdnerAblegen And E\Fehlerprotokoll And E\HoehenAnpassen), "Programme/Entwickler-Schalter")
 Pruefe(Bool(E\Editor = "/Applications/Zed.app" And E\ArgsCodex = "--a" And E\ArgsClaude = "--verbose" And E\ArgsMuse = ""), "Editor/Agent-Parameter ohne Randleerzeichen")
 Pruefe(Bool(E\Absender = "Erika Muster" + #LF$ + "Weg 1" + #LF$ + "12345 Ort" And E\BriefOrdner = "/tmp/briefe"), "Absender (mehrzeilig) und Briefordner gespeichert")
+FirstElement(E\Webseiten()) : Define webEins.s = E\Webseiten()\Name + "|" + E\Webseiten()\Adresse : NextElement(E\Webseiten())
+Pruefe(Bool(ListSize(E\Webseiten()) = 2 And webEins = "|https://tagesschau.de/" And E\Webseiten()\Name = "Wetter" And E\Webseiten()\Adresse = "http://wetter.example/x" And E\InternetFenster And E\InternetCookies), "Internetseiten gespeichert, Adresse ergänzt, leere Zeile fällt weg")
 Pruefe(Bool(E\LastAnzeige = #True And E\Werkzeuge = #False), "Ampel an, Werkzeuge aus gespeichert")
 Pruefe(Bool(E\ArchivWieOrdner = #False), "Archive wie Ordner ausgeschaltet gespeichert")
 Pruefe(Bool(E\GitAnzeige = #False And E\OrdnerGroessen), "Git-Anzeige aus, Ordnergrößen an gespeichert")

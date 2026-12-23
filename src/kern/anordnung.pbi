@@ -246,6 +246,18 @@ EndProcedure
 
 ; --- Weiches Rollen (22.12.2026) ------------------------------------------------------------------------------------
 ; Rollstand = erste Zeile (oben) + Versatz in Pixeln innerhalb dieser Zeile (0 … zeileH-1).
+; Höhe, bei der unten keine Zeile angeschnitten ist: die Unterkante aus kanten(), die soll am nächsten liegt, höchstens hoechstens.
+; Passt alles hinein (soll >= inhalt) oder gibt es keine passende Kante, bleibt es bei soll.
+Procedure.i AnoEinrasten(soll.i, hoechstens.i, inhalt.i, List kanten.i())
+  Protected beste.i = -1
+  If soll >= inhalt : ProcedureReturn soll : EndIf
+  ForEach kanten()
+    If kanten() > 0 And kanten() <= hoechstens And (beste < 0 Or Abs(kanten() - soll) < Abs(beste - soll)) : beste = kanten() : EndIf
+  Next
+  If beste < 0 : ProcedureReturn soll : EndIf
+  ProcedureReturn beste
+EndProcedure
+
 ; Setzt den Rollstand auf pos (Pixel ab Listenanfang) und hält ihn im gültigen Bereich. hoehe = sichtbare Zeilenfläche.
 ; Steht die Liste schon tiefer (Taste „Ende“ rastet auf ganze Zeilen ein), gilt dieser Stand als Grenze: kein Rucken.
 Procedure AnoRollenAuf(pos.i, zeileH.i, anzahl.i, hoehe.i, *oben.Integer, *versatz.Integer)

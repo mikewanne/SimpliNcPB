@@ -157,8 +157,12 @@ Procedure SichBaum(*a.Auftrag, *d.SichDaten, rel.s)
       Default
         AuftragProblem(*a, "Nicht mitgesichert (Pipe, Socket oder Gerät): " + p) : Continue
     EndSelect
-    LastElement(*d\E()) : AddElement(*d\E())
-    *d\E()\Rel = r : *d\E()\Typ = SysTyp(@st) : *d\E()\Modus = st\Mode : *d\E()\Groesse = st\Groesse : *d\E()\Sek = st\MSek : *d\E()\Nano = st\MNano : *d\E()\Ino = st\Ino
+    If *d\Summe > *d\Grenze                                   ; zu groß, wird nie gepackt: nur noch zählen, sonst liegen Hunderttausende Einträge im Speicher
+      If ListSize(*d\E()) : ClearList(*d\E()) : EndIf
+    Else
+      LastElement(*d\E()) : AddElement(*d\E())
+      *d\E()\Rel = r : *d\E()\Typ = SysTyp(@st) : *d\E()\Modus = st\Mode : *d\E()\Groesse = st\Groesse : *d\E()\Sek = st\MSek : *d\E()\Nano = st\MNano : *d\E()\Ino = st\Ino
+    EndIf
     If SysTyp(@st) = #SYS_S_IFDIR : AuftragAktuell(*a, p) : SichBaum(*a, *d, r) : EndIf
   Next
 EndProcedure
@@ -184,11 +188,11 @@ Procedure.s SichVorpruefen(*a.Auftrag, *d.SichDaten, List s.SichStand(), *zeit.Q
     t = *d\NichtLesbar1 : If *d\NichtLesbar > 1 : t + " (und " + Str(*d\NichtLesbar - 1) + " weitere)" : EndIf
     ProcedureReturn "Nicht lesbar: " + t
   EndIf
-  If ListSize(*d\E()) = 0 : ProcedureReturn "Der Ordner „" + PfadName(*d\Job\Quelle) + "“ ist leer." : EndIf
   If *d\Summe > *d\Grenze
     ForEach *d\Oben() : If *d\Oben() > g : g = *d\Oben() : k = MapKey(*d\Oben()) : EndIf : Next
     ProcedureReturn "„" + PfadName(*d\Job\Quelle) + "“ hat " + FmtGroesse(*d\Summe) + ", erlaubt sind " + FmtGroesse(*d\Grenze) + ". Am größten: " + k + ", " + FmtGroesse(g) + "."
   EndIf
+  If ListSize(*d\E()) = 0 : ProcedureReturn "Der Ordner „" + PfadName(*d\Job\Quelle) + "“ ist leer." : EndIf
   If Not SichStaende(*d\Job\Ziel, *d\Job\Id, s()) : ProcedureReturn "Der Zielordner lässt sich nicht lesen." : EndIf
   *d\Vorhanden = ListSize(s())
   b = SichBedarf(*d)
@@ -305,6 +309,7 @@ Procedure SicherAuftrag(*a.Auftrag)
   If grund <> "" And Not *a\Abbrechen
     AuftragProblem(*a, "Nicht gesichert. " + grund + IIfS(Bool(*d\Geloescht > 0), " Die älteste Sicherung war schon gelöscht, " + Str(*d\Vorhanden) + " sind noch da.", ""))
   EndIf
+  ClearList(*d\E()) : ClearMap(*d\Oben())                     ; der Auftrag bleibt in der Anzeige stehen, die Dateiliste braucht niemand mehr
 EndProcedure
 AuftragSichern = @SicherAuftrag()
 

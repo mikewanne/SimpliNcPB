@@ -52,6 +52,8 @@ Declare BrListeZeichnen()
 Declare BrBlattZeichnen()
 Declare.i BrSchliessen()
 Declare BrOeffnen()
+Declare.i InImHaupt()
+Declare InSchliessen()
 Declare BrFormatieren(von.i = -1, bis.i = -1, rechts.i = 0)
 
 Procedure.i BrOffen() : ProcedureReturn Bool(BrArt <> 0) : EndProcedure
@@ -532,6 +534,7 @@ Procedure BrFlaecheAuf(eigen.i)                               ; nur die Fläche,
     BrFensterGroesse()
   Else
     If VsOffen() And VsAlle() : VsSchliessen() : EndIf
+    If InImHaupt() : InSchliessen() : EndIf
     BrArt = 1
     alt = UseGadgetList(WindowID(#Fenster)) : BrGadgets(600, 400) : If alt : UseGadgetList(alt) : EndIf
     Anordnen()

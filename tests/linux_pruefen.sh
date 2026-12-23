@@ -1,7 +1,7 @@
-﻿#!/bin/bash
+#!/bin/bash
 # Prüft den Arbeitsstand vom Mac aus auf einem Linux-Rechner mit PureBasic, auf unsichtbaren Bildschirmen (xvfb).
-#   tests/linux_pruefen.sh alles            bauen, dann Unit-Tests, Selbsttest und Mausprobe gleichzeitig
-#   tests/linux_pruefen.sh bau|tests|selbsttest|maus     einzeln (maus2 = nur Auswerfen und Einrasten)
+#   tests/linux_pruefen.sh alles            bauen, dann Unit-Tests, Selbsttest, Webprobe und Mausprobe gleichzeitig
+#   tests/linux_pruefen.sh bau|tests|selbsttest|web|maus     einzeln (maus2 = nur Auswerfen und Einrasten)
 #   tests/linux_pruefen.sh dialog 3 5       Einstellungsdialog, Reiter 3 und 5 fotografieren
 # Rechner: SSH-Name in $SIMPLINC_LINUX oder in der Datei ~/.config/simplinc-pb-linux (gehört nicht ins Repo).
 # Fotos landen in build/linux/. Auf dem Linux-Rechner nötig: pb, xvfb, xdotool, ffmpeg, bubblewrap.
@@ -28,10 +28,14 @@ selbsttest() {
   fern 'cat > /tmp/spb_selbst.sh; bash /tmp/spb_selbst.sh; rm -f /tmp/spb_selbst.sh' <<'E'
 cd ~/Projects/SimpliNcPB; T=$(mktemp -d /tmp/simplinc-pb-gui.XXXX); mkdir -p $T/daten/unter $T/konf
 for i in $(seq -w 1 1000); do : > $T/daten/datei$i.txt; done; printf x > $T/daten/unter/drin.txt; ln -s datei0001.txt $T/daten/verweis
-SIMPLINC_PB_CACHE_DIR=$T/cache SIMPLINC_PB_CONFIG_DIR=$T/konf SIMPLINC_PB_ALT_EINSTELLUNGEN=$T/nix.json timeout 85 xvfb-run -a -s "-screen 0 1920x1200x24" build/simplinc-pb --selbsttest $T/daten > $T/log 2>&1
-echo "Selbsttest rc $? · $(grep -c '  ok ' $T/log) ok"; grep -E "FEHL|SELBSTTEST" $T/log; rm -rf $T
+python3 tests/web_server.py > $T/port & w=$!; for _ in $(seq 1 40); do [ -s $T/port ] && break; sleep .1; done      # eigene Internetseiten auf 127.0.0.1
+SIMPLINC_PB_WEBPROBE=http://127.0.0.1:$(cat $T/port) SIMPLINC_PB_CACHE_DIR=$T/cache SIMPLINC_PB_CONFIG_DIR=$T/konf SIMPLINC_PB_ALT_EINSTELLUNGEN=$T/nix.json timeout 85 xvfb-run -a -s "-screen 0 1920x1200x24" build/simplinc-pb --selbsttest $T/daten > $T/log 2>&1
+echo "Selbsttest rc $? · $(grep -c '  ok ' $T/log) ok"; grep -E "FEHL|SELBSTTEST|übersprungen" $T/log; kill $w; rm -rf $T
 E
 }
+
+# Seitenansicht (WebKitGTK) gegen den eigenen Webserver, ohne Internet
+web() { fern 'cd ~/Projects/SimpliNcPB; export PATH=$HOME/.local/bin:$PATH; timeout 110 xvfb-run -a -s "-screen 0 1000x800x24" ./tests/web_pruefen.sh 2>&1 | grep -E "FEHL|WEBPROBE|mit gemerkten"'; }
 
 dialog() {
   fern "cat > /tmp/spb_dialog.sh; timeout 55 xvfb-run -a -s '-screen 0 1000x800x24' bash /tmp/spb_dialog.sh $*; rm -f /tmp/spb_dialog.sh /tmp/spb_dprobe" <<'E'
@@ -68,6 +72,10 @@ zieh 80 260 82 190 leiste                                # „Musik“ in die ob
 ist "Ort umsortiert: Musik steht vor Dokumente" "$(wert OrteReihenfolge | tr -d "[]',\"" | sed "s#$HOME#~#g" | cut -d' ' -f1-4)" "/ ~ ~/Musik ~/Dokumente"
 xy 60 46; xdotool click 1; sleep .5; ist "Klick auf Laufwerke klappt ein" "$(wert LeisteZu)" 1
 xdotool click 1; sleep .5; ist "zweiter Klick klappt aus" "$(wert LeisteZu)" 0
+# Filterfeld: Klick auf die Lupe setzt die Schreibmarke, ✕ leert. Ginge ✕ nicht, stünde im Verlauf „zweieins“.
+xy 21 655; xdotool click 1; sleep .4; xdotool type zwei; sleep .4; foto filter; xy 188 655; xdotool click 1; sleep .4; foto filterleer
+xy 21 655; xdotool click 1; sleep .4; xdotool type eins; sleep .3; xdotool key Return; sleep .4; xy 188 655; xdotool click 1; sleep .4
+xy 60 46; xdotool click 1; sleep .4; xdotool click 1; sleep .5; ist "Filter getippt, mit ✕ geleert, neu getippt" "$(wert FilterVerlauf)" "['eins']"      # Klappen speichert
 zieh 400 125 880 400 datei                               # eins.txt ins rechte Fenster (freie Fläche)
 foto ende
 ist "Datei gezogen: im eigenen Programm wird verschoben" "$(ls $T/a | tr '\n' ' ')| $(ls $T/b | tr '\n' ' ')" "zwei.txt | eins.txt "
@@ -81,7 +89,7 @@ xdotool key Return; sleep 1.5; foto suche
 zieh 400 125 880 400 treffer                              # der Treffer steht in der Zeile unter „..“
 ist "Treffer der Suche ins andere Fenster gezogen" "$(ls $T/a/tief/unten | tr '\n' ' ')| $(ls $T/b | tr '\n' ' ')" "| eins.txt gesucht.txt "
 # Werkzeuge: Knopf, Taschenrechner mit Maus und Tasten, Programm hinzufügen und starten, Ampel anklicken
-xy 100 605; xdotool click 1; sleep 1; foto werkzeuge
+xy 100 627; xdotool click 1; sleep 1; foto werkzeuge
 xy 60 80; xdotool click 1; sleep .5; foto wzzu; ist "Klick auf „Eingebaut“ klappt ein" "$(wert WerkzeugeZu)" 1
 xdotool click 1; sleep .5; ist "zweiter Klick klappt aus" "$(wert WerkzeugeZu)" 0
 rechts() { xdotool mousedown 3; sleep .1; xdotool mouseup 3; sleep .6; }      # so lange drückt ein Mensch; ein Klick ohne Dauer prüft das Menü nicht
@@ -91,14 +99,14 @@ xy 90 110; xdotool click 1; sleep .6; foto rechner
 xy 30 225; xdotool click 1; sleep .2; xdotool type "7,5*2="; sleep .5; foto gerechnet
 xy 100 102; xdotool click 1; sleep .4; ist "Taschenrechner: 7-Taste, dann 7,5*2= getippt" "$(grep "Werkzeug 8" $T/log | sed 's/.*Anzeige //')" "155"
 xdotool key Escape; sleep .6; foto zurueck
-xy 100 605; xdotool click 1; sleep .6; xy 100 301; xdotool click 1; sleep 1.2
+xy 100 627; xdotool click 1; sleep .6; xy 100 405; xdotool click 1; sleep 1.2
 xdotool windowfocus $(xdotool search --name '^Programm hinzufügen$' | tail -1); sleep .3; xdotool type zzprobe; sleep .5; foto programme
-xdotool key Return; sleep .8; xy 100 301; xdotool click 1; sleep .5; foto programm
+xdotool key Return; sleep .8; xy 100 405; xdotool click 1; sleep .5; foto programm
 ist "Programm hinzugefügt und per Klick gestartet" "$(cat $T/gestartet 2>/dev/null)" "$D"
 xy 60 688; xdotool click 1; sleep .5; ist "Klick auf die Ampel öffnet den Systemmonitor" "$(sed -n 2p $T/gestartet | grep -c /usr/bin/)" 1
 # Schalter der Ampel wirklich im Dialog klicken: aus und wieder an, geprüft wird die gespeicherte Einstellung
 ampel() { xy 660 481; xdotool click 1; sleep 1.2; W=$(xdotool search --name 'Einstellungen' | tail -1); xdotool windowfocus $W; eval "$(xdotool getwindowgeometry --shell $W | sed 's/^\([XY]\)=/D\1=/' | grep '^D')"
-  xdotool mousemove $((DX+495)) $((DY+30)) click 1; sleep .5; xdotool mousemove $((DX+59)) $((DY+270)) click 1; sleep .4; foto $1; xdotool mousemove $((DX+731)) $((DY+719)) click 1; sleep 1.2; foto $1-danach; }
+  xdotool mousemove $((DX+585)) $((DY+30)) click 1; sleep .5; xdotool mousemove $((DX+59)) $((DY+270)) click 1; sleep .4; foto $1; xdotool mousemove $((DX+821)) $((DY+719)) click 1; sleep 1.2; foto $1-danach; }
 ampel ampelaus; ist "Ampel im Dialog ausgeschaltet" "$(wert LastAnzeige)" 0
 ampel ampelan; ist "Ampel im Dialog eingeschaltet" "$(wert LastAnzeige)" 1
 # Umwandeln: Film mit 5.1-Ton und Bild markieren, Knopf der Mittelleiste, Fenster mit Return bestätigen
@@ -108,45 +116,49 @@ xy 661 587; xdotool click 1; sleep 1.6; xdotool windowfocus $(xdotool search --n
 for i in $(seq 1 40); do [ -s $T/b/clip.mp4 ] && [ -s $T/b/foto.jpg ] && break; sleep .25; done; sleep .6; foto uw4
 ist "Film und Bild umgewandelt, Originale da" "$(ls $T/a | LC_ALL=C sort | tr '\n' ' ')| $(ls $T/b | LC_ALL=C sort | tr '\n' ' ')" "clip.mkv foto.png tief zwei.txt | clip.mp4 eins.txt foto.jpg gesucht.txt "
 ist "Film ist H.264 mit Stereoton" "$(ffprobe -v error -show_entries stream=codec_name,channels -of csv=p=0 $T/b/clip.mp4 2>&1 | tr '\n' ' ')" "h264 aac,2 "
+# Auftragsfenster ist noch offen: Klick daneben schickt es in den Hintergrund
+offen() { xdotool search --onlyvisible --name "$1" 2>/dev/null | wc -l; }
+ist "Auftragsfenster steht offen" "$(offen 'Aufträge & Fortschritt')" 1; xy 400 500; xdotool click 1; sleep .6; foto daneben
+ist "Klick in die Dateiliste schickt es in den Hintergrund" "$(offen 'Aufträge & Fortschritt')" 0
 # Vergleichen: Werkzeugleiste, „Angleichen“ anklicken. Ersetztes muss im (Wegwerf-)Papierkorb liegen, drüben Neueres bleiben
 printf neu > $T/a/neu.txt; printf alt > $T/b/neu.txt; touch -d '2024-01-01' $T/b/neu.txt; printf x > $T/a/alt.txt; touch -d '2024-01-01' $T/a/alt.txt; printf y > $T/b/alt.txt
-xy 400 400; xdotool click 1; sleep .3; xdotool key Escape; sleep .3; xy 100 605; xdotool click 1; sleep .6; foto vgl1; xy 90 170; xdotool click 1; sleep 1.5
+xy 400 400; xdotool click 1; sleep .3; xdotool key Escape; sleep .3; xy 100 627; xdotool click 1; sleep .6; foto vgl1; xy 90 170; xdotool click 1; sleep 1.5
 W=$(xdotool search --name '^Ordner vergleichen$' | tail -1); xdotool windowfocus $W; eval "$(xdotool getwindowgeometry --shell $W | sed 's/^\([XY]\)=/D\1=/' | grep '^D')"; sleep .3; foto vgl2
 xdotool mousemove $((DX+844)) $((DY+594)) click 1; for i in $(seq 1 20); do [ -s $T/b/zwei.txt ] && [ -s $T/b/clip.mkv ] && [ "$(cat $T/b/neu.txt)" = neu ] && break; sleep .2; done; sleep .4; foto vgl3
 ist "Ordner angeglichen, drüben Neueres bleibt" "$(cat $T/b/neu.txt $T/b/alt.txt $T/b/zwei.txt | tr -d '\n') $(ls $T/b | LC_ALL=C sort | tr '\n' ' ')" "neuy$(tr -d '\n' < $T/a/zwei.txt) alt.txt clip.mkv clip.mp4 eins.txt foto.jpg foto.png gesucht.txt neu.txt tief zwei.txt "
 ist "alte Fassung liegt im Papierkorb" "$(cat $(find $HOME -path '*Trash/files/neu.txt') 2>/dev/null)" alt
 # Ordner sichern: „Neuer Job …“ anklicken, Vorschlag mit Return übernehmen, Job anklicken (öffnet nur das Menü), „Jetzt sichern“: ZIP mit Datum liegt im Ziel, kein Rest daneben
-xy 400 400; xdotool click 1; sleep .3; xy 100 605; xdotool click 1; sleep .6; xy 90 235; xdotool click 1; sleep 1
-xdotool windowfocus $(xdotool search --name '^Neue Ordner-Sicherung$' | tail -1); sleep .3; foto sich1; xdotool key Return; sleep .8; foto sich2; xy 60 235; xdotool mousedown 1; sleep .1; xdotool mouseup 1; sleep .8; foto sichmenue
+xy 400 400; xdotool click 1; sleep .3; xy 100 627; xdotool click 1; sleep .6; xy 90 328; xdotool click 1; sleep 1
+xdotool windowfocus $(xdotool search --name '^Neue Ordner-Sicherung$' | tail -1); sleep .3; foto sich1; xdotool key Return; sleep .8; foto sich2; xy 60 324; xdotool mousedown 1; sleep .1; xdotool mouseup 1; sleep .8; foto sichmenue
 ist "Klick auf den Job startet noch nichts" "$(ls $T/b/a\ 20*.zip 2>/dev/null | wc -l)" 0
-xy 95 249; xdotool click 1
+xy 95 338; xdotool click 1
 for i in $(seq 1 30); do ls $T/b/a\ 20*.zip >/dev/null 2>&1 && break; sleep .2; done; sleep .6; foto sich3
 ist "Ordner per Klick gesichert" "$(python3 -c "import zipfile,glob;z=zipfile.ZipFile(glob.glob('$T/b/a 20??-??-?? ??-??.zip')[0]);print(z.testzip(),z.read('a/neu.txt').decode(),len(z.namelist())==$(find $T/a | wc -l))" 2>&1 | tail -1)" "None neu True"
 ist "keine Zwischendatei übrig" "$(ls -A $T/b | grep -c '^\.')" 0
-xy 180 300; sleep .3; xy 120 235; sleep .4; xy 122 236; sleep 1.6; foto sichtipp
+xy 180 366; sleep .3; xy 120 324; sleep .4; xy 122 325; sleep 1.6; foto sichtipp
 xdotool key Escape; sleep .4
 ist "Hinweis „gesichert“ bleibt stehen" "$(wert SicherHinweis)" a; foto hinweis; xy 100 664; xdotool click 1; sleep .5
 ist "Klick auf den Hinweis bestätigt" "$(wert SicherHinweis)" ""
 # Briefe: über die Werkzeugleiste öffnen, tippen, mit Strg+S und Namen speichern, rechtsbündig per Knopf
-xy 100 605; xdotool click 1; sleep .6; foto brief1; xy 90 140; xdotool click 1; sleep 1; foto brief2
+xy 100 627; xdotool click 1; sleep .6; foto brief1; xy 90 140; xdotool click 1; sleep 1; foto brief2
 xdotool type "Max Beispiel"; sleep .4; xdotool key ctrl+s; sleep 1; xdotool windowfocus $(xdotool search --name '^Speichern$' | tail -1); sleep .3; xdotool key ctrl+a; xdotool type "Probebrief"; sleep .3; foto brief3; xdotool key Return; sleep 1.2; foto brief4
 B=$HOME/Dokumente/Briefe; ist "Brief getippt und mit Strg+S gespeichert" "$(grep -c "^Max Beispiel$" "$B/Probebrief.txt" 2>/dev/null)" 1
 ist "Formatdatei liegt versteckt daneben" "$(ls -A "$B" 2>/dev/null | LC_ALL=C sort | tr '\n' ' ')" ".Probebrief.txt.format Probebrief.txt "
 grep -E "Ablegen|DragFiles" $T/log | sed "s#$T#T#g"
 kill $p; wait $p 2>/dev/null; rm -rf $T
 E
-  for f in start leiste datei ende suchdialog esc suche treffer werkzeuge wzzu wzmenue wzaus hinweis rechner gerechnet zurueck programme programm ampelaus ampelaus-danach ampelan ampelan-danach uw1 uw2 uw3 uw4 vgl1 vgl2 vgl3 sich1 sich2 sichmenue sich3 sichtipp brief1 brief2 brief3 brief4; do scp -q "$R:/tmp/spb-maus-$f.png" build/linux/; done
+  for f in start leiste filter filterleer datei ende suchdialog esc suche treffer werkzeuge wzzu wzmenue wzaus hinweis rechner gerechnet zurueck programme programm ampelaus ampelaus-danach ampelan ampelan-danach uw1 uw2 uw3 uw4 daneben vgl1 vgl2 vgl3 sich1 sich2 sichmenue sich3 sichtipp brief1 brief2 brief3 brief4; do scp -q "$R:/tmp/spb-maus-$f.png" build/linux/; done
 }
 
 # Zweiter Durchgang mit eigenem Fenster: Auswurf-Symbol (nachgestellter USB-Stick, nur im Käfig vorhanden) und „Einrasten“
 maus2() {
   fern 'command -v bwrap >/dev/null || { echo "bubblewrap fehlt – Mausprobe läuft nicht ungeschützt"; exit 1; }
     cat > /tmp/spb_maus2.sh; P=$HOME/Projects/SimpliNcPB/build/simplinc-pb
-    timeout 60 xvfb-run -a -s "-screen 0 1400x900x24" bwrap --ro-bind / / --dev-bind /dev /dev --proc /proc --bind /tmp /tmp --tmpfs /media --dir /media/stick --tmpfs /media/stick bash /tmp/spb_maus2.sh $P; rm -f /tmp/spb_maus2.sh' <<'E'
+    timeout 75 xvfb-run -a -s "-screen 0 1400x900x24" bwrap --ro-bind / / --dev-bind /dev /dev --proc /proc --bind /tmp /tmp --tmpfs /media --dir /media/stick --tmpfs /media/stick bash /tmp/spb_maus2.sh $P; rm -f /tmp/spb_maus2.sh' <<'E'
 touch /usr/spb-schreibprobe 2>/dev/null && { echo "Schutz wirkt nicht – Abbruch"; exit 1; }
 T=$(mktemp -d /tmp/simplinc-pb-maus2.XXXX); export HOME=$T/home; mkdir -p $T/konf $T/a $T/b $HOME; echo x > /media/stick/drauf.txt; unset XDG_CONFIG_HOME XDG_DATA_HOME
 export SIMPLINC_PB_CACHE_DIR=$T/cache SIMPLINC_PB_CONFIG_DIR=$T/konf SIMPLINC_PB_ALT_EINSTELLUNGEN=$T/nix.json SIMPLINC_PB_EREIGNISSE=1
-echo "{\"PfadLinks\":\"$T/a\",\"PfadRechts\":\"$T/b\",\"AutoAnordnung\":0,\"LastAnzeige\":1,\"Fehlerprotokoll\":1}" > $T/konf/settings.json
+echo "{\"PfadLinks\":\"$T/a\",\"PfadRechts\":\"$T/b\",\"AutoAnordnung\":0,\"LastAnzeige\":1,\"Fehlerprotokoll\":1,\"Webseiten\":[{\"Name\":\"Probe\",\"Adresse\":\"127.0.0.1:59998\"},{\"Name\":\"Zwei\",\"Adresse\":\"localhost:59998\"}]}" > $T/konf/settings.json
 "$1" > $T/log 2>&1 & p=$!; sleep 2.5; H=$(xdotool search --name 'SimpliNC PB' | tail -1)
 eval "$(xdotool getwindowgeometry --shell $H)"; xy() { xdotool mousemove $((X+$1)) $((Y+$2)); }
 foto() { ffmpeg -loglevel error -y -f x11grab -video_size 1100x700 -i $DISPLAY+$X,$Y -frames:v 1 /tmp/spb-maus-$1.png; }
@@ -157,7 +169,14 @@ xy 60 106; xdotool click 1; sleep .8; links() { python3 -c "import json;print(js
 xy 188 106; sleep .4; foto raus1; xdotool click 1; sleep 1.5; foto raus2
 ist "Klick auf das Symbol wirft aus (im Käfig verweigert)" "$(grep -rl 'umount: /media/stick' $T 2>/dev/null | wc -l)" 1
 xy 60 46; xdotool click 1; sleep .5; xdotool click 1; sleep .5; ist "das Dateifenster hat das Laufwerk vorher verlassen" "$(links)" "$HOME"      # Klappen speichert
-xy 100 605; xdotool click 1; sleep .6; xy 90 140; xdotool click 1; sleep 1; foto ein1
+# Internet: Im Käfig lässt sich die Seite nicht noch einmal abschotten, darum steht dort der Hinweis. Knöpfe und Sperre sind dieselben.
+xy 100 627; xdotool click 1; sleep .6; xy 90 245; xdotool click 1; sleep 1; foto net1; xdotool key ctrl+f; sleep .6; ist "Internetseite offen: Strg+F ist gesperrt" "$(offen '^Suchen$')" 0; foto net2
+xy 966 49; xdotool click 1; sleep 1; ist "Internetseite abgekoppelt" "$(offen '^Internet$')" 1; rein '^Internet$' 85 20; foto net3
+xdotool click 1; sleep 1; ist "Internetseite eingerastet" "$(offen '^Internet$')" 0
+xdotool windowfocus $H; xy 1078 49; xdotool click 1; sleep .6; foto net4; xdotool key ctrl+f; sleep .6; ist "mit ✕ geschlossen: Strg+F geht wieder" "$(offen '^Suchen$')" 1; xdotool windowfocus $(xdotool search --name '^Suchen$' | tail -1); xdotool key Escape; sleep .5
+xdotool windowfocus $H; xy 90 245; xdotool click 1; sleep .8; xy 183 43; xdotool click 1; sleep .6; foto net5; xy 100 200; xdotool click 1; sleep .8; foto net6; xdotool key ctrl+f; sleep .6; ist "Klick auf einen Ort links schließt die Seite" "$(offen '^Suchen$')" 1
+xdotool windowfocus $(xdotool search --name '^Suchen$' | tail -1); xdotool key Escape; sleep .5; xdotool windowfocus $H
+xy 100 627; xdotool click 1; sleep .6; xy 90 140; xdotool click 1; sleep 1; foto ein1
 xy 966 49; xdotool click 1; sleep 1; ist "Brief abgekoppelt" "$(offen '^Neuer Brief')" 1; rein '^Neuer Brief' 85 20; foto ein2
 xdotool click 1; sleep 1; ist "Brief eingerastet" "$(offen '^Neuer Brief')" 0; foto ein3
 xy 100 656; xdotool click 1; sleep .6; xy 90 110; xdotool click 1; sleep .6; foto ein4; xy 163 43; xdotool click 1; sleep .8
@@ -167,11 +186,11 @@ xdotool windowfocus $H; xy 100 102; xdotool click 1; sleep .2; xdotool type "8*8
 ist "und rechnet dort weiter" "$(grep "Werkzeug 8" $T/log | tail -1 | sed 's/.*Anzeige //')" 64
 kill $p; wait $p 2>/dev/null; rm -rf $T
 E
-  for f in raus1 raus2 ein1 ein2 ein3 ein4 ein5 ein6; do scp -q "$R:/tmp/spb-maus-$f.png" build/linux/; done
+  for f in raus1 raus2 net1 net2 net3 net4 net5 net6 ein1 ein2 ein3 ein4 ein5 ein6; do scp -q "$R:/tmp/spb-maus-$f.png" build/linux/; done
 }
 
 case "$1" in
-  bau) bau ;; tests) unittests ;; selbsttest) selbsttest ;; maus) maus & maus2 & wait ;; maus2) maus2 ;; dialog) shift; dialog "$@" ;;
-  alles) bau | tee /dev/stderr | grep -q "BAU OK" || exit 1; unittests & selbsttest & maus & maus2 & wait ;;
+  bau) bau ;; tests) unittests ;; web) web ;; selbsttest) selbsttest ;; maus) maus & maus2 & wait ;; maus2) maus2 ;; dialog) shift; dialog "$@" ;;
+  alles) bau | tee /dev/stderr | grep -q "BAU OK" || exit 1; unittests & selbsttest & web & maus & maus2 & wait ;;
   *) sed -n 2,8p "$0" ;;
 esac

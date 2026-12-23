@@ -205,14 +205,20 @@ Alles systemunabhängig (macOS und Linux). Die erste Linux-Fassung wurde als 0.5
 
 ## Offene Punkte
 
-### Todo, in dieser Reihenfolge (Mike, 23.12.2026) – noch nichts davon gebaut
+### Todo, in dieser Reihenfolge (Mike, 23.12.2026) – die Schnellwahl ist gebaut, der Optimierer noch nicht
 1. **Internet-Schnellwahl in den Werkzeugen**
-   - [ ] Höchstens **3 Seiten**, Name und Adresse stellt man in den Einstellungen selbst ein.
-   - [ ] Überdeckt die Dateifenster wie der Brief-Editor und lässt sich als eigenes Fenster lösen.
-   - [ ] Zurück, Neu laden, „Im Browser öffnen“. Keine Tabs, keine gespeicherten Passwörter, keine Downloads.
-   - [ ] Lädt erst beim Anklicken, wird beim Schließen ganz entladen. Arbeitsspeicher vorher und nachher messen.
-   - [ ] Linux braucht WebKitGTK: prüfen, ob es da ist, sonst anbieten.
-2. **Aufräumen und Optimieren in den Werkzeugen (macOS und Linux)**
+   - [x] Höchstens **3 Seiten**, Name und Adresse stellt man in den Einstellungen selbst ein.
+   - [x] Überdeckt die Dateifenster wie der Brief-Editor und lässt sich als eigenes Fenster lösen.
+   - [x] Zurück, Neu laden, „Im Browser öffnen“. Keine Tabs, keine gespeicherten Passwörter, keine Downloads.
+   - [x] Lädt erst beim Anklicken, wird beim Schließen ganz entladen. Gemessen: Nachrichtenseiten 300 bis 450 MB, nach dem Schließen läuft kein WebKit-Prozess mehr.
+   - [x] Nachgereicht (Mike, 23.12.2026): Schließen beendet alles, keine frühere Seite im Speicher; Cookie-Hinweise auf Wunsch automatisch annehmen.
+   - [x] Linux braucht WebKitGTK: fehlt es, steht der Befehl zum Nachinstallieren da.
+2. **„Optimierer“ (macOS und Linux), eigenes Werkzeug für sich, erst nach der Schnellwahl.** Mike, 23.12.2026: zwei Bereiche
+   - **Bereich A – Aufräumen und Löschen:** Aufräumen, Programme, dazu **Duplikate finden** und **zwei Foto-Ordner vergleichen**.
+   - **Bereich B – System optimieren:** Siri, Spotlight, Animationen, Autostart.
+   - [ ] **Duplikate:** gleiche Dateien über Größe, dann Teil-Prüfsumme, dann volle Prüfsumme. Von jeder Gruppe bleibt immer mindestens eine Datei.
+     Foto- und Musik-Mediathek ausgeschlossen, Ordner frei wählbar.
+   - [ ] **Zwei Foto-Ordner vergleichen:** was ist in beiden, was nur links, was nur rechts, nach Inhalt statt nach Name. Prüfen, wie viel „Ordner vergleichen“ schon kann.
    - [ ] **Aufräumen:** Zwischenspeicher, Protokolle, alte Installationsdateien mit Größe anzeigen; man hakt an, dann in den Papierkorb. Nie automatisch.
    - [ ] **Programme:** Größe und letzte Benutzung, Entfernen samt Resten (zugeordnet über die Bundle-ID, nicht über den Namen).
    - [ ] **Schneller machen:** Schalter für **Siri, Spotlight und Animationen**, dazu Autostart. Grund: Das System fühlt sich damit schneller an.
@@ -222,6 +228,34 @@ Alles systemunabhängig (macOS und Linux). Die erste Linux-Fassung wurde als 0.5
    - [ ] Linux: Paket-Zwischenspeicher, Systemprotokoll, ungenutzte Flatpak-Laufzeiten nur anzeigen und einzeln bestätigen. Vorschläge der
      Paketverwaltung nie ungesehen übernehmen: Sie enthielten im Versuch auch benutzte Pakete. `flatpak uninstall --unused` hat keinen Probelauf.
    - [ ] Löschen und Systemschalter sind Hochrisiko: Plan-Review vor dem Code, Tests nur auf Wegwerf-Ordnern.
+   - **Regeln aus dem Vorgänger SimpliClean (Python, 12/2026), übernehmen:**
+     - Suchen und Löschen getrennt. Genau eine Stelle löscht, sie prüft jeden Pfad neu, nur in den Papierkorb, mit Protokoll und „Zurücklegen“.
+     - **Erlaubnisliste je Kategorie**, nicht nur Sperrliste: Zwischenspeicher nur unter `~/Library/Caches`, Protokolle nur unter `~/Library/Logs`,
+       Installationsdateien (`.dmg`, `.pkg`, `.mpkg`) nur in Downloads bis zwei Ebenen tief, iPhone-Sicherungen nur als Ganzes. Alles andere wird abgelehnt.
+     - **Nie anfassen:** Systemordner, Schlüsselbund, `.ssh`, iCloud und andere Cloud-Ordner, Mail, Nachrichten, Kalender, Cookies, Safari-Verlauf,
+       Foto-, Musik- und Filmmediatheken, `com.apple.*` (außer Safari-Zwischenspeicher und Mail-Downloads), Links, vom System geschützte Dateien.
+     - Hauptordner wie Downloads oder `Library/Caches` nie als Ganzes. Browser vorher schließen; nur den Zwischenspeicher, nie Verlauf oder Passwörter.
+     - Vorschlag ab 30 Tagen Alter, Programme ab 6 Monaten. iPhone-Sicherungen, große Dateien und unsichere Reste nie vorausgewählt; KI-Modelle nur anzeigen.
+     - Startelemente nur ab- und einschalten, nie löschen. Sprachdateien in Programmen nie entfernen (zerstört die Unterschrift).
+     - Jede Suche muss sich abbrechen lassen und Fortschritt zeigen: Ein Python-Zwischenspeicher hatte 2,8 Mio. Dateien, daran hing der Vorgänger.
+   - [ ] **Falle:** „Zuletzt benutzt“ kommt auf dem Mac von Spotlight. Ist Spotlight aus, bleibt das Datum stehen und ein täglich benutztes
+     Programm sieht unbenutzt aus. Dann kein Datum anzeigen, sondern „unbekannt“, und nichts vorschlagen.
+   - **Aufbau der Seiten (Mike, 23.12.2026: Bildschirmfotos eines vergleichbaren Programms als Hinweis; Gliederung ja, Aussehen, Texte und Symbole eigene):**
+     - **Suche läuft:** Ring mit Prozent, gefundene Menge zählt hoch, darunter der Ordner, der gerade geprüft wird. Abbrechen jederzeit.
+     - **Ergebnis:** links Gruppen mit Haken, Symbol und Größe, rechts Erklärung in einfachen Worten und die einzelnen Einträge. Haken mit drei Zuständen
+       (alles, teilweise, nichts), „Alle abwählen“, nach Größe sortiert, leere Gruppen grau mit „0“.
+     - **Fußzeile:** „ausgewählt“ und „gesamt“ groß nebeneinander, dazu ein einziger Knopf „In den Papierkorb“.
+     - **Gruppen:** Zwischenspeicher der Programme · Browser · Protokolle · Installationsdateien · Downloads · Mail-Anhänge · Xcode-Reste ·
+       Bildschirmaufnahmen · Papierkorb (nur Größe). Downloads, Browser, Mail-Anhänge und Bildschirmaufnahmen nie vorausgewählt.
+     - Eigene Gruppe **„Entwickler-Werkzeuge“** (uv, pip, npm, Homebrew): liegt teils in `~/.cache` und `~/.npm`, wird von vergleichbaren Programmen
+       leicht übersehen und kann mehrere GB groß sein. Nicht vorausgewählt.
+     - **Programme:** Liste nach Größe, aufklappbar mit zugehörigen Resten; links „Alle“, „Datenreste“ (Programm schon weg), „Groß und alt“, „Ausgewählt“, jeweils mit Anzahl.
+     - Neu gegenüber SimpliClean: Zwischenspeicher liegen auch in `~/Library/Containers/<Programm>/Data/Library/Caches`. Dort fragt macOS evtl.
+       nach Zugriff auf Daten anderer Programme; vor dem Bau ausprobieren.
+     - **Bleibt draußen:** System-Zwischenspeicher und System-Protokolle (`/Library`, brauchen Admin-Rechte und ein Hilfsprogramm) und der „löschbare
+       Speicherplatz“ (gibt macOS bei Bedarf selbst frei). Beides höchstens als Größe anzeigen.
+   - Ideen aus der Oberfläche vergleichbarer Programme: DNS-Zwischenspeicher leeren, Spotlight-Verzeichnis neu aufbauen, Xcode-Reste, verwaiste Startdienste
+     erkennen. „RAM frei machen“ weglassen: macOS verwaltet den Speicher selbst.
 
 ### Ältere offene Punkte
 - Holt sich die selbst gezeichnete Liste die Systemschrift richtig? Ein Muster für `LoadFont` mit der Systemschrift
@@ -293,3 +327,31 @@ Kompression, nie eine halbe Sicherung unter richtigem Namen.
   Code: 5 Befunde; übernommen: verschwundener Link, Platz für Linkziele, Inode-Prüfung beim Wegwerfen. Widerlegt durch Gegenprobe: zu langer Name (60 UTF-16-Zeichen sind
   höchstens 180 Bytes), Link als eigener Stand (wird beim Öffnen schon abgelehnt; die Prüfung steht trotzdem drin).
 - **Stand:** gebaut und geprüft am 22.12.2026.
+
+## 1.3.0 – Internet-Schnellwahl (23.12.2026)
+Bis zu drei Internetseiten, Name und Adresse stellt man in den Einstellungen selbst ein. Klick in der Werkzeugleiste (Gruppe „Internet“) zeigt die
+Seite über den Dateifenstern, wie der Brief-Editor, oder in einem eigenen Fenster. Kein Browser: keine Tabs, keine Adresszeile, keine Downloads.
+
+- `src/plattform/webansicht.pbi` (`Wa…`, gebaut und geprüft): genau eine Ansicht. macOS WKWebView, Linux WebKitGTK 4.1, beide **erst zur Laufzeit geladen**
+  (`OpenLibrary` beim ersten Öffnen): kein Einfluss auf Start und Speicher, Linux startet auch ohne das Paket. Die Seiten laufen in eigenen Prozessen des
+  Systems, unter Linux nur mit Abschottung durch bubblewrap, sonst bleibt die Seite zu. Schließen gibt alles frei.
+- **Sperren:** Hauptseite nur `http`/`https`; `file:`, `mailto:` und fremde Schemata werden abgelehnt und gemeldet. Neue Fenster und `window.open` gehen in
+  derselben Ansicht auf. Downloads, Hochladen, Kamera, Mikrofon, `alert()` sind aus. Ungültige Zertifikate werden abgelehnt. Keine Brücke von der Seite ins
+  Programm (kein Skript-Rückruf, keine eigenen Schemata).
+- **Cookies bleiben** (sonst fragt jede Seite jedes Mal neu); Knopf „Cookies und Zwischenspeicher löschen“ in den Einstellungen. In Tests nichts auf der Platte.
+- `src/kern/webseiten.pbi` (ohne Oberfläche, Tests): `SeAdresse(roh)` ergänzt `https://`, lässt nur `http`/`https` mit gültigem Rechnernamen durch, lehnt
+  Leerzeichen, Steuerzeichen und Zugangsdaten (`name:kennwort@`) ab; `SeRechner(adresse)`; `SeName(name, adresse)`.
+- Einstellungen: Liste `Webseiten` (Name, Adresse), `InternetFenster`, Lage des eigenen Fensters. Reiter „Internet“ mit drei Zeilen.
+- `src/ui/internet.pbi` (`In…`): `InArt` 0 zu, 1 Hauptfenster, 2 eigenes Fenster. Kopf (selbst gezeichnet): Zurück, Vor, Neu laden, die Seiten als Knöpfe, Titel
+  und **immer der Rechnername** (bei `http` mit „unverschlüsselt“), Im Browser öffnen, Eigenes Fenster/Einrasten, Schließen. Darunter die Ansicht; bei Fehlern
+  statt ihrer eine Fläche mit Grund. Ein Zeitgeber (250 ms, nur solange offen) liest Titel, Ladestand und Fehler.
+- **Wechsel ins eigene Fenster** hängt die Ansicht um, die Seite lädt nicht neu. Reihenfolge: neue Fläche, umhängen, dann alte freigeben.
+- **Überdecken:** Dateifenster, Mittelknöpfe und Funktionsknöpfe sind verborgen, solange die Seite im Hauptfenster steht. Solange gilt eine
+  Positivliste (`VerdecktSperre`): Alle anderen Menüpunkte und Kürzel sind gesperrt und melden „Erst die Internetseite schließen“. „Aktualisieren“ lädt die Seite neu. Tasten in der Seite erreichen nur die
+  Seite. Öffnet man einen Brief, geht die Seite zu; liegt ein ungespeicherter Brief offen, wird erst gefragt. Klick auf einen Ordner in der Seitenleiste schließt die Seite.
+- **macOS-Angabe:** `NSAllowsArbitraryLoadsInWebContent`, damit selbst eingetragene `http`-Seiten gehen; gilt nur für die Ansicht, nicht für das Programm.
+- **Tests:** Suite für `webseiten.pbi`; `tests/web_pruefen.sh` (eigener Webserver auf 127.0.0.1, beide Systeme); Selbsttest (Öffnen, Überdecken, Umhängen, Schließen,
+  Brief-Wechsel); Mausprobe unter Linux; Tempo-Messung; Speicher mit und ohne offene Seite.
+- **Review `deepseek-flash`:** Plan „revise“, 3 Befunde: Abschottung Pflicht und Positivliste übernommen, Belastungstest beim Umhängen ergänzt. Code, 5 Befunde: Druckdialog
+  unter Linux gesperrt, Abbruch mitten in der Seite lässt den geladenen Teil stehen, Tastaturziel bei Fehlschlag, „Aktualisieren“ gilt der Seite; „Dateien
+  hineinziehen“ nachgemessen und widerlegt (kein Teil der Ansicht nimmt etwas an). Der danach entstandene Code (alles beenden, Cookie-Hinweise) ist nur durch eigene Tests geprüft.

@@ -3,7 +3,7 @@
 ; Ziel: genauer Ersatz für SimpliNC (nur macOS). Dateiaktionen laufen im Hintergrund (src/kern/auftraege.pbi).
 EnableExplicit
 
-#VERSION$ = "1.2.3"
+#VERSION$ = "1.3.2"
 #APPNAME$ = "SimpliNC PB"
 
 XIncludeFile "src/werkzeugkasten.pbi"
@@ -13,6 +13,7 @@ XIncludeFile "src/kern/eintraege.pbi"
 XIncludeFile "src/kern/anordnung.pbi"
 XIncludeFile "src/kern/verknuepfung.pbi"
 XIncludeFile "src/kern/einstellungen.pbi"
+XIncludeFile "src/kern/webseiten.pbi"
 XIncludeFile "src/kern/orte.pbi"
 XIncludeFile "src/kern/leistenordnung.pbi"
 XIncludeFile "src/kern/rechner.pbi"
@@ -36,6 +37,7 @@ XIncludeFile "src/kern/brief.pbi"
 XIncludeFile "src/plattform/briefsatz.pbi"
 XIncludeFile "src/plattform/textfeld.pbi"
 XIncludeFile "src/plattform/mac.pbi"
+XIncludeFile "src/plattform/webansicht.pbi"
 XIncludeFile "src/plattform/last.pbi"
 XIncludeFile "src/plattform/programme.pbi"
 XIncludeFile "src/kern/git.pbi"
@@ -117,6 +119,9 @@ Enumeration Gadgets
   #G_BrBlatt
   #G_BrFlaeche                 ; Schreibtisch hinter dem Blatt, darin Rahmen, darin das Textfeld
   #G_BrRahmen
+  #G_InKopf
+  #G_InLeer                    ; Hinweis an der Stelle der Internetseite
+  #G_FilterRahmen              ; Rahmen, Lupe und ✕ um das Filterfeld
 EndEnumeration
 
 Enumeration Menues
@@ -190,6 +195,10 @@ Enumeration MenuePunkte 100
   #MP_SiZeigen
   #MP_SiAendern
   #MP_SiWeg
+  #MP_InOeffnen
+  #MP_InSeite
+  #MP_InBrowser
+  #MP_InEinstellen
   #MP_ZielFenster0            ; Zielwahl: + Seite
   #MP_ZielFenster1
   #MP_ZielFenster2
@@ -551,11 +560,12 @@ EndProcedure
 
 ; --- Schnellfilter merken und zurücksetzen ---
 Declare FilterTippZeigen()
+Declare FilterRahmenMalen()
 Procedure FilterZuruecksetzen(s.i, merken.i = #True)
   If Seite(s)\Filter = "" : ProcedureReturn : EndIf
   If merken : FilterMerken(Einst\FilterVerlauf(), Seite(s)\Filter) : EndIf
   Seite(s)\Filter = ""
-  If s = Aktiv : SetGadgetText(#G_Filter, "") : FilterTippZeigen() : EndIf
+  If s = Aktiv : SetGadgetText(#G_Filter, "") : FilterTippZeigen() : FilterRahmenMalen() : EndIf
   ListeSichtBauen(@Seite(s))
 EndProcedure
 
@@ -702,7 +712,7 @@ Procedure SeiteUmschalten(s.i)
   Seite(Aktiv)\Aktiv = #False
   Aktiv = s
   Seite(Aktiv)\Aktiv = #True
-  SetGadgetText(#G_Filter, Seite(Aktiv)\Filter)
+  SetGadgetText(#G_Filter, Seite(Aktiv)\Filter) : FilterRahmenMalen()
   If Seite(Aktiv)\Pfad <> ""
     Titel()
     Leiste\AktuellerPfad = Seite(Aktiv)\Pfad
@@ -722,12 +732,16 @@ Global EreignisProtokoll.i = Bool(GetEnvironmentVariable("SIMPLINC_PB_EREIGNISSE
 Declare LastZeigen()
 Declare LastWeichen()
 Declare SichHinweisZeigen()
+Declare EinstFensterOeffnen()
+Global InWahl.i                   ; Seite unter dem Rechtsklick in der Werkzeugleiste
 XIncludeFile "src/ui/aktionen.pbi"
 XIncludeFile "src/ui/vorschau.pbi"
 XIncludeFile "src/ui/lastanzeige.pbi"
 XIncludeFile "src/ui/sicherhinweis.pbi"
 XIncludeFile "src/ui/werkzeuge.pbi"
 XIncludeFile "src/ui/briefe.pbi"
+XIncludeFile "src/ui/internet.pbi"
+Procedure.i HauptBelegt() : ProcedureReturn Bool(VsAlle() Or BrImHaupt() Or InImHaupt()) : EndProcedure      ; steht etwas über den Dateifenstern?
 
 ; --- Anordnung -------------------------------------------------------------------------------------------------------
 Global GrenzSchrift.i, GrenzName.i, GrenzM.i          ; Textbreiten je Schrift gemerkt (nicht bei jedem Ziehen messen)
@@ -775,7 +789,7 @@ Procedure MitteKnoepfe(x.i, y.i, senkrecht.i, laenge.i)
   p = rand
   For i = 0 To 10
     If i = 3 Or i = 5 Or i = 7 Or i = 8 Or i = 10 : p + abs : EndIf
-    HideGadget(g(i), Bool(MitteB = 0 Or VsAlle() Or BrImHaupt() Or i >= n))
+    HideGadget(g(i), Bool(MitteB = 0 Or HauptBelegt() Or i >= n))
     If senkrecht
       KnopfPlatz(g(i), x + (MitteB - b) / 2, y + p, b, h)
     Else
@@ -918,7 +932,7 @@ Procedure AnordnenInnen()
   Protected Dim u.i(6), Dim uk.AnoKnopf(6), unten = 5 + Bool(Einst\Suche), Dim h3.i(2), i, untenH, knopfH, zahl, y
   Static Dim versteckt.i(4)
   If Einst\LeisteAuto And LeisteWunschB > 0 : Einst\SeitenleisteBreite = LoBreite(LeisteWunschB, fb) : EndIf      ; gemerkt: der nächste Start beginnt richtig
-  Protected zu, wk, lz, br = BrImHaupt()
+  Protected zu, wk, lz, frei, fi, br = BrImHaupt()
   If Not Einst\Werkzeuge : WzHaupt\Modus = #Wz_Aus : EndIf
   lb = IIfI(Bool(Einst\ZeigeSeitenleiste Or WzHaupt\Modus Or br), ClampI(Einst\SeitenleisteBreite, 120, 420), 0)
   ; Der Taschenrechner braucht Platz; beim Schreiben gehört er dem Blatt
@@ -933,13 +947,15 @@ Procedure AnordnenInnen()
     HideGadget(#G_SicherHinweis, Bool(lb = 0 Or Not SichHinweisDa()))
     If lb And SichHinweisDa() : lz + #LastZeileH : ResizeGadget(#G_SicherHinweis, 0, fh - lz, lb, #LastZeileH) : SichHinweisZeichnen(lb) : EndIf
   CompilerEndIf
-  HideGadget(#G_Leiste, zu) : HideGadget(#G_Filter, zu) : HideGadget(#G_Frei, Bool(zu Or Einst\ZeigeFusszeilen Or Einst\FreiAnzeige <> "sidebar")) : HideGadget(#G_LeisteGriff, Bool(lb = 0))
+  frei = Bool(Not Einst\ZeigeFusszeilen And Einst\FreiAnzeige = "sidebar") : fi = IIfI(Einst\FilterFeld, #LeisteFilterH + 4, 0)      ; was ausgeblendet ist, gibt seinen Platz her
+  HideGadget(#G_Leiste, zu) : HideGadget(#G_FilterRahmen, Bool(zu Or fi = 0)) : HideGadget(#G_Filter, Bool(zu Or fi = 0)) : HideGadget(#G_Frei, Bool(zu Or Not frei)) : HideGadget(#G_LeisteGriff, Bool(lb = 0))
   HideGadget(#G_WzKnopf, Bool(lb = 0 Or WzHaupt\Modus Or wk = 0)) : HideGadget(#G_Werkzeuge, Bool(WzHaupt\Modus = #Wz_Aus))
-  If zu : HideGadget(#G_FilterTipp, #True) : EndIf
+  frei = IIfI(frei, #LeisteFreiH + 4, 4)
+  If zu Or fi = 0 : HideGadget(#G_FilterTipp, #True) : EndIf
   If lb
-    ResizeGadget(#G_Leiste, 0, 0, lb, fh - lz - wk - #LeisteFilterH - #LeisteFreiH - 12)
-    If wk : KnopfPlatz(#G_WzKnopf, 8, fh - lz - wk - IIfI(br, 0, #LeisteFilterH + #LeisteFreiH + 8), lb - 16, wk - 6) : EndIf
-    ResizeGadget(#G_Filter, 8, fh - lz - #LeisteFilterH - #LeisteFreiH - 8, lb - 16, #LeisteFilterH)
+    ResizeGadget(#G_Leiste, 0, 0, lb, fh - lz - wk - fi - frei - 4)
+    If wk : KnopfPlatz(#G_WzKnopf, 8, fh - lz - wk - IIfI(br, 0, fi + frei), lb - 16, wk - 6) : EndIf
+    If fi And Not zu : FilterPlatz(8, fh - lz - frei - fi, lb - 16, #LeisteFilterH) : EndIf
     ResizeGadget(#G_Frei, 10, fh - lz - #LeisteFreiH - 4, lb - 16, #LeisteFreiH)
     If WzHaupt\Modus And (GadgetWidth(#G_Werkzeuge) <> lb Or GadgetHeight(#G_Werkzeuge) <> fh - lz)
       ResizeGadget(#G_Werkzeuge, 0, 0, lb, fh - lz) : WzMalen(@WzHaupt)
@@ -973,7 +989,7 @@ Procedure AnordnenInnen()
       Case 4 : y = Bool(zahl <> 3)
       Default : y = Bool(Not SeiteSichtbar(i))
     EndSelect
-    If VsAlle() Or BrImHaupt() : y = #True : EndIf
+    If HauptBelegt() : y = #True : EndIf
     If versteckt(i) <> y + 1
       versteckt(i) = y + 1
       Select i
@@ -1029,11 +1045,13 @@ Procedure AnordnenInnen()
     MitteKnoepfe(x0, 4 + th + GriffB, #False, w)
     ResizeGadget(#G_ListeR, x0, 4 + th + GriffB + MitteB, w, MaxI(1, nutzH - th))
   EndIf
-  For i = 0 To unten : HideGadget(u(i), Bool(VsAlle() Or BrImHaupt())) : Next
+  For i = 0 To unten : HideGadget(u(i), HauptBelegt()) : Next
   If unten < 6 : HideGadget(#G_Suchen, #True) : EndIf
   If BrImHaupt()
     HideGadget(#G_BrListe, Bool(WzHaupt\Modus <> #Wz_Aus))
     BrPlatz(x0, 4, w, MaxI(1, fh - 8), lb, fh - lz - wk - 4)
+  ElseIf InImHaupt()
+    InPlatz(x0, 4, w, MaxI(1, fh - 8))
   ElseIf VsAlle()
     ResizeGadget(#G_VCanvas, x0, 4, w, MaxI(1, fh - 8))
     VsZeichnen()
@@ -1117,7 +1135,33 @@ Procedure StapelhoehenNachziehen()
   EndIf
 EndProcedure
 
+; --- Fensterhöhe einrasten (Mike, 23.12.2026) ------------------------------------------------------------------------
+; Nach dem Ziehen am oberen oder unteren Rand springt die Höhe auf die nächste ganze Zeile der Seitenleiste.
+Global RastRuheH.i, RastKante.i, RastZieht.i                  ; Höhe vor dem Ziehen; gezogene Kante (1 unten, 2 oben, 0 seitlich)
+Procedure FensterEinrasten(kante.i)
+  Protected runde, soll, d
+  If kante = 0 Or Not Einst\ZeigeSeitenleiste Or WzHaupt\Modus Or BrImHaupt() Or GadgetWidth(#G_Leiste) < 40 : ProcedureReturn : EndIf
+  For runde = 1 To 2                                          ; zweite Runde: die Knopfgröße kann der Höhe folgen
+    soll = GadgetHeight(#G_Leiste) : d = LeistePassHoehe(@Leiste, soll, soll + MacHoehePlatz(#Fenster, kante)) - soll
+    If d = 0 Or Abs(d) > 60 Or WindowHeight(#Fenster) + d < 460 : Break : EndIf
+    MacHoeheAendern(#Fenster, kante, d) : Anordnen()
+  Next
+EndProcedure
+
+Procedure RastTakt()                                          ; Zeitgeber 15: wartet auf das Loslassen
+  If MacZieht(#Fenster) : ProcedureReturn : EndIf
+  RemoveWindowTimer(#Fenster, 15)
+  If WindowHeight(#Fenster) <> RastRuheH And (MacHoehePlatz(#Fenster, 1) > 0 Or MacHoehePlatz(#Fenster, 2) > 0)      ; bildschirmhoch gezogen: so lassen
+    FensterEinrasten(RastKante)
+  EndIf
+  RastZieht = #False : RastRuheH = WindowHeight(#Fenster)
+EndProcedure
+
 Procedure GroesseGeaendert()
+  If MacZieht(#Fenster) And MacMausGedrueckt()
+    If Not RastZieht : RastZieht = #True : AddWindowTimer(#Fenster, 15, 40) : EndIf
+    RastKante = MacZiehKante(#Fenster)
+  ElseIf Not RastZieht : RastRuheH = WindowHeight(#Fenster) : EndIf
   Anordnen()
   SichHinweisZeigen()                                       ; schmales Fenster: kürzerer Text
 EndProcedure
@@ -1131,7 +1175,8 @@ Procedure ThemaAnwenden()
   SetWindowColor(#Fenster, Farbe\Fenster)
   MacFensterFaerben(#Fenster, Farbe\Fenster)
   MacGadgetFaerben(#G_ListeL, Farbe\Liste) : MacGadgetFaerben(#G_ListeR, Farbe\Liste) : MacGadgetFaerben(#G_ListeM, Farbe\Liste)
-  MacGadgetFaerben(#G_Griff2, Farbe\Fenster)
+  MacGadgetFaerben(#G_Griff2, Farbe\Fenster) : MacGadgetFaerben(#G_FilterRahmen, Farbe\Fenster)
+  SetGadgetColor(#G_Filter, #PB_Gadget_BackColor, Farbe\Liste) : SetGadgetColor(#G_Filter, #PB_Gadget_FrontColor, Farbe\Text) : FilterRahmenMalen()
   MacGadgetFaerben(#G_Leiste, Farbe\Leiste) : MacGadgetFaerben(#G_LeisteGriff, Farbe\Fenster) : MacGadgetFaerben(#G_Griff, Farbe\Fenster)
   MacGadgetFaerben(#G_TitelFortschritt, Farbe\KopfAktiv) : MacGadgetFaerben(#G_Last, IIfI(Bool(#PB_Compiler_OS = #PB_OS_MacOS), Farbe\Flaeche, Farbe\Fenster))
   SetGadgetColor(#G_Frei, #PB_Gadget_FrontColor, Farbe\TextGedimmt)
@@ -1146,6 +1191,7 @@ Procedure ThemaAnwenden()
   VsThema()
   WzThema()
   BrThema()
+  InThema()
   TitelPilleZeichnen(#True)
   LastTakt()
 EndProcedure
@@ -1174,6 +1220,7 @@ Procedure EinstFensterOeffnen()
     EinstLiveHandler = 0
     If altAuto <> Einst\AutoAnordnung : ManuellAnordnung = -1 : EndIf
     ThemaAnwenden()
+    If Not Einst\FilterFeld : FilterAlleZuruecksetzen() : If FilterFokus : FokusListe() : EndIf : EndIf      ; ohne Feld sähe man nicht, dass gefiltert ist
     LeisteBreiteAnpassen()
     Anordnen()
     OrteNeu()
@@ -1196,6 +1243,7 @@ Procedure EinstFensterOeffnen()
     MacJetztAnzeigen(#Fenster)
   EndIf
   DialogOffen = #False
+  InNachDialog()
 EndProcedure
 
 ; --- Menüs -----------------------------------------------------------------------------------------------------------
@@ -1505,6 +1553,7 @@ Procedure MenueEreignis(m.i)
     Case #MP_Umwandeln : AktionUmwandeln()
     Case #MP_Vergleichen : AktionVergleichen()
     Case #MP_SiNeu To #MP_SiWeg : SiMenue(m)
+    Case #MP_InOeffnen To #MP_InEinstellen : InMenue(m)
     Case #MP_Briefe To #MP_BrPapierkorb, #MP_BrSchrift To #MP_BrTab + 40 : BrMenue(m)
     Case #PB_Menu_Preferences, #MP_Einstellungen : EinstFensterOeffnen()
     Case #PB_Menu_About
@@ -2185,13 +2234,13 @@ Procedure SelbsttestRollen()
   PrintN("  MESSUNG Rollen (Bild je Trackpad-Schritt): " + StrD((ElapsedMilliseconds() - tz) / 100.0, 1) + " ms")
   ; Verschobenes Bild muss Pixel für Pixel dem voll gezeichneten gleichen – mit Marken, Cursor, Pfad- und Fußzeile
   Protected runde, falsch, *bild, gross, altP = LPfadzeile, altK = LKoepfe, altF = LFusszeile, akt = *l\Aktiv
-  For runde = 0 To 3
+  For runde = 0 To 7                                        ; ab 4: ganze Zeilen (Rastrad), der leere Rest unten darf nicht mitwandern
     LPfadzeile = Bool(runde & 1) : LKoepfe = LPfadzeile : LFusszeile = LPfadzeile : *l\Aktiv = Bool(runde & 2)
     *l\Cursor = 45 : ListeMarkSetzen(*l, 43, #True) : ListeMarkSetzen(*l, 60, #True)
     *l\Oben = 40 : *l\Versatz = 0 : *l\HoverZeile = -1 : ListeZeichnen(*l)
     For i = 1 To 40
       n = (i * 37) % 61 - 32
-      RadGerollt(v, n / 2.0, #True)                         ; bunt gemischte Schritte in beide Richtungen
+      If runde >= 4 : n = (i * 37) % 5 - 2 : RadGerollt(v, n, #False) : Else : RadGerollt(v, n / 2.0, #True) : EndIf      ; bunt gemischte Schritte in beide Richtungen
       If StartDrawing(CanvasOutput(#G_ListeL))
         gross = DrawingBufferPitch() * OutputHeight()
         *bild = AllocateMemory(gross) : CopyMemory(DrawingBuffer(), *bild, gross)
@@ -2205,7 +2254,7 @@ Procedure SelbsttestRollen()
     Next
   Next
   ClearMap(*l\Korb()) : LPfadzeile = altP : LKoepfe = altK : LFusszeile = altF : *l\Aktiv = akt
-  Pruefe(Bool(falsch = 0), "Rollen: verschobenes Bild = voll gezeichnetes Bild (160 Vergleiche, " + Str(falsch) + " abweichend)")
+  Pruefe(Bool(falsch = 0), "Rollen: verschobenes Bild = voll gezeichnetes Bild (320 Vergleiche, " + Str(falsch) + " abweichend)")
   ; Filter: vorbereitete Namen müssen auch nach dem Umsortieren zur richtigen Zeile gehören
   *l\Filter = "0007" : ListeSichtBauen(*l)
   n = *l\Anzahl
@@ -2294,6 +2343,56 @@ Procedure SelbsttestLeisteZug(von.s, nach.s, unten.i = #False)   ; zieht einen E
   If LeisteZiehEnde(@Leiste, @vor) : LeisteUmsortieren(vor\s) : EndIf
 EndProcedure
 
+; Keine angeschnittene Zeile, Höhe rastet ein, Filterfeld ausblendbar (1.3.1)
+Procedure.i SelbsttestLetzteZeile()                       ; Unterkante der letzten gezeigten Zeile der Seitenleiste in Punkten
+  Protected u = -1
+  ForEach Leiste\TrefferY()
+    If Leiste\Grenze < 0 Or Leiste\TrefferY() < Leiste\Grenze : u = Round((Leiste\TrefferY() + Leiste\ZeileH) / Leiste\S, #PB_Round_Up) : EndIf
+  Next
+  ProcedureReturn u
+EndProcedure
+
+Procedure SelbsttestRasten()
+  Protected NewList alteOrte.Ort(), i, h, fh = WindowHeight(#Fenster), schief, daneben, oben, unten, *l.Liste = @Seite(0), feld = Einst\FilterFeld, z
+  CopyList(OrteStand(), alteOrte())
+  For i = 1 To 30 : OrtHinzu(OrteStand(), "Probe " + Str(i), "/probe/" + Str(i), #Gruppe_Orte, #False) : Next
+  Leiste\Oben = 0 : OrteAnzeigen()
+  For i = 0 To 24                                         ; 25 verschiedene Fensterhöhen
+    ResizeWindow(#Fenster, #PB_Ignore, #PB_Ignore, #PB_Ignore, 620 + i) : Anordnen()
+    If SelbsttestLetzteZeile() > GadgetHeight(#G_Leiste) Or Leiste\Grenze < 0 Or LeisteTrefferBei(@Leiste, Leiste\Grenze + 2) <> -1 : schief + 1 : EndIf
+    h = WindowHeight(#Fenster) : FensterEinrasten(1)
+    If SelbsttestLetzteZeile() <> GadgetHeight(#G_Leiste) Or Abs(WindowHeight(#Fenster) - h) > 34 : daneben + 1 : EndIf
+  Next
+  Pruefe(Bool(schief = 0), "Seitenleiste: keine angeschnittene Zeile, darunter kein Treffer (25 Höhen, " + Str(schief) + " falsch)")
+  Pruefe(Bool(daneben = 0), "Fensterhöhe rastet auf ganze Zeilen ein (25 Höhen, " + Str(daneben) + " daneben)")
+  ResizeWindow(#Fenster, #PB_Ignore, #PB_Ignore, #PB_Ignore, 633) : Anordnen() : FensterEinrasten(1) : h = WindowHeight(#Fenster) : FensterEinrasten(1)
+  Pruefe(Bool(WindowHeight(#Fenster) = h), "eingerastet bleibt eingerastet")
+  FensterEinrasten(0) : FensterEinrasten(2)
+  Pruefe(Bool(WindowHeight(#Fenster) = h), "seitlich gezogen: Höhe bleibt")
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS               ; die nicht gezogene Kante steht still
+    Protected a.NSRect, b.NSRect
+    ResizeWindow(#Fenster, #PB_Ignore, #PB_Ignore, #PB_Ignore, h + 9) : Anordnen() : CocoaMessage(@a, WindowID(#Fenster), "frame") : FensterEinrasten(1) : CocoaMessage(@b, WindowID(#Fenster), "frame")
+    Pruefe(Bool(Abs(a\origin\y + a\size\height - b\origin\y - b\size\height) < 0.6 And a\size\height <> b\size\height), "unten gezogen: Oberkante bleibt stehen")
+    ResizeWindow(#Fenster, #PB_Ignore, #PB_Ignore, #PB_Ignore, h + 9) : Anordnen() : CocoaMessage(@a, WindowID(#Fenster), "frame") : FensterEinrasten(2) : CocoaMessage(@b, WindowID(#Fenster), "frame")
+    Pruefe(Bool(Abs(a\origin\y - b\origin\y) < 0.6 And a\size\height <> b\size\height), "oben gezogen: Unterkante bleibt stehen")
+    RastZieht = #True : RastKante = 1 : RastRuheH = 500 : ResizeWindow(#Fenster, #PB_Ignore, #PB_Ignore, #PB_Ignore, h + 9) : Anordnen() : RastTakt()
+    Pruefe(Bool(Not RastZieht And SelbsttestLetzteZeile() = GadgetHeight(#G_Leiste)), "nach dem Loslassen wird eingerastet")
+  CompilerEndIf
+  ; Dateiliste: unter der letzten ganzen Zeile ist leere Fläche
+  i = *l\Oben : z = *l\Versatz : *l\Oben = 0 : *l\Versatz = 0 : ListeZeichnen(*l)
+  h = *l\PfadH + *l\KopfH + ListeSichtZeilen(*l) * *l\ZeileH
+  If *l\Anzahl > ListeSichtZeilen(*l) And h + 2 < *l\Hoehe - *l\FussH
+    Pruefe(Bool(ListeZeileBei(*l, h + 1) >= *l\Anzahl And ListeZeileBei(*l, h - 2) = ListeSichtZeilen(*l) - 1), "Dateiliste: Rest unter der letzten ganzen Zeile gehört zu keiner Datei")
+  EndIf
+  *l\Oben = i : *l\Versatz = z : ListeZeichnen(*l)
+  ; Filterfeld aus: Platz geht an die Seitenleiste, Knopf „Werkzeuge“ rutscht mit
+  h = GadgetHeight(#G_Leiste) : oben = GadgetY(#G_WzKnopf) : Einst\FilterFeld = #False : Anordnen()
+  Pruefe(Bool(GadgetHeight(#G_Leiste) = h + #LeisteFilterH + 4 And GadgetY(#G_WzKnopf) = oben + #LeisteFilterH + 4), "Filterfeld ausgeblendet: Seitenleiste " + Str(GadgetHeight(#G_Leiste) - h) + " Punkte höher")
+  Einst\FilterFeld = #True : Anordnen()
+  Pruefe(Bool(GadgetHeight(#G_Leiste) = h And GadgetY(#G_FilterRahmen) >= GadgetY(#G_Leiste) + h And GadgetX(#G_Filter) > GadgetX(#G_FilterRahmen) + 20 And GadgetX(#G_Filter) + GadgetWidth(#G_Filter) < GadgetX(#G_FilterRahmen) + GadgetWidth(#G_FilterRahmen) - 20), "eingeblendet: Feld sitzt im Rahmen")
+  Einst\FilterFeld = feld : CopyList(alteOrte(), OrteStand()) : ResizeWindow(#Fenster, #PB_Ignore, #PB_Ignore, #PB_Ignore, fh) : OrteAnzeigen() : Anordnen()
+EndProcedure
+
 Procedure SelbsttestLeiste(d.s)
   Protected b, i, vor.String, *z.InfoZaehlung, t.s, NewList alteOrte.Ort(), NewList alteFav.Lesezeichen(), hoehe
   CopyList(OrteStand(), alteOrte()) : CopyList(Einst\Lesezeichen(), alteFav())
@@ -2337,6 +2436,7 @@ Procedure SelbsttestLeiste(d.s)
   Pruefe(Bool(*z And ElapsedMilliseconds() - i < 600), "Info schließen bricht die Zählung ab (" + Str(ElapsedMilliseconds() - i) + " ms)")
   CopyList(alteOrte(), OrteStand()) : CopyList(alteFav(), Einst\Lesezeichen()) : ClearList(Einst\OrteReihenfolge())
   OrteAnzeigen()
+  SelbsttestRasten()
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
     If GetEnvironmentVariable("SIMPLINC_PB_VORSCHAU_FOTO") <> "" : LeisteKlappen(#Gruppe_Laufwerke) : MacFensterFoto(#Fenster, GetEnvironmentVariable("SIMPLINC_PB_VORSCHAU_FOTO") + "-leiste.png") : LeisteKlappen(#Gruppe_Laufwerke) : EndIf
   CompilerEndIf
@@ -3160,6 +3260,17 @@ Procedure SelbsttestSichern(schritt.i, d.s)                   ; „Ordner sicher
       *ab\Abbrechen = #True : Pruefe(Bool(AktionKurztext(*ab) = "Wird abgebrochen …"), "nach dem Abbrechen steht das sofort da")
       AuftraegeFensterNachAbbruch(*ab) : Pruefe(Bool(IsWindow(#Fenster_Auftraege) <> 0), "das Fenster bleibt, bis der Auftrag wirklich zu Ende ist")
       *ab\Status = #St_Abgebrochen : AuftraegeFensterNachAbbruch(*ab) : Pruefe(Bool(IsWindow(#Fenster_Auftraege) = 0), "danach geht es von selbst zu")
+      ; Klick daneben schickt es in den Hintergrund
+      AuftraegeFensterOeffnen(#False)
+      Pruefe(Bool(Not AuftraegeDaneben(#Fenster, #G_ListeL, #PB_EventType_LeftButtonDown) And IsWindow(#Fenster_Auftraege)), "gerade erst geöffnet: derselbe Klick schließt es nicht")
+      AuftragAufUm - 1000
+      Pruefe(Bool(Not AuftraegeDaneben(#Fenster, #G_ListeL, #PB_EventType_MouseMove) And Not AuftraegeDaneben(#Fenster_Auftraege, #G_ACanvas, #PB_EventType_LeftButtonDown) And IsWindow(#Fenster_Auftraege)), "Maus bewegen oder Klick im Auftragsfenster: bleibt offen")
+      Pruefe(Bool(AuftraegeDaneben(#Fenster, #G_ListeL, #PB_EventType_LeftButtonDown) And Not IsWindow(#Fenster_Auftraege)), "Klick in die Dateiliste: ab in den Hintergrund")
+      AuftraegeUmschalten() : Pruefe(Bool(Not IsWindow(#Fenster_Auftraege)), "derselbe Klick auf „Aufträge“ holt es nicht gleich zurück")
+      AuftraegeUmschalten() : Pruefe(Bool(IsWindow(#Fenster_Auftraege)), "der nächste schon")
+      AuftragAufUm - 1000 : AuftragBleibt = #True
+      Pruefe(Bool(Not AuftraegeDaneben(#Fenster, #G_ListeL, #PB_EventType_LeftButtonDown) And IsWindow(#Fenster_Auftraege)), "wegen Problemen aufgegangen: bleibt stehen")
+      AuftraegeUmschalten() : Pruefe(Bool(Not IsWindow(#Fenster_Auftraege) And Not AuftragBleibt), "bis man es selbst schließt")
       FreeStructure(*ab)
       FirstElement(Einst\Sicherungen()) : id = Einst\Sicherungen()\Id
       Pruefe(Bool(Left(SiTipp(id), 5) = "✓ " + FormatDate("%dd.", Date())), "beim Darüberfahren steht, wann gesichert wurde: " + ReplaceString(SiTipp(id), #LF$, " | "))
@@ -3395,6 +3506,75 @@ Procedure SelbsttestWerkzeuge(schritt.i, d.s)
   EndSelect
 EndProcedure
 
+; Internet-Schnellwahl gegen den eigenen Testserver (tests/web_server.py, Adresse in SIMPLINC_PB_WEBPROBE)
+Procedure SelbsttestSeite(name.s, adresse.s) : AddElement(Einst\Webseiten()) : Einst\Webseiten()\Name = name : Einst\Webseiten()\Adresse = adresse : EndProcedure
+Procedure SelbsttestInternet(schritt.i, d.s)
+  Static phase, seit
+  Protected u.s = GetEnvironmentVariable("SIMPLINC_PB_WEBPROBE"), n, t.s, da, ja, ziel.s
+  If phase < 0 Or u = "" : If schritt = 1 And u = "" : PrintN("  übersprungen: Internetseiten (kein Testserver)") : EndIf : ProcedureReturn : EndIf
+  If InOffen() : InTakt() : EndIf
+  ziel = StringField("|Startseite|Seite zwei|Startseite|Startseite|Startseite||||Startseite", phase + 1, "|") : da = Bool(ziel = "" Or (InStand\Titel = ziel And Not InStand\Laedt))
+  If phase = 6 : da = InLeer : EndIf
+  If phase = 10 : da = Bool(InRestAb = 0) : EndIf
+  If Not da
+    seit + 1 : If seit > 25 : Pruefe(#False, "Internet: Schritt " + Str(phase) + " kommt nicht an (" + InStand\Titel + " " + InFehler() + ")") : phase = -1 : InSchliessen() : ClearList(Einst\Webseiten()) : EndIf
+    ProcedureReturn
+  EndIf
+  seit = 0 : phase + 1
+  Select phase
+    Case 1
+      InNurMerken = #True : Einst\InternetFenster = #False
+      SelbsttestSeite("Nachrichten", u + "/") : SelbsttestSeite("", u + "/zwei") : SelbsttestSeite("Kaputt", "127.0.0.1:59998")
+      WzOeffnen(#Wz_Liste) : WzZeichnen()
+      ForEach WzHaupt\Feld() : If WzHaupt\Feld()\Aktion = #WzA_Seite : n + 1 : EndIf : Next
+      Pruefe(Bool(n = 3 And InSeiteName(1) = "127.0.0.1"), "drei Seiten in der Werkzeugleiste, ohne Namen steht dort der Rechner")
+      WzAktionAusfuehren(@WzHaupt, #WzA_Seite, "0")
+    Case 2
+      ja = WaHatFokus()
+      Pruefe(Bool(InImHaupt() And HauptBelegt() And ja And GadgetWidth(InFlaeche) > 300), "Seite steht über den Dateifenstern und hat die Tastatur")
+      n = Bool(VerdecktSperre(#MP_Suchen) And VerdecktSperre(#MP_Umwandeln) And VerdecktSperre(#MP_VorDrucken) And VerdecktSperre(#MP_Papierkorb) And VerdecktSperre(#MP_Kopieren) And VerdecktSperre(#MP_FilterReturn))
+      Pruefe(Bool(n And Not VerdecktSperre(#MP_Einstellungen) And Not VerdecktSperre(#MP_InSeite) And InImHaupt()), "Dateiaktionen sind gesperrt, solange die Listen verdeckt sind")
+      SelbsttestVsFoto(40, #Fenster)
+      InKnopfDruecken(#In_Browser) : Pruefe(Bool(InGemerkt = u + "/"), "„Im Browser“ gibt die gezeigte Adresse weiter: " + InGemerkt)
+      InKnopfDruecken(#In_Seite1)
+    Case 3
+      Pruefe(Bool(InNr = 1 And InKnopfAn(#In_Zurueck) And WindowWidth(#Fenster) > 0), "Knopf im Kopf wechselt die Seite")
+      InKnopfDruecken(#In_Zurueck)
+    Case 4
+      Pruefe(Bool(InNr = 0), "nach „Zurück“ ist wieder der erste Knopf hervorgehoben")
+      InKnopfDruecken(#In_Fenster)
+      Pruefe(Bool(InArt = 2 And IsWindow(#Fenster_Internet) And Not HauptBelegt() And GadgetWidth(#G_ListeL) > 50 And InStand\Titel = "Startseite" And InKnopfAn(#In_Vor)), "eigenes Fenster: Seite zieht um, ohne neu zu laden, die Dateien sind wieder da")
+    Case 5
+      SelbsttestVsFoto(41, #Fenster_Internet)
+      InKnopfDruecken(#In_Fenster) : Pruefe(Bool(InImHaupt() And Not IsWindow(#Fenster_Internet) And InStand\Titel = "Startseite" And InKnopfAn(#In_Vor)), "und wieder zurück ins Hauptfenster")
+    Case 6
+      InKnopfDruecken(#In_Seite2)
+    Case 7
+      t = InFehler() : Pruefe(Bool(t <> "" And InAdresse() = "http://127.0.0.1:59998/"), "nicht erreichbar: Grund und Adresse statt leerer Fläche (" + t + " " + InAdresse() + ")")
+      SelbsttestVsFoto(42, #Fenster)
+      CompilerIf #PB_Compiler_OS = #PB_OS_MacOS : n = Bool(CocoaMessage(0, WindowID(#Fenster), "firstResponder") = GadgetID(#G_InLeer)) : CompilerElse : n = Bool(GetActiveGadget() = #G_InLeer) : CompilerEndIf
+      Pruefe(n, "steht nur ein Hinweis da, gehen Tasten nicht an die verdeckte Liste")
+      InKnopfDruecken(#In_Zurueck) : InTakt() : Pruefe(Bool(InLeer = #False And InStand\Titel = "Startseite"), "Zurück führt zur Seite davor")
+      Pruefe(Bool(VerdecktSperre(#MP_Aktualisieren) And InArt = 1), "Aktualisieren gilt der Seite, nicht den verdeckten Listen")
+      BrOeffnen() : Pruefe(Bool(InArt = 0 And WaSicht = 0 And BrImHaupt() And VerdecktSperre(#MP_Umwandeln)), "ein Brief löst die Seite ab, auch dort sind Dateiaktionen gesperrt")
+    Case 8
+      BrGeaendert = #False : BrSchliessen() : WzOeffnen(#Wz_Liste)
+      ResizeWindow(#Fenster, #PB_Ignore, #PB_Ignore, 700, 620) : Anordnen()
+    Case 9
+      InOeffnen(0)
+    Case 10
+      Pruefe(Bool(InKurz And InF(#In_Zu)\X + InF(#In_Zu)\B <= GadgetWidth(#G_InKopf) And InF(#In_Seite2)\X + InF(#In_Seite2)\B <= GadgetWidth(#G_InKopf)), "schmales Fenster: alle Knöpfe bleiben erreichbar")
+      SelbsttestVsFoto(43, #Fenster)
+      InSchliessen() : ResizeWindow(#Fenster, #PB_Ignore, #PB_Ignore, 1100, 700) : Anordnen()
+      Pruefe(Bool(InArt = 0 And WaSicht = 0 And Not HauptBelegt() And GadgetWidth(#G_ListeL) > 50), "Schließen gibt die Seite frei, die Dateien sind wieder da")
+      Pruefe(Bool(InRestAb > 0), "der letzte Rest von WebKit ist zum Beenden vorgemerkt")
+    Case 11
+      CompilerIf #PB_Compiler_OS = #PB_OS_MacOS : n = Bool(WaVorrat Or WaSpeicher) : CompilerElse : n = Bool(WaUmgebung <> 0) : CompilerEndIf
+      Pruefe(Bool(n = 0 And WaSicht = 0), "eine Sekunde später läuft nichts mehr im Hintergrund")
+      ClearList(Einst\Webseiten()) : WzSchliessen() : phase = -1
+  EndSelect
+EndProcedure
+
 Procedure SelbsttestWeiter()
   Protected *l.Liste = @Seite(0), i, n, *a.Auftrag, d.s = SelbsttestOrdner
   Protected NewList q.s()
@@ -3611,8 +3791,10 @@ Procedure SelbsttestWeiter()
       If ProgramParameter(2) <> "--zeigen" And ProgramParameter(3) <> "--dialoge" : SelbsttestVergleichen(SelbsttestSchritt - 246, d) : EndIf
     Case 277 To 306
       If ProgramParameter(2) <> "--zeigen" And ProgramParameter(3) <> "--dialoge" : If SelbsttestSchritt % 2 : SelbsttestSichern((SelbsttestSchritt - 275) / 2, d) : EndIf : EndIf
+    Case 307 To 366
+      If ProgramParameter(2) <> "--zeigen" And ProgramParameter(3) <> "--dialoge" : SelbsttestInternet(SelbsttestSchritt - 306, d) : EndIf
     Default
-      If SelbsttestSchritt >= IIfI(Bool(ProgramParameter(2) = "--zeigen"), 400, 307)
+      If SelbsttestSchritt >= IIfI(Bool(ProgramParameter(2) = "--zeigen"), 400, 367)
         PrintN(IIfS(Bool(SelbsttestFehler = 0), "SELBSTTEST BESTANDEN", "SELBSTTEST: " + Str(SelbsttestFehler) + " Fehler"))
         Beenden = #True
       EndIf
@@ -3672,10 +3854,11 @@ Procedure Starten()
 
   CanvasGadget(#G_Leiste, 0, 0, 10, 10)
   CanvasGadget(#G_LeisteGriff, 0, 0, 5, 10)
-  StringGadget(#G_Filter, 0, 0, 10, 10, "")
+  CanvasGadget(#G_FilterRahmen, 0, 0, 10, 10)
+  StringGadget(#G_Filter, 0, 0, 10, 10, "", #PB_String_BorderLess)
   SetGadgetAttribute(#G_Filter, #PB_String_MaximumLength, 200)
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
-    CocoaMessage(0, GadgetID(#G_Filter), "setPlaceholderString:$", @"Filter …")
+    CocoaMessage(0, GadgetID(#G_Filter), "setPlaceholderString:$", @"Filter …") : CocoaMessage(0, GadgetID(#G_Filter), "setFocusRingType:", 1)      ; den Fokus zeigt der Rahmen
   CompilerElse
     LinFeldHinweis(GadgetID(#G_Filter), "Filter …")
   CompilerEndIf
@@ -3746,6 +3929,7 @@ Procedure Starten()
     MenuItem(#MP_Werkzeuge, "Werkzeugleiste ein/aus")
     MenuItem(#MP_Rechner, "Taschenrechner im eigenen Fenster")
     MenuItem(#MP_Briefe, "Briefe und Notizen")
+    MenuItem(#MP_InOeffnen, "Internetseiten")
     MenuItem(#MP_Umwandeln, "Bilder und Videos umwandeln …")
     MenuItem(#MP_Vergleichen, "Ordner vergleichen …")
     MenuItem(#MP_SiNeu, "Ordner sichern: neuer Job …")
@@ -3755,6 +3939,7 @@ Procedure Starten()
     MenuItem(#MP_VorDrucken, "Drucken …" + #TAB$ + IIfS(Bool(#PB_Compiler_OS = #PB_OS_MacOS), "Cmd+P", "Ctrl+P"))
   EndIf
   TfBearbeitenMenue() : BrPdfAufraeumen()
+  WaFluechtig = Bool(GetEnvironmentVariable("SIMPLINC_PB_CONFIG_DIR") <> "")      ; Proben hinterlassen keine Cookies
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
     AddKeyboardShortcut(#Fenster, #PB_Shortcut_Command | #PB_Shortcut_F, #MP_Suchen)
     AddKeyboardShortcut(#Fenster, #PB_Shortcut_Command | #PB_Shortcut_L, #MP_PfadEingabeOeffnen)
@@ -3834,7 +4019,7 @@ EndProcedure
 
 Procedure Ende()
   VsMerken()
-  BrEnde()
+  BrEnde() : InEnde()
   Speichern()
   LeserAnhalten(2000)
   ArcAufraeumen()
@@ -3881,6 +4066,7 @@ Procedure Verarbeite(ev.i)
         Case #Fenster_Vorschau : VsSchliessen()
         Case #Fenster_Rechner : WzRechnerSchliessen()
         Case #Fenster_Briefe : If Not DialogOffen : BrSchliessen() : EndIf
+        Case #Fenster_Internet : If Not DialogOffen : InSchliessen() : EndIf
         Case #Fenster : If Not DialogOffen : Beenden = #True : EndIf
       EndSelect
     Case #PB_Event_SizeWindow
@@ -3889,7 +4075,7 @@ Procedure Verarbeite(ev.i)
     Case #PB_Event_MoveWindow
       If EventWindow() = #Fenster : AddWindowTimer(#Fenster, 9, 100) : EndIf    ; nach dem Loslassen: anderer Monitor?
     Case #PB_Event_Menu
-      If Not DialogOffen And Not BrKuerzel(EventMenu()) : MenueEreignis(EventMenu()) : EndIf
+      If Not DialogOffen And Not BrKuerzel(EventMenu()) And Not VerdecktSperre(EventMenu()) : MenueEreignis(EventMenu()) : EndIf
     Case #PB_Event_Timer
       If EventWindow() = #Fenster_Auftraege
         AuftraegeFuellen() : AktionTitel()
@@ -3903,8 +4089,12 @@ Procedure Verarbeite(ev.i)
         SchirmTakt()
       ElseIf EventTimer() = 8
         LeisteGriffTakt()
+      ElseIf EventTimer() = 15
+        RastTakt()
       ElseIf EventTimer() = 13
         BrEntwurfSichern()
+      ElseIf EventTimer() = #In_Zeitgeber
+        InTakt()
       ElseIf EventTimer() = 12
         SucheTakt()
       ElseIf EventTimer() = 11
@@ -4001,6 +4191,9 @@ Procedure Verarbeite(ev.i)
       If EventWindow() = #Fenster And Not Selbsttest And Not DialogOffen
         OrteNeu()
       EndIf
+      If Not DialogOffen And EventWindow() <> #Fenster_Auftraege And IsWindow(#Fenster_Auftraege)
+        If MacKlickNeben(#Fenster_Auftraege) : AuftraegeDaneben(EventWindow(), -1, #PB_EventType_LeftButtonDown) : EndIf
+      EndIf
     Case #Ereignis_OrdnerGelesen
       If EventData()
         OrdnerGelesen(EventData())
@@ -4053,8 +4246,9 @@ Procedure Verarbeite(ev.i)
       EndIf
     Case #PB_Event_Gadget
       If DialogOffen : ProcedureReturn : EndIf
-      g = EventGadget() : typ = EventType()
-      Select EventWindow()
+      g = EventGadget() : typ = EventType() : Protected quelle = EventWindow()
+      AuftraegeDaneben(quelle, g, typ)
+      Select quelle
         Case #Fenster_Auftraege
           Select g
             Case #G_ACanvas : AuftraegeCanvasEreignis(typ)
@@ -4071,6 +4265,8 @@ Procedure Verarbeite(ev.i)
           If g = #G_RechnerFenster : WzEreignis(@WzRechner, typ) : EndIf
         Case #Fenster_Briefe
           BrEreignis(g, typ)
+        Case #Fenster_Internet
+          InEreignis(g, typ)
         Case #Fenster_Vorschau
           If g = #G_VCanvas : VsEreignis(typ) : EndIf
         Default
@@ -4083,6 +4279,7 @@ Procedure Verarbeite(ev.i)
             Case #G_ListeM : ListenEreignis(2, typ)
             Case #G_VCanvas : VsEreignis(typ)
             Case #G_BrKopf To #G_BrBlatt : BrEreignis(g, typ)
+            Case #G_InKopf : InEreignis(g, typ)
             Case #G_Griff, #G_Griff2
               If Not GriffZiehen : GriffNr = Bool(g = #G_Griff2) : EndIf
               GriffEreignis(typ)
@@ -4091,6 +4288,7 @@ Procedure Verarbeite(ev.i)
               Select LeisteEreignis(@Leiste, #Fenster, typ)
                 Case #LSA_Oeffnen
                   If Leiste\KlickPfad <> "" And BrImHaupt() And Not BrSchliessen() : ProcedureReturn : EndIf
+                  If Leiste\KlickPfad <> "" And InImHaupt() : InSchliessen() : EndIf
                   If Leiste\KlickPfad <> "" And VsAlle() : VsSchliessen() : EndIf
                   If Leiste\KlickPfad <> "" : Gehe(Aktiv, Leiste\KlickPfad) : FokusListe() : EndIf
                 Case #LSA_Auswerfen : AuswerfenStarten(Leiste\KlickPfad, PfadName(Leiste\KlickPfad))
@@ -4102,6 +4300,8 @@ Procedure Verarbeite(ev.i)
               EndSelect
             Case #G_Filter
               FilterEreignis(typ)
+            Case #G_FilterRahmen
+              FilterRahmenKlick(typ)
             Case #G_Anfang : Seite(Aktiv)\Cursor = 0 : ListeCursorZeigen(@Seite(Aktiv)) : ListeZeichnen(@Seite(Aktiv))
             Case #G_Ende : Seite(Aktiv)\Cursor = MaxI(0, Seite(Aktiv)\Anzahl - 1) : ListeCursorZeigen(@Seite(Aktiv)) : ListeZeichnen(@Seite(Aktiv))
             Case #G_Stern : SterneMenue()
@@ -4114,7 +4314,7 @@ Procedure Verarbeite(ev.i)
             Case #G_Papierkorb : AktionAuftrag(#Art_Papierkorb)
             Case #G_Umwandeln : AktionUmwandeln()
             Case #G_Stop : AktionStopp()
-            Case #G_Auftraege : AuftraegeFensterOeffnen()
+            Case #G_Auftraege : AuftraegeUmschalten()
             Case #G_Info : AktionInfo()
             Case #G_Editor : AktionEditor()
             Case #G_NeuOrdner : AktionNeuerOrdner()

@@ -56,6 +56,7 @@ Enumeration EinstDialogGadgets 700
   #EI_OrdnerGroessen
   #EI_ArchivOrdner
   #EI_LeisteAuto
+  #EI_FilterFeld
   #EI_Suche
   #EI_Werkzeuge
   #EI_LastAnzeige
@@ -67,6 +68,15 @@ Enumeration EinstDialogGadgets 700
   #EI_SicherGrenze
   #EI_ZugriffZeigen
   #EI_ZugriffWeg
+  #EI_Web1Name               ; Name und Adresse im Wechsel
+  #EI_Web1Adresse
+  #EI_Web2Name
+  #EI_Web2Adresse
+  #EI_Web3Name
+  #EI_Web3Adresse
+  #EI_WebFenster
+  #EI_WebCookies
+  #EI_WebLoeschen
   ; Knöpfe
   #EI_Abbrechen
   #EI_Speichern
@@ -81,6 +91,9 @@ EndEnumeration
 
 Prototype EinstVorschauProto(*e.Einstellungen)
 Global EinstLiveHandler.EinstVorschauProto
+Global EinstWebGeloescht.i                                    ; „Cookies löschen“ gedrückt, das Hauptprogramm räumt danach auf (InNachDialog)
+Global EinstStartReiter.i                                     ; mit welchem Reiter der Dialog aufgeht, gilt einmal
+#EinstReiterInternet = 5
 
 ; Layout des Reiters, der gerade gebaut wird (x/Breite der Gruppenrahmen, aktuelle Zeile, laufende Gruppe)
 Global ED_x.i, ED_b.i, ED_Y.i, ED_Top.i, ED_Rahmen.i, ED_Mess.i, ED_SchriftenGeladen.i
@@ -88,7 +101,7 @@ Global ED_x.i, ED_b.i, ED_Y.i, ED_Top.i, ED_Rahmen.i, ED_Mess.i, ED_SchriftenGel
 CompilerIf #PB_Compiler_OS = #PB_OS_MacOS             ; so breit, dass alle Reiter ohne Pfeile nebeneinander passen
   #ED_FensterB = 640
 CompilerElse
-  #ED_FensterB = 800
+  #ED_FensterB = 890
 CompilerEndIf
 
 ; --- kleine Helfer -----------------------------------------------------------------------------------------------------
@@ -580,11 +593,12 @@ Procedure EinstSeiteLeiste(*k.Einstellungen)
   EinstGruppeEnde()
 
   EinstGruppe("Schnellfilter")
+  EinstKasten(#EI_FilterFeld, "Filterfeld unten in der Seitenleiste anzeigen", *k\FilterFeld, "Aus: Laufwerke, Orte und Favoriten bekommen den Platz.")
   EinstAuswahl(#EI_Filter, "Verhalten", "Bis zum Ordnerwechsel behalten: Der Schnellfilter bleibt stehen, wenn du kurz ins andere Dateifenster oder in eine andere App wechselst — erst ein anderer Ordner leert ihn." + #LF$ + "Beim Verlassen zurücksetzen: Ordnerwechsel, Klick ins andere Dateifenster oder Wechsel in eine andere App leeren ihn." + #LF$ + "Ein aktiver Filter steht immer als Hinweis im Dateifenster.")
   AddGadgetItem(#EI_Filter, -1, "Bis zum Ordnerwechsel behalten")
   AddGadgetItem(#EI_Filter, -1, "Beim Verlassen zurücksetzen")
   SetGadgetState(#EI_Filter, IIfI(Bool(*k\FilterModus = "leave"), 1, 0))
-  EinstHinweis("Filterfeld unten in der Seitenleiste: tippen filtert das aktive Fenster, frühere Filter erscheinen grau (Return oder → übernimmt), Esc leert.")
+  EinstHinweis("Tippen filtert das aktive Fenster, frühere Filter erscheinen grau (Return oder → übernimmt), Esc leert.")
   EinstGruppeEnde()
 EndProcedure
 
@@ -620,6 +634,60 @@ Procedure EinstSeiteKopieren(*k.Einstellungen)
   EinstKasten(#EI_Protokoll, "Fehlerprotokoll schreiben (höchstens 5 Tage)", *k\Fehlerprotokoll, "Nur lokale Fehler, keine Dateiinhalte.")
   EinstFeld(#EI_ProtokollOrdner, "Protokollordner", ordner, "", ordner, #True)
   EinstGruppeEnde()
+EndProcedure
+
+Procedure EinstSeiteInternet(*k.Einstellungen)
+  Protected i, n.s, a.s, x = ED_x + 14 + #ED_LabelB, b = ED_b - 28 - #ED_LabelB
+  EinstGruppe("Deine Seiten")
+  EinstHinweis("Bis zu drei Seiten, zum Beispiel Nachrichten oder Wetter. Sie stehen in der Werkzeugleiste unter „Internet“.")
+  TextGadget(#PB_Any, x + 2, ED_Y, 126, 18, "Name") : TextGadget(#PB_Any, x + 140, ED_Y, b - 142, 18, "Adresse, zum Beispiel tagesschau.de")
+  ED_Y + 22
+  For i = 0 To 2
+    n = "" : a = "" : If SelectElement(*k\Webseiten(), i) : n = *k\Webseiten()\Name : a = *k\Webseiten()\Adresse : EndIf
+    EinstBeschriftung("Seite " + Str(i + 1), 24)
+    StringGadget(#EI_Web1Name + 2 * i, x, ED_Y, 130, 24, n)
+    StringGadget(#EI_Web1Adresse + 2 * i, x + 138, ED_Y, b - 138, 24, a)
+    ED_Y + 34
+  Next
+  EinstHinweis("Ohne Namen steht dort die Adresse. Eine Zeile leeren entfernt die Seite.")
+  EinstGruppeEnde()
+  EinstGruppe("Anzeige")
+  EinstKasten(#EI_WebFenster, "Seiten in einem eigenen Fenster öffnen", *k\InternetFenster, "Aus: Die Seite steht über den Dateifenstern, ✕ bringt dich zurück. Umschalten geht auch oben in der Seite.")
+  EinstGruppeEnde()
+  EinstGruppe("Cookies")
+  EinstKasten(#EI_WebCookies, "Cookie-Hinweise automatisch annehmen", *k\InternetCookies, "Gilt ab dem nächsten Öffnen einer Seite. Klappt nicht auf jeder Seite, dann selbst klicken.")
+  EinstHinweis("Klickt für dich auf „Akzeptieren“, nie auf Kauf oder Abo. Du stimmst damit auch Werbung und Tracking zu.")
+  EinstHinweis("Cookies bleiben gespeichert, sonst fragt jede Seite jedes Mal neu.")
+  ButtonGadget(#EI_WebLoeschen, ED_x + 14, ED_Y, 290, 28, "Cookies und Zwischenspeicher löschen")
+  ED_Y + 38
+  EinstGruppeEnde()
+EndProcedure
+
+; Stimmen die Adressen? "" = ja, sonst der Satz für die Meldung
+Procedure.s EinstSeitenFehler()
+  Protected i, n.s, a.s
+  For i = 0 To 2
+    n = Trim(GetGadgetText(#EI_Web1Name + 2 * i)) : a = Trim(GetGadgetText(#EI_Web1Adresse + 2 * i))
+    If a = "" And n <> "" : ProcedureReturn "Zu Seite " + Str(i + 1) + " „" + n + "“ fehlt die Adresse." : EndIf
+    If a <> "" And SeAdresse(a) = "" : ProcedureReturn "Die Adresse von Seite " + Str(i + 1) + " stimmt nicht: „" + a + "“. Richtig ist zum Beispiel „tagesschau.de“." : EndIf
+  Next
+  ProcedureReturn ""
+EndProcedure
+Procedure.i EinstSeitenPruefen()                              ; #False: Dialog bleibt offen
+  Protected t.s = EinstSeitenFehler()
+  If t = "" : ProcedureReturn #True : EndIf
+  SetGadgetState(#EI_Reiter, #EinstReiterInternet)
+  MessageRequester("Internet", t, #PB_MessageRequester_Warning)
+  ProcedureReturn #False
+EndProcedure
+Procedure.i EinstSeitenGleich(*a.Einstellungen, *b.Einstellungen)
+  If ListSize(*a\Webseiten()) <> ListSize(*b\Webseiten()) : ProcedureReturn #False : EndIf
+  ResetList(*b\Webseiten())
+  ForEach *a\Webseiten()
+    NextElement(*b\Webseiten())
+    If *a\Webseiten()\Name <> *b\Webseiten()\Name Or *a\Webseiten()\Adresse <> *b\Webseiten()\Adresse : ProcedureReturn #False : EndIf
+  Next
+  ProcedureReturn #True
 EndProcedure
 
 Procedure EinstSeiteLeistung(*k.Einstellungen)
@@ -729,12 +797,20 @@ Procedure EinstDialogLesen(*k.Einstellungen)
   *k\FensterDeutlich = Bool(GetGadgetState(#EI_Deutlich) <> 0)
   *k\VorschauFenster = ClampI(GetGadgetState(#EI_VorschauOrt), 0, 2)
   *k\KnopfGroesse = StringField("small|large|auto", ClampI(GetGadgetState(#EI_Knoepfe), 0, 2) + 1, "|")
+  *k\FilterFeld = Bool(GetGadgetState(#EI_FilterFeld) <> 0)
   *k\LeisteAuto = Bool(GetGadgetState(#EI_LeisteAuto) <> 0)
   *k\Suche = Bool(GetGadgetState(#EI_Suche) <> 0)
   *k\Werkzeuge = Bool(GetGadgetState(#EI_Werkzeuge) <> 0)
   *k\LastAnzeige = Bool(GetGadgetState(#EI_LastAnzeige) <> 0)
   *k\UwKnopf = Bool(GetGadgetState(#EI_UwKnopf) <> 0)
   *k\SicherGrenze = 5 * (ClampI(GetGadgetState(#EI_SicherGrenze), 0, 4) + 1)
+  *k\InternetCookies = Bool(GetGadgetState(#EI_WebCookies) <> 0)
+  *k\InternetFenster = Bool(GetGadgetState(#EI_WebFenster) <> 0)
+  Protected i
+  ClearList(*k\Webseiten())
+  For i = 0 To 2
+    If Trim(GetGadgetText(#EI_Web1Adresse + 2 * i)) <> "" : AddElement(*k\Webseiten()) : *k\Webseiten()\Name = Trim(GetGadgetText(#EI_Web1Name + 2 * i)) : *k\Webseiten()\Adresse = Trim(GetGadgetText(#EI_Web1Adresse + 2 * i)) : EndIf
+  Next
   *k\ZeigeMittelsteg = Bool(GetGadgetState(#EI_Mittelsteg) <> 0)
   *k\FensterAnzahl = GetGadgetState(#EI_Anzahl) + 1
   If *k\FensterAnzahl < 1 Or *k\FensterAnzahl > 3 : *k\FensterAnzahl = 2 : EndIf
@@ -784,9 +860,10 @@ Procedure EinstDialogUebernehmen(*von.Einstellungen, *nach.Einstellungen)
   *nach\FensterDeutlich = *von\FensterDeutlich
   *nach\VorschauFenster = *von\VorschauFenster
   *nach\KnopfGroesse = *von\KnopfGroesse
-  *nach\LeisteAuto = *von\LeisteAuto : *nach\Suche = *von\Suche
+  *nach\FilterFeld = *von\FilterFeld : *nach\LeisteAuto = *von\LeisteAuto : *nach\Suche = *von\Suche
   *nach\Werkzeuge = *von\Werkzeuge : *nach\LastAnzeige = *von\LastAnzeige : *nach\UwKnopf = *von\UwKnopf : *nach\SicherGrenze = *von\SicherGrenze
   *nach\ZeigeMittelsteg = *von\ZeigeMittelsteg
+  *nach\InternetCookies = *von\InternetCookies : *nach\InternetFenster = *von\InternetFenster : CopyList(*von\Webseiten(), *nach\Webseiten())
   *nach\FensterAnzahl = *von\FensterAnzahl
   *nach\ZeigeSpaltenkoepfe = *von\ZeigeSpaltenkoepfe
   *nach\ZeigeSeitenleiste = *von\ZeigeSeitenleiste
@@ -829,9 +906,10 @@ Procedure.i EinstDialogGeaendert(*a.Einstellungen, *b.Einstellungen)
   If Bool(*a\FensterDeutlich <> 0) <> Bool(*b\FensterDeutlich <> 0) : ProcedureReturn #True : EndIf
   If *a\VorschauFenster <> *b\VorschauFenster : ProcedureReturn #True : EndIf
   If *a\KnopfGroesse <> *b\KnopfGroesse : ProcedureReturn #True : EndIf
-  If Bool(*a\LeisteAuto <> 0) <> Bool(*b\LeisteAuto <> 0) Or Bool(*a\Suche <> 0) <> Bool(*b\Suche <> 0) : ProcedureReturn #True : EndIf
+  If Bool(*a\FilterFeld <> 0) <> Bool(*b\FilterFeld <> 0) Or Bool(*a\LeisteAuto <> 0) <> Bool(*b\LeisteAuto <> 0) Or Bool(*a\Suche <> 0) <> Bool(*b\Suche <> 0) : ProcedureReturn #True : EndIf
   If Bool(*a\ZeigeMittelsteg <> 0) <> Bool(*b\ZeigeMittelsteg <> 0) : ProcedureReturn #True : EndIf
   If *a\SicherGrenze <> *b\SicherGrenze : ProcedureReturn #True : EndIf
+  If Bool(*a\InternetFenster <> 0) <> Bool(*b\InternetFenster <> 0) Or Bool(*a\InternetCookies <> 0) <> Bool(*b\InternetCookies <> 0) Or Not EinstSeitenGleich(*a, *b) : ProcedureReturn #True : EndIf
   If Bool(*a\UwKnopf <> 0) <> Bool(*b\UwKnopf <> 0) : ProcedureReturn #True : EndIf
   If Bool(*a\Werkzeuge <> 0) <> Bool(*b\Werkzeuge <> 0) Or Bool(*a\LastAnzeige <> 0) <> Bool(*b\LastAnzeige <> 0) : ProcedureReturn #True : EndIf
   If *a\FensterAnzahl <> *b\FensterAnzahl : ProcedureReturn #True : EndIf
@@ -923,8 +1001,8 @@ EndProcedure
 Procedure.i EinstDialog(*e.Einstellungen)
   Protected k.Einstellungen, altKopie.Einstellungen, startStand.Einstellungen, letzteVorschau.Einstellungen
   Protected datei.s, g, wahl, ergebnis = #False, seite, iw, ih, chrome, panelH, hoehenMax, winH
-  Protected sicht.AnoRahmen, hoch, platz = 780, rollen, Dim rolle.i(6)
-  Protected Dim seitenH.i(6)
+  Protected sicht.AnoRahmen, hoch, platz = 780, rollen, Dim rolle.i(7)
+  Protected Dim seitenH.i(7)
   CopyStructure(*e, @altKopie, Einstellungen)
   CopyStructure(*e, @k, Einstellungen)
   ED_SchriftenGeladen = #False
@@ -938,8 +1016,8 @@ Procedure.i EinstDialog(*e.Einstellungen)
   ED_Mess = TextGadget(#PB_Any, -3000, -3000, 20, 20, "")          ; Messgadget außerhalb des sichtbaren Bereichs
   PanelGadget(#EI_Reiter, 18, 16, #ED_FensterB - 36, 640)
 
-  For seite = 0 To 6
-    AddGadgetItem(#EI_Reiter, -1, StringField("Aussehen|Fenster|Dateiliste|Seitenleiste|Werkzeuge|Leistung|Programme", seite + 1, "|"))
+  For seite = 0 To 7
+    AddGadgetItem(#EI_Reiter, -1, StringField("Aussehen|Fenster|Dateiliste|Seitenleiste|Werkzeuge|Internet|Leistung|Programme", seite + 1, "|"))
     iw = GetGadgetAttribute(#EI_Reiter, #PB_Panel_ItemWidth)
     ih = GetGadgetAttribute(#EI_Reiter, #PB_Panel_ItemHeight)
     ED_x = 14 : ED_b = iw - 28 - 18 * rollen : ED_Y = 14
@@ -950,8 +1028,9 @@ Procedure.i EinstDialog(*e.Einstellungen)
       Case 2 : EinstSeiteListe(@k)
       Case 3 : EinstSeiteLeiste(@k)
       Case 4 : EinstSeiteKopieren(@k)
-      Case 5 : EinstSeiteLeistung(@k)
-      Case 6 : EinstSeiteProgramme(@k)
+      Case #EinstReiterInternet : EinstSeiteInternet(@k)
+      Case 6 : EinstSeiteLeistung(@k)
+      Case 7 : EinstSeiteProgramme(@k)
     EndSelect
     seitenH(seite) = ED_Y + 2
     If rollen : CloseGadgetList() : EndIf
@@ -962,15 +1041,15 @@ Procedure.i EinstDialog(*e.Einstellungen)
 
   ; Fensterhöhe = höchster fester Reiter (wie im Original, das keine feste Höhe hat), begrenzt auf den Bildschirm
   hoehenMax = 0
-  For seite = 0 To 6
+  For seite = 0 To 7
     If seitenH(seite) > hoehenMax : hoehenMax = seitenH(seite) : EndIf
   Next
   panelH = hoehenMax + chrome
-  If GetEnvironmentVariable("SIMPLINC_PB_PROBE_HOEHEN") <> "" : For seite = 0 To 6 : PrintN("Reiter " + Str(seite) + ": " + Str(seitenH(seite))) : Next : PrintN("Fenster " + Str(16 + panelH + 56)) : EndIf
+  If GetEnvironmentVariable("SIMPLINC_PB_PROBE_HOEHEN") <> "" : For seite = 0 To 7 : PrintN("Reiter " + Str(seite) + ": " + Str(seitenH(seite))) : Next : PrintN("Fenster " + Str(16 + panelH + 56)) : EndIf
   winH = 16 + panelH + 12 + 28 + 16
   If winH > platz : winH = platz : panelH = winH - 16 - 12 - 28 - 16 : EndIf
   ResizeGadget(#EI_Reiter, #PB_Ignore, #PB_Ignore, #PB_Ignore, panelH)
-  For seite = 0 To 6 * rollen - 1 + rollen
+  For seite = 0 To 7 * rollen - 1 + rollen
     ResizeGadget(rolle(seite), #PB_Ignore, #PB_Ignore, #PB_Ignore, panelH - chrome) : SetGadgetAttribute(rolle(seite), #PB_ScrollArea_InnerHeight, MaxI(seitenH(seite), panelH - chrome - 4))
   Next
   DialogInsBild(#D_Fenster, DialogHaupt, winH)
@@ -978,6 +1057,7 @@ Procedure.i EinstDialog(*e.Einstellungen)
   ButtonGadget(#EI_Abbrechen, #ED_FensterB - 226, 16 + panelH + 12, 100, 28, "Abbrechen")
   ButtonGadget(#EI_Speichern, #ED_FensterB - 118, 16 + panelH + 12, 100, 28, "Speichern", #PB_Button_Default)
   SetActiveGadget(#EI_Speichern)
+  If EinstStartReiter : SetGadgetState(#EI_Reiter, EinstStartReiter) : If EinstStartReiter = #EinstReiterInternet : SetActiveGadget(#EI_Web1Adresse) : EndIf : EinstStartReiter = 0 : EndIf
   EinstVorschauZeichnen()
 
   ; Ausgangsstand aus den vorbelegten Gadgets lesen (damit Altwerte wie „hell“ nicht als ungespeichert gelten)
@@ -992,12 +1072,13 @@ Procedure.i EinstDialog(*e.Einstellungen)
         EinstDialogLesen(@k)
         If EinstDialogGeaendert(@startStand, @k)
           wahl = EinstUngespeichertFragen()
-          If wahl = 1 : ergebnis = #True : Break : EndIf
+          If wahl = 1 : If Not EinstSeitenPruefen() : Continue : EndIf : ergebnis = #True : Break : EndIf
           If wahl = 2 : ergebnis = #False : Break : EndIf
         Else
           ergebnis = #False : Break
         EndIf
       Case #EI_Speichern, #D_Ok
+        If Not EinstSeitenPruefen() : Continue : EndIf
         ergebnis = #True : Break
       Case #EI_Thema, #EI_SchriftName, #EI_SchriftGroesse, #EI_OrdnerFett, #EI_DateienFett
         EinstVorschauZeichnen()
@@ -1026,6 +1107,7 @@ Procedure.i EinstDialog(*e.Einstellungen)
         If datei <> "" : SetGadgetText(#EI_BriefOrdner, PfadNormal(datei)) : EndIf
       Case #EI_BriefStandard
         SetGadgetText(#EI_BriefOrdner, "")
+      Case #EI_WebLoeschen : WaDatenLoeschen(EinstOrdner()) : EinstWebGeloescht = #True : SetGadgetText(#EI_WebLoeschen, "Gelöscht") : DisableGadget(#EI_WebLoeschen, #True)
       Case #EI_ZugriffZeigen : EinstZugriff(#True)
       Case #EI_ZugriffWeg : EinstZugriff(#False)
     EndSelect
@@ -1034,7 +1116,7 @@ Procedure.i EinstDialog(*e.Einstellungen)
       If EinstDialogGeaendert(@letzteVorschau, @k)
         CopyStructure(@k, @letzteVorschau, Einstellungen)
         Select g                                                  ; Texte ändern am Hauptfenster nichts: nicht bei jedem Buchstaben alles neu aufbauen
-          Case #EI_Absender, #EI_Editor, #EI_EditorWahl, #EI_EditorAuto, #EI_ArgsCodex, #EI_ArgsClaude, #EI_ArgsMuse, #EI_BriefOrdner, #EI_BriefWahl, #EI_BriefStandard
+          Case #EI_Absender, #EI_Editor, #EI_EditorWahl, #EI_EditorAuto, #EI_ArgsCodex, #EI_ArgsClaude, #EI_ArgsMuse, #EI_BriefOrdner, #EI_BriefWahl, #EI_BriefStandard, #EI_Web1Name To #EI_WebLoeschen
           Default : If EinstLiveHandler : EinstLiveHandler(@k) : EndIf
         EndSelect
         SetWindowTitle(#D_Fenster, IIfS(Bool(EinstDialogGeaendert(@startStand, @k)), "SimpliNC PB — Einstellungen (ungespeichert)", "SimpliNC PB — Einstellungen"))
@@ -1044,6 +1126,7 @@ Procedure.i EinstDialog(*e.Einstellungen)
 
   If ergebnis
     EinstDialogLesen(@k)
+    ForEach k\Webseiten() : k\Webseiten()\Adresse = SeAdresse(k\Webseiten()\Adresse) : Next
     EinstDialogUebernehmen(@k, *e)
   Else
     EinstDialogUebernehmen(@altKopie, *e)

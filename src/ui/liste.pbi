@@ -292,6 +292,11 @@ Procedure.i ListeSichtZeilen(*l.Liste)
   ProcedureReturn MaxI(1, h / *l\ZeileH)
 EndProcedure
 
+; Beginnt die Liste oben mit einer ganzen Zeile, wird unten keine halbe gezeigt (Mike, 23.12.2026). Beim weichen Rollen dazwischen schon.
+Procedure.i ListeGanzeZeilen(*l.Liste)
+  ProcedureReturn Bool(*l\Versatz = 0 And *l\Fehler = "" And *l\ZeileH > 0 And *l\Hoehe - *l\PfadH - *l\KopfH - *l\FussH >= *l\ZeileH)
+EndProcedure
+
 Procedure ListeCursorZeigen(*l.Liste)
   Protected sicht = ListeSichtZeilen(*l)
   If *l\Cursor <= *l\Oben : *l\Oben = *l\Cursor : *l\Versatz = 0 : EndIf
@@ -474,7 +479,7 @@ EndProcedure
 ; gewordenen Streifen zeichnen. Passt etwas nicht (Größe, Hover, zu weit gerollt), wird voll gezeichnet.
 Procedure ListeZeichnen(*l.Liste, nurRollen.i = #False)
   Protected S.d, i, y, z, xArt, xGr, xDat, ende, bg, fg, vg, ty, txt.s, k.String, sicht, korb, linie, rund, einzug, zh, th, zaehlO, zaehlD, zaehlL
-  Protected pos, roll, y0, y1, streifenY, streifenH, rand, nr.s
+  Protected pos, roll, y0, y1, y2, streifenY, streifenH, rand, nr.s
   Protected pfadText.s, fuss.s, ziel, rbH, rbY, pad, iconB, korbBytes.q, korbDateien.i
   Protected gross.q, mehr, bild, px, band, bandText, bandPfad, bandH, syFett, letzteB, sep.s, sepB, zusatz.s, zusatzB, maxB, startIdx, sx, sy, sw, j, gesB, barB, barH, barX, barY, barW, barFarbe, freiX
   If Not IsGadget(*l\Gadget) : ProcedureReturn : EndIf
@@ -507,14 +512,16 @@ Procedure ListeZeichnen(*l.Liste, nurRollen.i = #False)
   y0 = MaxI(rand, y0) : y1 = MinI(*l\Hoehe - rand, y1)
   streifenY = *l\PfadH + *l\KopfH : streifenH = *l\Hoehe - *l\FussH - streifenY
   roll = pos - *l\BildPos
-  If nurRollen And roll <> 0 And *l\Fehler = "" And *l\BildHover < 0 And *l\HoverZeile < 0 And *l\BildB = *l\Breite And *l\BildH = *l\Hoehe And Abs(roll) < (y1 - y0) / 2
-    nurRollen = ListeBildSchieben(*l\Hoehe, y0, y1, roll)
+  ; Auf ganzen Zeilen bleibt der Rest unter der letzten leer: Er wandert nicht mit. Von ganz auf angeschnitten (und zurück) hilft nur voll zeichnen.
+  y2 = y1 : If *l\Versatz = 0 : y2 = MinI(y1, streifenY + ListeSichtZeilen(*l) * *l\ZeileH) : EndIf
+  If nurRollen And roll <> 0 And Bool(*l\Versatz = 0) = Bool(*l\BildPos % *l\ZeileH = 0) And *l\Fehler = "" And *l\BildHover < 0 And *l\HoverZeile < 0 And *l\BildB = *l\Breite And *l\BildH = *l\Hoehe And Abs(roll) < (y2 - y0) / 2
+    nurRollen = ListeBildSchieben(*l\Hoehe, y0, y2, roll)
   Else
     nurRollen = #False
   EndIf
   *l\BildPos = pos : *l\BildB = *l\Breite : *l\BildH = *l\Hoehe : *l\BildHover = *l\HoverZeile
   If nurRollen
-    If roll > 0 : streifenY = y1 - roll : streifenH = roll : Else : streifenY = y0 : streifenH = -roll : EndIf
+    If roll > 0 : streifenY = y2 - roll : streifenH = roll : Else : streifenY = y0 : streifenH = -roll : EndIf
     Box(0, streifenY, *l\Breite, streifenH, bg)
     Box(*l\Breite - *l\RollB, y0, *l\RollB, y1 - y0, bg)
   Else
@@ -666,7 +673,8 @@ Procedure ListeZeichnen(*l.Liste, nurRollen.i = #False)
   EndIf
   rund = Int(4 * S) : einzug = Int(3 * S)
   zh = *l\ZeileH - 1
-  For i = *l\Oben To MinI(*l\Anzahl - 1, *l\Oben + sicht + 1)
+  j = *l\Oben + sicht + 1 : If ListeGanzeZeilen(*l) : j = *l\Oben + sicht - 1 : EndIf
+  For i = *l\Oben To MinI(*l\Anzahl - 1, j)
     z = y + (i - *l\Oben) * *l\ZeileH - *l\Versatz
     If z + *l\ZeileH <= streifenY Or z >= streifenY + streifenH : Continue : EndIf
     korb = Bool(*l\Zeile(i)\Typ <> #Typ_Hoch And FindMapElement(*l\Korb(), ListeEintragPfad(*l, @*l\Zeile(i))))
@@ -869,7 +877,9 @@ Procedure.i ListeZeileBei(*l.Liste, y.i)
   If y < oben Or y >= *l\Hoehe - *l\FussH Or *l\ZeileH <= 0 : ProcedureReturn -1 : EndIf
   If *l\Fehler <> "" : oben + *l\ZeileH + Int(10 * *l\S) : EndIf
   If y < oben : ProcedureReturn -1 : EndIf
-  ProcedureReturn *l\Oben + (y - oben + *l\Versatz) / *l\ZeileH
+  Protected zeile = *l\Oben + (y - oben + *l\Versatz) / *l\ZeileH
+  If ListeGanzeZeilen(*l) And zeile >= *l\Oben + ListeSichtZeilen(*l) : zeile = MaxI(zeile, *l\Anzahl) : EndIf      ; Rest unter der letzten ganzen Zeile: leere Fläche
+  ProcedureReturn zeile
 EndProcedure
 
 ; Spaltengrenze nahe x (Pixel): 1 = Name|Art, 2 = Art|Größe, 3 = Größe|Datum; 0 = keine
@@ -1155,6 +1165,7 @@ Procedure.i ListeRandRollen(*l.Liste, my.i)
   *l\Oben = ClampI(*l\Oben + r, 0, MaxI(0, *l\Anzahl - ListeSichtZeilen(*l)))
   *l\Versatz = 0
   If *l\Oben = alt : ProcedureReturn #False : EndIf
+  If ListeGanzeZeilen(*l) : unten = MinI(unten, oben + ListeSichtZeilen(*l) * *l\ZeileH) : EndIf      ; nicht in den leeren Rest greifen
   zeile = ListeZeileBei(*l, ClampI(my, oben + 1, unten - 1))
   If zeile >= 0 : ListeMarkSetzen(*l, MinI(zeile, *l\Anzahl - 1), *l\ZiehMark) : EndIf
   ProcedureReturn #True

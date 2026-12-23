@@ -42,6 +42,8 @@ Structure Seitenleiste
   OrteWeg.i                 ; so viele Orte sind ausgeblendet (dann bleibt der Kopf „Orte“ immer stehen)
   KontextKopf.i             ; Rechtsklick traf einen Gruppenkopf
   KlickGruppe.i
+  Grenze.i                  ; ab hier (Pixel) wird nichts mehr gezeigt, weil die Zeile nicht ganz hineinpasst; -1 = alles zu sehen
+  List Kanten.i()           ; Unterkanten (Punkte ab Inhaltsanfang), an denen unten keine Zeile angeschnitten ist
   HoverKopf.i               ; -1 = keiner, sonst #Gruppe_*
   ZiehPfad.s                ; "" = es wird nichts gezogen
   ZiehGruppe.i
@@ -126,7 +128,7 @@ EndStructure
 
 Procedure LeisteZeichnen(*b.Seitenleiste)
   Protected S.d, y, h, gruppe, g, titel.s, w, aktiv, idx, anzeige.s, ruhig, gr
-  Protected NewList z.LeisteZeichen(), NewList d.LeisteDreieck(), linie = -1, letztY
+  Protected NewList z.LeisteZeichen(), NewList d.LeisteDreieck(), linie = -1, letztY, hoehe, offen, balken
   If Not IsGadget(*b\Gadget) : ProcedureReturn : EndIf
   If Not StartDrawing(CanvasOutput(*b\Gadget)) : ProcedureReturn : EndIf
   w = OutputWidth()
@@ -138,7 +140,7 @@ Procedure LeisteZeichnen(*b.Seitenleiste)
   h = TextHeight("Ägy") + Int(10 * S)
   *b\ZeileH = h
   ClearList(*b\TrefferY()) : ClearList(*b\TrefferPfad()) : ClearList(*b\TrefferName()) : ClearList(*b\TrefferGruppe()) : ClearList(*b\TrefferRaus()) : ClearList(*b\KopfY()) : ClearList(*b\KopfGruppe())
-  y = Int(6 * S) - *b\Oben
+  y = Int(6 * S) - *b\Oben : hoehe = OutputHeight() : *b\Grenze = -1 : ClearList(*b\Kanten())
   ruhig = ThemaMischen(Farbe\TextGedimmt, Farbe\Akzent, 0.55)
   idx = 0
   For g = #Gruppe_Laufwerke To #Gruppe_Favoriten
@@ -148,33 +150,41 @@ Procedure LeisteZeichnen(*b.Seitenleiste)
       Default : titel = "Favoriten"
     EndSelect
     gruppe = Bool(g = #Gruppe_Orte And *b\OrteWeg > 0)
-    If Not gruppe
-      ForEach *b\Orte()
-        If *b\Orte()\Gruppe = g : gruppe = #True : Break : EndIf
-      Next
-    EndIf
+    offen = #False
+    ForEach *b\Orte()
+      If *b\Orte()\Gruppe = g : gruppe = #True : offen = Bool(Not *b\Zu & (1 << g)) : Break : EndIf
+    Next
     If Not gruppe : Continue : EndIf
-    If *b\HoverKopf = g : RoundBox(Int(6 * S), y, w - Int(12 * S), h, Int(5 * S), Int(5 * S), Farbe\Hover) : EndIf
-    DrawText(Int(12 * S), y + (h - TextHeight("Ä")) / 2, LeisteTextKurz(titel, w - Int(40 * S)), Farbe\Gruppe)
+    ; Ungerollt steht unten nur, was ganz hineinpasst, eine Überschrift nur mit ihrer ersten Zeile (Mike, 23.12.2026)
+    If *b\Oben = 0 And *b\Grenze < 0 And y + h * (1 + offen) > hoehe : *b\Grenze = y : EndIf
     AddElement(*b\KopfY()) : *b\KopfY() = y : AddElement(*b\KopfGruppe()) : *b\KopfGruppe() = g
-    AddElement(d()) : d()\Y = y : d()\Zu = Bool(*b\Zu & (1 << g)) : d()\Farbe = Farbe\Gruppe
+    If Not offen : AddElement(*b\Kanten()) : *b\Kanten() = Round((y + h + *b\Oben) / S, #PB_Round_Up) : EndIf
+    If *b\Grenze < 0
+      If *b\HoverKopf = g : RoundBox(Int(6 * S), y, w - Int(12 * S), h, Int(5 * S), Int(5 * S), Farbe\Hover) : EndIf
+      DrawText(Int(12 * S), y + (h - TextHeight("Ä")) / 2, LeisteTextKurz(titel, w - Int(40 * S)), Farbe\Gruppe)
+      AddElement(d()) : d()\Y = y : d()\Zu = Bool(*b\Zu & (1 << g)) : d()\Farbe = Farbe\Gruppe
+    EndIf
     y + h
     ForEach *b\Orte()
       If *b\Orte()\Gruppe <> g Or *b\Zu & (1 << g) : Continue : EndIf
-      aktiv = Bool(PfadNormal(*b\Orte()\Pfad) = PfadNormal(*b\AktuellerPfad))
-      If aktiv
-        RoundBox(Int(6 * S), y, w - Int(12 * S), h, Int(5 * S), Int(5 * S), Farbe\Auswahl)
-      ElseIf idx = *b\HoverIndex
-        RoundBox(Int(6 * S), y, w - Int(12 * S), h, Int(5 * S), Int(5 * S), Farbe\Hover)
-      EndIf
-      anzeige = LeisteTextKurz(*b\Orte()\Name, w - Int((46 + 24 * *b\Orte()\Auswerfbar) * S))
-      DrawText(Int(37 * S), y + (h - TextHeight("Ä")) / 2, anzeige, IIfI(aktiv, Farbe\CursorText, Farbe\Text))
-      If y + h > 0 And y < OutputHeight()
-        AddElement(z())
-        z()\Nr = LeisteSymbol(g, *b\Orte()\Name, *b\Orte()\Pfad) : z()\Y = y : z()\Farbe = IIfI(aktiv, Farbe\CursorText, ruhig)
-        If *b\Orte()\Auswerfbar
-          z()\Raus = 1 + Bool(idx = *b\HoverIndex And *b\HoverRaus)
-          If z()\Raus = 2 : RoundBox(w - Int(34 * S), y + Int(3 * S), Int(26 * S), h - Int(6 * S), Int(5 * S), Int(5 * S), ThemaMischen(Farbe\Cursor, Farbe\CursorText, 0.25)) : EndIf      ; auch auf der blauen Zeile zu sehen
+      If *b\Oben = 0 And *b\Grenze < 0 And y + h > hoehe : *b\Grenze = y : EndIf
+      AddElement(*b\Kanten()) : *b\Kanten() = Round((y + h + *b\Oben) / S, #PB_Round_Up)
+      If *b\Grenze < 0
+        aktiv = Bool(PfadNormal(*b\Orte()\Pfad) = PfadNormal(*b\AktuellerPfad))
+        If aktiv
+          RoundBox(Int(6 * S), y, w - Int(12 * S), h, Int(5 * S), Int(5 * S), Farbe\Auswahl)
+        ElseIf idx = *b\HoverIndex
+          RoundBox(Int(6 * S), y, w - Int(12 * S), h, Int(5 * S), Int(5 * S), Farbe\Hover)
+        EndIf
+        anzeige = LeisteTextKurz(*b\Orte()\Name, w - Int((46 + 24 * *b\Orte()\Auswerfbar) * S))
+        DrawText(Int(37 * S), y + (h - TextHeight("Ä")) / 2, anzeige, IIfI(aktiv, Farbe\CursorText, Farbe\Text))
+        If y + h > 0 And y < OutputHeight()
+          AddElement(z())
+          z()\Nr = LeisteSymbol(g, *b\Orte()\Name, *b\Orte()\Pfad) : z()\Y = y : z()\Farbe = IIfI(aktiv, Farbe\CursorText, ruhig)
+          If *b\Orte()\Auswerfbar
+            z()\Raus = 1 + Bool(idx = *b\HoverIndex And *b\HoverRaus)
+            If z()\Raus = 2 : RoundBox(w - Int(34 * S), y + Int(3 * S), Int(26 * S), h - Int(6 * S), Int(5 * S), Int(5 * S), ThemaMischen(Farbe\Cursor, Farbe\CursorText, 0.25)) : EndIf      ; auch auf der blauen Zeile zu sehen
+          EndIf
         EndIf
       EndIf
       If *b\ZiehPfad <> "" And g = *b\ZiehGruppe
@@ -193,6 +203,11 @@ Procedure LeisteZeichnen(*b.Seitenleiste)
   Next
   If linie >= 0 : RoundBox(Int(8 * S), linie - Int(1 * S), w - Int(16 * S), MaxI(2, Int(3 * S)), Int(1 * S), Int(1 * S), Farbe\Akzent) : EndIf
   *b\Inhaltshoehe = y + *b\Oben
+  y = *b\Inhaltshoehe - Int(4 * S)                            ; ohne den Rand am Ende
+  If y > hoehe                                               ; es gibt noch mehr: schmaler Balken rechts, sonst sähe die Leiste vollständig aus
+    balken = MaxI(Int(24 * S), hoehe * hoehe / y)
+    RoundBox(w - Int(4 * S), (hoehe - balken) * MinD(1.0, *b\Oben / MaxD(1.0, *b\Inhaltshoehe - hoehe)), Int(3 * S), balken, Int(1.5 * S), Int(1.5 * S), ThemaMischen(Farbe\Leiste, Farbe\TextGedimmt, 0.45))
+  EndIf
   StopDrawing()
   gr = Int(17 * S)
   If (ListSize(z()) Or ListSize(d())) And StartVectorDrawing(CanvasVectorOutput(*b\Gadget, #PB_Unit_Pixel))
@@ -212,6 +227,12 @@ Procedure LeisteZeichnen(*b.Seitenleiste)
   EndIf
 EndProcedure
 
+; Nächste Höhe des Canvas (Punkte), bei der unten keine Zeile angeschnitten ist. Gilt nur ungerollt.
+Procedure.i LeistePassHoehe(*b.Seitenleiste, soll.i, hoechstens.i)
+  If *b\Oben <> 0 Or *b\S < 1 : ProcedureReturn soll : EndIf
+  ProcedureReturn AnoEinrasten(soll, hoechstens, Round(*b\Inhaltshoehe / *b\S, #PB_Round_Up) - 4, *b\Kanten())
+EndProcedure
+
 Procedure.i LeisteMausY(*b.Seitenleiste, fenster.i)
   Protected my = GetGadgetAttribute(*b\Gadget, #PB_Canvas_MouseY), S.d = *b\S
   If S > 1.2
@@ -227,7 +248,7 @@ EndProcedure
 ; Liefert den 0-basierten Index des getroffenen Eintrags oder -1.
 Procedure.i LeisteTrefferBei(*b.Seitenleiste, my.i)
   Protected h = *b\ZeileH, idx = 0
-  If h <= 0 : ProcedureReturn -1 : EndIf
+  If h <= 0 Or (*b\Grenze >= 0 And my >= *b\Grenze) : ProcedureReturn -1 : EndIf
   ForEach *b\TrefferY()
     If my >= *b\TrefferY() And my < *b\TrefferY() + h
       ProcedureReturn idx
@@ -245,6 +266,7 @@ EndProcedure
 
 ; Gruppe des getroffenen Gruppenkopfs oder -1
 Procedure.i LeisteKopfBei(*b.Seitenleiste, my.i)
+  If *b\Grenze >= 0 And my >= *b\Grenze : ProcedureReturn -1 : EndIf
   ForEach *b\KopfY()
     If my >= *b\KopfY() And my < *b\KopfY() + *b\ZeileH
       SelectElement(*b\KopfGruppe(), ListIndex(*b\KopfY())) : ProcedureReturn *b\KopfGruppe()

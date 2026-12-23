@@ -28,6 +28,8 @@ Global NewMap AnkunftVorher.s()           ; Auftrag → Cursorzeile des aktiven 
 Global NewMap AnkunftUnklar.i()           ; Auftrag → Konfliktfrage gestellt, der Name am Ziel kann anders sein
 Global Meldung.s, MeldungBis.q      ; kurze Meldung im Titel (Original: Statuszeile)
 Global AuftragFensterAusgeblendet.i
+Global AuftragAufUm.q, AuftragZuUm.q                          ; wann das Auftragsfenster aufging / durch einen Klick daneben zuging
+Global AuftragBleibt.i                                        ; wegen Problemen von selbst aufgegangen: bleibt, bis man es schließt
 Global AuftragScrollY.i, AuftragGesamtH.i, AuftragCanvasS.d = 1.0
 Global AuftragLetzteZielH.i
 Global NewList AuftragKartenKnopf.AuftragKnopf()
@@ -657,7 +659,7 @@ Procedure AuftraegeFensterThema()
 EndProcedure
 
 Procedure AuftraegeFensterOeffnen(aktivieren.i = #True)
-  AuftragFensterAusgeblendet = #False
+  AuftragFensterAusgeblendet = #False : AuftragAufUm = ElapsedMilliseconds()
   If IsWindow(#Fenster_Auftraege)
     If aktivieren : SetActiveWindow(#Fenster_Auftraege) : EndIf
     AuftraegeFuellen(#True)
@@ -689,10 +691,30 @@ Procedure AuftraegeFensterOeffnen(aktivieren.i = #True)
 EndProcedure
 
 Procedure AuftraegeFensterSchliessen()
-  AuftragFensterAusgeblendet = #True
+  AuftragFensterAusgeblendet = #True : AuftragBleibt = #False
   *AuftragHover = 0
   If IsWindow(#Fenster_Auftraege) : CloseWindow(#Fenster_Auftraege) : EndIf
   TitelPilleZeichnen(#True)
+EndProcedure
+
+; Klick irgendwo in ein anderes Fenster der App schickt das Auftragsfenster in den Hintergrund (Mike, 23.12.2026). #True = geschlossen
+Procedure.i AuftraegeDaneben(fenster.i, g.i, typ.i)
+  If fenster = #Fenster_Auftraege Or Not IsWindow(#Fenster_Auftraege) Or AuftragBleibt Or g = #G_TitelFortschritt : ProcedureReturn #False : EndIf      ; die Pille schaltet selbst um
+  Select typ
+    Case #PB_EventType_LeftButtonDown, #PB_EventType_RightButtonDown
+    Case #PB_EventType_Focus : If Not MacMausGedrueckt() : ProcedureReturn #False : EndIf                 ; Textfelder melden keinen Klick, nur den Fokus
+    Default : ProcedureReturn #False
+  EndSelect
+  If ElapsedMilliseconds() - AuftragAufUm < 400 : ProcedureReturn #False : EndIf                         ; derselbe Klick hat es gerade erst geöffnet
+  AuftraegeFensterSchliessen() : AuftragZuUm = ElapsedMilliseconds()
+  ProcedureReturn #True
+EndProcedure
+
+; Pille und Knopf „Aufträge“: auf und zu. Hat derselbe Klick das Fenster eben geschlossen, bleibt es zu.
+Procedure AuftraegeUmschalten()
+  If IsWindow(#Fenster_Auftraege) : AuftraegeFensterSchliessen()
+  ElseIf AuftragZuUm = 0 Or ElapsedMilliseconds() - AuftragZuUm > 600 : AuftraegeFensterOeffnen(#True) : EndIf
+  AuftragZuUm = 0
 EndProcedure
 
 Procedure AuftraegeCanvasEreignis(typ.i)
@@ -769,11 +791,7 @@ Procedure TitelPilleEreignis(typ.i)
       SetGadgetAttribute(#G_TitelFortschritt, #PB_Canvas_Cursor, #PB_Cursor_Default)
       TitelPilleZeichnen(#True)
     Case #PB_EventType_LeftButtonDown
-      If IsWindow(#Fenster_Auftraege)
-        AuftraegeFensterSchliessen()
-      Else
-        AuftraegeFensterOeffnen(#True)
-      EndIf
+      AuftraegeUmschalten()
   EndSelect
 EndProcedure
 
@@ -1158,7 +1176,7 @@ Procedure.i NachAbschlussJetzt()
   UnlockMutex(AuftragMutex)
   If schlecht = 0 : ProcedureReturn #True : EndIf
   NachAbschlussSchliessen = #False
-  If Not Selbsttest : AuftraegeFensterOeffnen(#False) : EndIf
+  If Not Selbsttest : AuftraegeFensterOeffnen(#False) : AuftragBleibt = #True : EndIf
   MeldungZeigen("Nicht geschlossen: Es gab Probleme, siehe Aufträge.", 15000)
   ProcedureReturn #False
 EndProcedure

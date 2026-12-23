@@ -59,6 +59,7 @@ Procedure LinThema(dunkel.i, systemDunkel.i, flaeche.i, feld.i, text.i, linie.i,
   s = "menubar, menubar > menuitem, menubar > menuitem label { background-image: none; background-color: " + f + "; color: " + t + "; }" + #LF$
   s + "menubar > menuitem:hover, menubar > menuitem:hover label { background-color: " + LinCssFarbe(auswahl) + "; color: " + LinCssFarbe(auswahlText) + "; }" + #LF$
   s + "entry { background-image: none; background-color: " + LinCssFarbe(feld) + "; color: " + t + "; caret-color: " + t + "; border-color: " + LinCssFarbe(linie) + "; }" + #LF$
+  s + "entry.flat, entry.flat:focus { border: none; box-shadow: none; outline: none; padding: 0 2px; min-height: 0; }" + #LF$      ; Felder ohne Rand (#PB_String_BorderLess) auch wirklich ohne
   s + "entry selection { background-color: " + LinCssFarbe(auswahl) + "; color: " + LinCssFarbe(auswahlText) + "; }"
   s + #LF$ + "notebook > header tab { padding-left: 5px; padding-right: 5px; margin: 0; min-width: 0; }"        ; alle Reiter der Einstellungen ohne Pfeile
   LinCssLaden(*css, s, -1, 0)
@@ -109,6 +110,12 @@ Procedure MacAufbau(an.i) : EndProcedure
 Procedure.i MacMausFensterY(fenster.i) : ProcedureReturn DesktopMouseY() - WindowY(fenster, #PB_Window_InnerCoordinate) : EndProcedure      ; InnerCoordinate zählt unter Linux schon ab unter der Menüzeile (gemessen)
 Procedure.i MacFensterY(fenster.i) : ProcedureReturn WindowY(fenster) : EndProcedure
 Procedure MacFensterSetzen(fenster.i, x.i, y.i, b.i = #PB_Ignore, h.i = #PB_Ignore) : ResizeWindow(fenster, x, y, b, h) : EndProcedure
+; Unter Linux zieht der Fensterverwalter, das Programm erfährt nicht, wann losgelassen wird: hier rastet die Höhe nicht von selbst ein
+Procedure.i MacZieht(fenster.i) : ProcedureReturn #False : EndProcedure
+Procedure.i MacKlickNeben(fenster.i) : ProcedureReturn #False : EndProcedure      ; hier genügen die Klicks, die PureBasic meldet
+Procedure.i MacZiehKante(fenster.i) : ProcedureReturn 0 : EndProcedure
+Procedure.i MacHoehePlatz(fenster.i, kante.i) : ProcedureReturn 100 : EndProcedure
+Procedure MacHoeheAendern(fenster.i, kante.i, d.i) : ResizeWindow(fenster, #PB_Ignore, #PB_Ignore, #PB_Ignore, WindowHeight(fenster) + d) : EndProcedure
 Procedure.i MacAppAktiv() : ProcedureReturn Bool(GetActiveWindow() >= 0) : EndProcedure
 Procedure MacGemeinsam(beginn.i) : EndProcedure
 Procedure MacJetztAnzeigen(fenster.i) : EndProcedure

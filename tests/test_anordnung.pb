@@ -189,3 +189,15 @@ ProcedureUnit Drei_Fenster_Teiler()
   AnoAnteileDrei(@o, @m)
   Assert(Abs(o - 0.45) < 0.0001 And Abs(m - 0.49) < 0.0001, "zu wenig für unten: das größte gibt ab")
 EndProcedureUnit
+
+ProcedureUnit Fensterhoehe_rastet_auf_ganze_Zeilen()
+  Protected NewList k.i()
+  AddElement(k()) : k() = 30 : AddElement(k()) : k() = 57 : AddElement(k()) : k() = 84 : AddElement(k()) : k() = 115
+  Assert(AnoEinrasten(60, 999, 115, k()) = 57, "knapp darüber: zurück auf die Zeile")
+  Assert(AnoEinrasten(80, 999, 115, k()) = 84, "knapp darunter: noch die ganze Zeile")
+  Assert(AnoEinrasten(80, 82, 115, k()) = 57, "kein Platz zum Wachsen: die Zeile davor")
+  Assert(AnoEinrasten(57, 999, 115, k()) = 57, "passt schon")
+  Assert(AnoEinrasten(300, 999, 115, k()) = 300, "alles sichtbar: Höhe bleibt frei")
+  Assert(AnoEinrasten(20, 25, 115, k()) = 20, "keine Kante erreichbar: nichts tun")
+  ClearList(k()) : Assert(AnoEinrasten(80, 999, 115, k()) = 80, "leere Liste: nichts tun")
+EndProcedureUnit
