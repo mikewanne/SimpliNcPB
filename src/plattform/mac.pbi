@@ -348,6 +348,7 @@ Procedure.i MacDragDateienStarten(gadget.i, List pfade.s(), bild.i, karteB.d, ka
       MacDragQuellGadget = -1
     EndIf
   EndIf
+  If session = 0 : MacDragBild = 0 : EndIf                 ; nichts gestartet: Das Bild gehört weiter dem Aufrufer
   CocoaMessage(0, pool, "drain")
   ProcedureReturn Bool(session <> 0)
 EndProcedure

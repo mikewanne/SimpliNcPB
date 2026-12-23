@@ -3,7 +3,7 @@
 ; Ziel: genauer Ersatz für SimpliNC (nur macOS). Dateiaktionen laufen im Hintergrund (src/kern/auftraege.pbi).
 EnableExplicit
 
-#VERSION$ = "1.2.0"
+#VERSION$ = "1.2.1"
 #APPNAME$ = "SimpliNC PB"
 
 XIncludeFile "src/werkzeugkasten.pbi"
@@ -209,7 +209,7 @@ EndEnumeration
 #MP_BrSchrift = 4000        ; + 0…2
 #MP_BrGroesse = 4100        ; + Punkt
 #MP_BrTab = 4200            ; + Millimeter
-#MP_OrtHaken = 3000         ; + Index in OrteMenue()
+#MP_OrtHaken = 5000         ; + Index in OrteMenue(), höchstens 899. Nicht 3000: Dort beginnen die Punkte von kontext.pbi
 
 Global Einst.Einstellungen
 Global Dim Seite.Liste(2)          ; 0 links/oben, 1 rechts/unten, 2 Mitte (nur bei drei Fenstern/Ein-Fenster-Modus)
@@ -411,13 +411,18 @@ Procedure EinstAusListe()
   EndIf
 EndProcedure
 
+Declare MeldungZeigen(text.s, ms.i = 4000)
 Procedure Speichern()
+  Static gemeldet.q
   EinstAusListe()
   If GetWindowState(#Fenster) = #PB_Window_Normal
     Einst\FensterX = WindowX(#Fenster) : Einst\FensterY = MacFensterY(#Fenster)
     Einst\FensterB = WindowWidth(#Fenster) : Einst\FensterH = WindowHeight(#Fenster)
   EndIf
-  EinstSpeichern(@Einst)
+  If Not EinstSpeichern(@Einst) And (gemeldet = 0 Or ElapsedMilliseconds() - gemeldet > 60000)
+    gemeldet = ElapsedMilliseconds()
+    MeldungZeigen("Die Einstellungen ließen sich nicht speichern (Laufwerk voll oder gesperrt?).", 8000)
+  EndIf
 EndProcedure
 
 Procedure.i FotoModus()                                  ; nur mit Wegwerf-Konfiguration
@@ -540,11 +545,12 @@ Procedure OrteNeu()
 EndProcedure
 
 ; --- Schnellfilter merken und zurücksetzen ---
+Declare FilterTippZeigen()
 Procedure FilterZuruecksetzen(s.i, merken.i = #True)
   If Seite(s)\Filter = "" : ProcedureReturn : EndIf
   If merken : FilterMerken(Einst\FilterVerlauf(), Seite(s)\Filter) : EndIf
   Seite(s)\Filter = ""
-  If s = Aktiv : SetGadgetText(#G_Filter, "") : HideGadget(#G_FilterTipp, #True) : EndIf
+  If s = Aktiv : SetGadgetText(#G_Filter, "") : FilterTippZeigen() : EndIf
   ListeSichtBauen(@Seite(s))
 EndProcedure
 
@@ -657,7 +663,7 @@ EndProcedure
 Declare MeldungZeigen(text.s, ms.i = 4000)
 Procedure ArchivDateiOeffnen(pfad.s)
   Protected *d.ArchivDatei
-  If ArcEndung(pfad) : MeldungZeigen("Archiv im Archiv: bitte erst herauskopieren.") : Titel() : ProcedureReturn : EndIf
+  If ArcEndung(pfad) : MeldungZeigen("Archiv im Archiv: bitte erst herauskopieren.") : ProcedureReturn : EndIf
   *d = AllocateStructure(ArchivDatei) : *d\Pfad = pfad
   LeserZaehlen(1)
   If CreateThread(@ArchivDateiThread(), *d) = 0 : LeserZaehlen(-1) : FreeStructure(*d) : EndIf
@@ -671,7 +677,7 @@ Procedure Oeffnen(s.i)
     Case #Typ_Hoch : Hoch(s)
     Case #Typ_Ordner : Gehe(s, p)
     Default
-      If ArcIst(*l\Pfad)
+      If ArcIst(PfadEltern(p))
         ArchivDateiOeffnen(p)
       ElseIf Einst\ArchivWieOrdner And ArcEndung(p) And ArcIst(p)
         Gehe(s, p)
@@ -906,7 +912,9 @@ Procedure AnordnenInnen()
   Protected zu, wk, lz, br = BrImHaupt()
   If Not Einst\Werkzeuge : WzHaupt\Modus = #Wz_Aus : EndIf
   lb = IIfI(Bool(Einst\ZeigeSeitenleiste Or WzHaupt\Modus Or br), ClampI(Einst\SeitenleisteBreite, 120, 420), 0)
-  If WzHaupt\Modus : lb = MaxI(lb, 200) : ElseIf br : lb = #Br_ListeB : EndIf       ; Taschenrechner braucht Platz; beim Schreiben gehört er dem Blatt
+  ; Der Taschenrechner braucht Platz; beim Schreiben gehört er dem Blatt
+  If WzHaupt\Modus : lb = MaxI(lb, 200) : ElseIf br : lb = #Br_ListeB : EndIf
+  If lb : lb = MinI(lb, MaxI(160, fb - 340)) : EndIf        ; die Mittelleiste braucht 308 Punkte, sonst fehlen hinten Knöpfe
   zu = Bool(lb = 0 Or WzHaupt\Modus Or br)                 ; Werkzeugleiste oder Briefliste stehen anstelle der Laufwerke
   wk = IIfI(Einst\Werkzeuge, KnopfHoehe() + 6, 0)
   CompilerIf #PB_Compiler_OS = #PB_OS_Linux
@@ -1198,7 +1206,7 @@ Procedure AuswerfenStarten(pfad.s, name.s)
   MeldungZeigen("Werfe „" + name + "“ aus …", 5000)
   *e = AllocateStructure(AuswerfenErgebnis)
   *e\Pfad = p : *e\Name = name
-  CreateThread(@AuswerfenThread(), *e)
+  If CreateThread(@AuswerfenThread(), *e) = 0 : FreeStructure(*e) : MeldungZeigen("„" + name + "“ ließ sich nicht auswerfen: zu wenig Speicher.", 5000) : EndIf
 EndProcedure
 
 Procedure ServerVerbindenDialog()
@@ -1325,7 +1333,7 @@ Procedure SterneMenue()
   Next
   If i = 0 : MenuItem(#MP_Favorit + 999, "(noch keine Favoriten)") : DisableMenuItem(#M_Sterne, #MP_Favorit + 999, #True) : EndIf
   MenuBar()
-  MenuItem(#MP_FavoritHinzu, "Aktuellen Ordner als Favorit (" + IIfS(Bool(Aktiv = 0), IIfS(Bool(Anordnung = #Anordnung_Neben), "links", "oben"), IIfS(Bool(Anordnung = #Anordnung_Neben), "rechts", "unten")) + ")")
+  MenuItem(#MP_FavoritHinzu, "Aktuellen Ordner als Favorit: " + SeiteOrdnerName(Aktiv))
   If i > 0
     OpenSubMenu("Favorit entfernen")
     i = 0
@@ -1340,31 +1348,6 @@ Procedure SterneMenue()
   MenuItem(#MP_Versteckte, "Versteckte Dateien zeigen")
   SetMenuItemState(#M_Sterne, #MP_Versteckte, Einst\ZeigeVersteckte)
   DisplayPopupMenu(#M_Sterne, WindowID(#Fenster))
-EndProcedure
-
-Procedure KontextMenue()
-  If IsMenu(#M_Kontext) : FreeMenu(#M_Kontext) : EndIf
-  CreatePopupMenu(#M_Kontext)
-  MenuItem(#MP_Oeffnen, "Öffnen")
-  MenuItem(#MP_ImFinder, IIfS(Bool(#PB_Compiler_OS = #PB_OS_MacOS), "Im Finder zeigen", "Im Dateimanager zeigen"))
-  MenuItem(#MP_PfadKopieren, "Pfad kopieren")
-  MenuItem(#MP_Info, "Info …")
-  MenuItem(#MP_Terminal, "Terminal hier öffnen")
-  MenuBar()
-  MenuItem(#MP_Kopieren, "Kopieren " + IIfS(Bool(Aktiv = 0), "→", "←") + " andere Seite")
-  MenuItem(#MP_Verschieben, "Verschieben " + IIfS(Bool(Aktiv = 0), "→", "←") + " andere Seite")
-  MenuItem(#MP_Packen, "Packen …")
-  MenuItem(#MP_Auspacken, "Auspacken")
-  MenuBar()
-  MenuItem(#MP_Umbenennen, "Umbenennen …")
-  MenuItem(#MP_AllesMarkieren, "Alles markieren")
-  MenuItem(#MP_MarkAufheben, "Markierung aufheben")
-  MenuBar()
-  MenuItem(#MP_Aktualisieren, "Aktualisieren")
-  MenuItem(#MP_FavoritHinzu, "Ordner als Favorit")
-  MenuBar() : MenuBar()
-  MenuItem(#MP_Papierkorb, "In den Papierkorb")
-  DisplayPopupMenu(#M_Kontext, WindowID(#Fenster))
 EndProcedure
 
 XIncludeFile "src/ui/hintergrund.pbi"
@@ -1587,7 +1570,7 @@ Procedure.i DragVorschauBild(List pfade.s(), S.d, *karteB.Integer, *karteH.Integ
     DrawingFont(SchriftKlein\Id)
     Protected y = rand
     ForEach zeilen()
-      ListeTextKurz(zeilen(), maxB, @k)
+      ListeTextKurzMessen(zeilen(), maxB, @k)
       DrawText(rand, y, k\s, RGB(238, 244, 255))
       y + zH + luecke
     Next
@@ -1792,12 +1775,14 @@ Procedure.i AblegeRueckruf(handle.i, status.i, format.i, aktion.i, x.i, y.i)
   intern = Bool(DragQuelle >= 0)
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
     intern = Bool(intern And MacDragAktiv)
+  CompilerElse
+    intern = Bool(intern And DragFilesLaeuft)
   CompilerEndIf
   If intern
     For i = 1 To CountString(DragText, Chr(10)) + 1 : AddElement(q()) : q() = StringField(DragText, i, Chr(10)) : Next
   EndIf
   AblegeBestimmen(s, y, intern, q(), @z)
-  If status = #PB_Drag_Finish : AblegeRuecksetzen() : ProcedureReturn z\Ok : EndIf
+  If status = #PB_Drag_Finish : AblegeRuecksetzen() : ProcedureReturn Bool(z\Ok And Not ArcIst(z\Ordner)) : EndIf
   If Not z\Ok
     AblegeZeigen(-1, 0, "") : AblSeite = -1
   ElseIf ArcIst(z\Ordner)
@@ -1826,12 +1811,17 @@ Procedure AblegeRuecksetzen()
   For i = 0 To 2 : *a = LeserAbholen(i) : If *a : OrdnerGelesen(*a) : EndIf : Next
 EndProcedure
 
+Procedure.i FavoritDa(pfad.s)
+  ForEach Einst\Lesezeichen() : If PfadNormal(Einst\Lesezeichen()\Pfad) = PfadNormal(pfad) : ProcedureReturn #True : EndIf : Next
+  ProcedureReturn #False
+EndProcedure
+
 Procedure AblegenVerarbeiten()
   Protected g = EventGadget(), text.s = EventDropFiles(), normText.s, ziel, intern, i, n, p.s, st.SysStat
   Protected NewList q.s()
   n = CountString(text, Chr(10)) + 1
   For i = 1 To n
-    p = PfadNormal(Trim(StringField(text, i, Chr(10))))
+    p = PfadNormal(StringField(text, i, Chr(10)))             ; kein Trim: Namen dürfen mit Leerzeichen beginnen und enden
     If p <> "" And (FileSize(p) <> -1 Or SysInfo(p, @st) Or ArcIst(p))
       AddElement(q()) : q() = p
       If normText <> "" : normText + Chr(10) : EndIf
@@ -1849,14 +1839,14 @@ Procedure AblegenVerarbeiten()
   Select g
     Case #G_Leiste
       ForEach q()
-        If FileSize(q()) = -2
-          AddElement(Einst\Lesezeichen()) : Einst\Lesezeichen()\Pfad = q() : Einst\Lesezeichen()\Name = PfadName(q())
+        If FileSize(q()) = -2 And Not FavoritDa(q())
+          LastElement(Einst\Lesezeichen()) : AddElement(Einst\Lesezeichen()) : Einst\Lesezeichen()\Pfad = q() : Einst\Lesezeichen()\Name = PfadName(q())
         EndIf
       Next
       Speichern() : OrteNeu()
     Case #G_ListeL, #G_ListeR, #G_ListeM
       ziel = SeiteVonGadget(g)
-      If ListSize(q()) = 0 : ProcedureReturn : EndIf
+      If ListSize(q()) = 0 : DragQuelle = -1 : ProcedureReturn : EndIf
       Protected z.AblegeZiel, ey = EventDropY()
       If ey < 0 : ey = WindowMouseY(#Fenster) - GadgetY(Seite(ziel)\Gadget, #PB_Gadget_WindowCoordinate) : EndIf
       AblegeBestimmen(ziel, ey, intern, q(), @z)
@@ -2527,6 +2517,23 @@ Procedure SelbsttestCursor(name.s)
 EndProcedure
 
 ; Hat das Gadget die Tasten? GetActiveGadget liefert im Hintergrund (Testlauf) nichts, darum macOS direkt fragen.
+; Wohin geht der Cursor, wenn sein Eintrag beim Neulesen fehlt? Auf einer eigenen Liste, die nichts zeichnet.
+Procedure SelbsttestCursorRetten()
+  Protected l.Liste, a.LeseAuftrag, i
+  a\Pfad = "/gibt/es/nicht/eins"
+  For i = 1 To 6 : AddElement(a\Eintraege()) : a\Eintraege()\Name = "d" + Str(i) : a\Eintraege()\Typ = #Typ_Datei : Next
+  l\Pfad = a\Pfad : l\SortSpalte = #Spalte_Name : l\SortAuf = #True : l\Cursor = 3
+  ListeUebernehmen(@l, @a) : Pruefe(Bool(l\Cursor = 0 And l\Anzahl = 7), "neuer Ordner: Cursor oben")
+  l\Cursor = 3 : ForEach a\Eintraege() : If a\Eintraege()\Name = "d3" Or a\Eintraege()\Name = "d4" : DeleteElement(a\Eintraege()) : EndIf : Next
+  ListeUebernehmen(@l, @a, "d3") : Pruefe(Bool(l\Zeile(l\Cursor)\Name = "d5"), "gelöscht: Cursor auf dem nächsten Eintrag, nicht auf „..“ (" + l\Zeile(l\Cursor)\Name + ")")
+  l\Cursor = 4 : LastElement(a\Eintraege()) : DeleteElement(a\Eintraege())
+  ListeUebernehmen(@l, @a, "d6") : Pruefe(Bool(l\Zeile(l\Cursor)\Name = "d5"), "letzten gelöscht: Cursor auf dem davor (" + l\Zeile(l\Cursor)\Name + ")")
+  a\Pfad = "/gibt/es/nicht/zwei"
+  Pruefe(Bool(ListeEintragPfad(@l, @l\Zeile(1)) = "/gibt/es/nicht/eins/d1"), "alte Zeilen gehören zum alten Ordner, bis der neue gelesen ist")
+  l\Pfad = a\Pfad : ListeUebernehmen(@l, @a) : Pruefe(Bool(l\Cursor = 0), "anderer Ordner mit gleichnamigem Eintrag: Cursor oben")
+  Pruefe(Bool(#MP_OrtHaken > #K_FensterVerschieben + 100 Or #MP_OrtHaken + 1000 < #K_Oeffnen), "Menünummern der Orte und des Kontextmenüs überschneiden sich nicht")
+EndProcedure
+
 Procedure.i SelbsttestFokus(g.i)
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
     Protected r = CocoaMessage(0, WindowID(#Fenster), "firstResponder")
@@ -3303,6 +3310,7 @@ Procedure SelbsttestWeiter()
       *l\Filter = "*0007*" : ListeSichtBauen(*l)
       Pruefe(Bool(*l\Anzahl = 2 And *l\Zeile(1)\Name = "datei0007.txt"), "Filter *0007* → .. + 1 Treffer")
       Pruefe(Bool(ListeKorbSichtbar(*l) = 0 And MapSize(*l\Korb()) = 2), "Filter blendet nur aus, Korb bleibt")
+      SelbsttestCursorRetten()
       *l\Filter = "" : ListeSichtBauen(*l)
       ; Sortieren absteigend nach Name
       *l\SortSpalte = #Spalte_Name : *l\SortAuf = #False : ListeSortieren(*l) : ListeSichtBauen(*l)
@@ -3384,6 +3392,11 @@ Procedure SelbsttestWeiter()
       Protected tz.q = ElapsedMilliseconds()
       For i = 1 To 20 : ListeZeichnen(@Seite(0)) : Next
       PrintN("  MESSUNG Liste zeichnen (1000 Dateien): " + StrD((ElapsedMilliseconds() - tz) / 20.0, 1) + " ms")
+      For i = 1 To Seite(0)\Anzahl - 1 : ListeMarkSetzen(@Seite(0), i, #True) : Next
+      tz = ElapsedMilliseconds()
+      For i = 1 To 20 : ListeZeichnen(@Seite(0)) : Next
+      PrintN("  MESSUNG … alles markiert: " + StrD((ElapsedMilliseconds() - tz) / 20.0, 1) + " ms")
+      ClearMap(Seite(0)\Korb())
       tz = ElapsedMilliseconds()
       For i = 1 To 20 : LeisteZeichnen(@Leiste) : Next
       PrintN("  MESSUNG Seitenleiste zeichnen: " + StrD((ElapsedMilliseconds() - tz) / 20.0, 1) + " ms")
@@ -3533,7 +3546,7 @@ Procedure Starten()
     End 1
   EndIf
   MacAufbau(#True)                             ; bis das Fenster zu sehen ist: keine fremden Anfragen dazwischen
-  WindowBounds(#Fenster, 560, 380, #PB_Ignore, #PB_Ignore)
+  WindowBounds(#Fenster, 560, 460, #PB_Ignore, #PB_Ignore)
   LeserFenster = #Fenster
   AuftragFenster = #Fenster
   DialogHaupt = #Fenster
@@ -3725,8 +3738,8 @@ Procedure SignaturErgebnis(*s.SigAuftrag)
       ziel = PfadEltern(Seite(s)\Pfad)
       While ziel <> "/" And FileSize(ziel) <> -2 : ziel = PfadEltern(ziel) : Wend
       If FileSize(ziel) <> -2 : ziel = GetHomeDirectory() : EndIf
-      MeldungZeigen("Ordner nicht mehr vorhanden (Laufwerk ausgeworfen?) – zurück zu " + ziel, 5000)
       Gehe(s, ziel)
+      MeldungZeigen("Ordner nicht mehr vorhanden (Laufwerk ausgeworfen?) – zurück zu " + ziel, 5000)
     ElseIf *s\Signatur <> ""
       If SigBasis(s) = ""
         SigBasis(s) = *s\Signatur

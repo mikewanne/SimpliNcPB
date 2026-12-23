@@ -45,12 +45,14 @@ Procedure.s LinCssFarbe(f.i)
   ProcedureReturn "rgb(" + Str(Red(f)) + "," + Str(Green(f)) + "," + Str(Blue(f)) + ")"
 EndProcedure
 
+Global LinThemaName.s                                       ; Thema des Systems, bevor wir es umstellen (setzt ThemaSystemDunkel)
 Procedure LinThema(dunkel.i, systemDunkel.i, flaeche.i, feld.i, text.i, linie.i, auswahl.i, auswahlText.i)
-  Static *css
+  Static *css, fremd
   Protected *e = LinGtkEinst(), s.s, f.s = LinCssFarbe(flaeche), t.s = LinCssFarbe(text)
   If *e = 0 : ProcedureReturn : EndIf
   LinObjZahl(*e, "gtk-application-prefer-dark-theme", dunkel, 0)
-  If Bool(dunkel) <> Bool(systemDunkel) : LinObjText(*e, "gtk-theme-name", "Adwaita", 0) : EndIf   ; Systemthema passt nicht zum gewählten Schema
+  If Bool(dunkel) <> Bool(systemDunkel) : LinObjText(*e, "gtk-theme-name", "Adwaita", 0) : fremd = #True   ; Systemthema passt nicht zum gewählten Schema
+  ElseIf fremd And LinThemaName <> "" : LinObjText(*e, "gtk-theme-name", LinThemaName, 0) : fremd = #False : EndIf
   If *css = 0
     *css = LinCssNeu() : LinCssDazu(LinSchirm(), *css, 600)
   EndIf
@@ -87,6 +89,15 @@ Procedure SysTerminal(ordner.s)
   For i = 1 To 5                                             ; startet jeweils im angegebenen Arbeitsordner
     p = StringField("x-terminal-emulator|gnome-terminal|konsole|xfce4-terminal|xterm", i, "|")
     If FileSize("/usr/bin/" + p) > 0 : RunProgram("/usr/bin/" + p, "", ordner) : ProcedureReturn : EndIf
+  Next
+EndProcedure
+
+; Skript in einem neuen Terminalfenster ausführen
+Procedure LinTerminalMit(skript.s)
+  Protected i, t.s
+  For i = 1 To 5
+    t = StringField("gnome-terminal --|konsole -e|xfce4-terminal -x|x-terminal-emulator -e|xterm -e", i, "|")
+    If FileSize("/usr/bin/" + StringField(t, 1, " ")) > 0 : RunProgram("/usr/bin/" + StringField(t, 1, " "), StringField(t, 2, " ") + " bash " + PfadArg(skript), "") : ProcedureReturn : EndIf
   Next
 EndProcedure
 

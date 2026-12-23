@@ -23,7 +23,15 @@ EndProcedure
 Procedure.i CacheOeffnen(ordner.s = "")
   If ordner = ""
     ordner = GetEnvironmentVariable("SIMPLINC_PB_CACHE_DIR")
-    If ordner = "" : ordner = GetHomeDirectory() + "Library/Caches/SimpliNC PB/" : EndIf
+    If ordner = ""
+      CompilerIf #PB_Compiler_OS = #PB_OS_Linux
+        ordner = GetEnvironmentVariable("XDG_CACHE_HOME") : If Left(ordner, 1) <> "/" : ordner = GetHomeDirectory() + ".cache" : EndIf
+        If FileSize(ordner) <> -2 : CreateDirectory(ordner) : EndIf
+        ordner + "/simplinc-pb/"
+      CompilerElse
+        ordner = GetHomeDirectory() + "Library/Caches/SimpliNC PB/"
+      CompilerEndIf
+    EndIf
   EndIf
   If Right(ordner, 1) <> "/" : ordner + "/" : EndIf
   If FileSize(ordner) <> -2 : CreateDirectory(ordner) : EndIf

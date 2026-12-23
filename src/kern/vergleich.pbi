@@ -52,10 +52,11 @@ Structure Vergleich
   B.s
   Inhalt.i                           ; Dateien gleicher Größe byteweise vergleichen
   Halt.i
-  Fertig.i
+  Fertig.i                           ; Fertig, Verwaist und Aktuell nur unter Mutex
+  Verwaist.i                         ; das Fenster ist zu: Der Thread gibt alles selbst frei
   Gesehen.i
   Gleich.i
-  Mutex.i                            ; für Aktuell
+  Mutex.i
   Aktuell.s
   Thread.i
   List P.VglPaar()                   ; erst nach Fertig lesen
@@ -74,7 +75,10 @@ Structure AbgleichDaten
   Wurzel.s                           ; links; muss beim Löschen noch erreichbar sein
   WurzelIno.q
   WurzelDev.q
+  DruebenIno.q                       ; rechts, der Pfad steht in Auftrag\ZielOrdner
+  DruebenDev.q
   Bytes.q                            ; wird drüben gebraucht
+  BytesHier.q                        ; … und links, für „Hierher kopieren“
   List S.AbgSchritt()
 EndStructure
 
@@ -85,11 +89,12 @@ Procedure.i VglMuell(name.s)                               ; Verwaltungskram der
   ProcedureReturn Bool(Left(name, 2) = "._" Or Left(name, 7) = ".Trash-" Or StartsWith(name, #SYS_TMP_PRAEFIX$))
 EndProcedure
 
-; Namen eines Ordners ohne Müll. #False = nicht lesbar
-Procedure.i VglNamen(pfad.s, List n.s())
+; Namen eines Ordners ohne Müll. #False = nicht lesbar oder angehalten
+Procedure.i VglNamen(pfad.s, List n.s(), *halt.Integer)
   Protected d = ExamineDirectory(#PB_Any, pfad, "*"), name.s
   ClearList(n()) : If d = 0 : ProcedureReturn #False : EndIf
   While NextDirectoryEntry(d)
+    If *halt\i : FinishDirectory(d) : ProcedureReturn #False : EndIf
     name = DirectoryEntryName(d)
     If name <> "." And name <> ".." And Not VglMuell(name) : AddElement(n()) : n() = name : EndIf
   Wend
@@ -108,7 +113,7 @@ EndProcedure
 ; Zählt einen ganzen Baum. #False = etwas darin ist nicht lesbar oder abgebrochen
 Procedure.i VglBaum(pfad.s, *s.VglSeite, *halt.Integer)
   Protected NewList n.s(), k.VglSeite, ok = #True
-  If Not VglNamen(pfad, n()) : ProcedureReturn #False : EndIf
+  If Not VglNamen(pfad, n(), *halt) : ProcedureReturn #False : EndIf
   ForEach n()
     If *halt\i Or Not VglStand(PfadVerbinden(pfad, n()), @k) : ProcedureReturn #False : EndIf
     *s\Summe + (k\Ino * 31 + k\Sek * 7 + k\Nano + k\CSek * 5 + k\CNano * 3 + k\Groesse * 13)
@@ -198,10 +203,11 @@ Procedure VglEinzeln(*v.Vergleich, ordA.s, ordB.s, rel.s, *s.VglSeite, links.i)
 EndProcedure
 
 ; Liest einen Ordner als Karte „Name in Normalform → Eckdaten“. doppelt(): Namen, die sich nur in der Schreibweise der Umlaute unterscheiden
-Procedure.i VglKarte(pfad.s, Map m.VglSeite(), List doppelt.s())
+Procedure.i VglKarte(pfad.s, Map m.VglSeite(), List doppelt.s(), *halt.Integer)
   Protected NewList n.s(), s.VglSeite, k.s
-  If Not VglNamen(pfad, n()) : ProcedureReturn #False : EndIf
+  If Not VglNamen(pfad, n(), *halt) : ProcedureReturn #False : EndIf
   ForEach n()
+    If *halt\i : ProcedureReturn #False : EndIf
     k = SysNFC(n())
     If FindMapElement(m(), k) : AddElement(doppelt()) : doppelt() = k : Continue : EndIf
     If Not VglStand(PfadVerbinden(pfad, n()), @s) : s\Typ = 0 : EndIf                       ; verschwunden oder gesperrt: Typ 0 = unklar
@@ -219,7 +225,8 @@ Procedure VglOrdner(*v.Vergleich, ordA.s, ordB.s, rel.s)
   Protected NewMap a.VglSeite(), NewMap b.VglSeite(), NewList namen.s(), NewList doppelt.s(), NewMap klein.s(), NewMap kleinA.i(), okA, okB, k.s, r.s, art, inhalt, pa.s, pb.s
   If *v\Halt : ProcedureReturn : EndIf
   LockMutex(*v\Mutex) : *v\Aktuell = IIfS(Bool(rel = ""), ordA, rel) : UnlockMutex(*v\Mutex)
-  okA = VglKarte(ordA, a(), doppelt()) : okB = VglKarte(ordB, b(), doppelt())
+  okA = VglKarte(ordA, a(), doppelt(), @*v\Halt) : okB = VglKarte(ordB, b(), doppelt(), @*v\Halt)
+  If *v\Halt : ProcedureReturn : EndIf
   If Not okA Or Not okB
     VglEintrag(*v, ordA, ordB, IIfS(Bool(rel = ""), "(ganzer Ordner)", rel), 0, 0, #Vg_Unklar, "Ordner " + IIfS(okA, "drüben", "hier") + " nicht lesbar") : ProcedureReturn
   EndIf
@@ -260,7 +267,7 @@ Procedure VglOrdner(*v.Vergleich, ordA.s, ordB.s, rel.s)
       EndIf
     ElseIf FindMapElement(a(), k)
       If FindMapElement(klein(), LCase(k))                 ; „Foto.jpg“ und „foto.jpg“: Auf vielen Laufwerken ist das dieselbe Datei
-        FindMapElement(b(), klein()) : VglEintrag(*v, ordA, ordB, r, @a(), @b(), #Vg_Unklar, "andere Groß-/Kleinschreibung: " + b()\Name)
+        FindMapElement(b(), klein()) : VglEintrag(*v, ordA, ordB, r, @a(), @b(), #Vg_Unklar, "andere Groß-/Kleinschreibung: " + a()\Name + " / " + b()\Name)
       Else
         VglEinzeln(*v, ordA, ordB, r, @a(), #True)
       EndIf
@@ -272,8 +279,16 @@ Procedure VglOrdner(*v.Vergleich, ordA.s, ordB.s, rel.s)
 EndProcedure
 
 Procedure VglThread(*v.Vergleich)
+  Protected weg
   VglOrdner(*v, *v\A, *v\B, "")
-  *v\Fertig = #True
+  LockMutex(*v\Mutex) : *v\Fertig = #True : weg = *v\Verwaist : UnlockMutex(*v\Mutex)
+  If weg : FreeMutex(*v\Mutex) : FreeStructure(*v) : EndIf
+EndProcedure
+
+Procedure.i VglIstFertig(*v.Vergleich)
+  Protected f
+  LockMutex(*v\Mutex) : f = *v\Fertig : UnlockMutex(*v\Mutex)
+  ProcedureReturn f
 EndProcedure
 
 ; "" = die beiden Ordner lassen sich vergleichen, sonst der Grund
@@ -293,10 +308,23 @@ Procedure.i VglNeu(a.s, b.s, inhalt.i)
   ProcedureReturn *v
 EndProcedure
 
-Procedure VglFrei(*v.Vergleich)                            ; hält einen laufenden Vergleich an
+; „hier“ und „drüben“ im Grund vertauschen (nur ganze Wörter, wie VglOrdner sie schreibt)
+Procedure.s VglGrundTauschen(t.s)
+  t = ReplaceString(t, "hier ", Chr(1)) : t = ReplaceString(t, "drüben ", "hier ") : ProcedureReturn ReplaceString(t, Chr(1), "drüben ")
+EndProcedure
+
+; Hält einen laufenden Vergleich an. Steckt er an einem Laufwerk fest, das nicht antwortet, wartet das Fenster nicht darauf:
+; Der Thread räumt dann selbst auf, sobald er zurückkommt.
+Procedure VglFrei(*v.Vergleich)
+  Protected fertig = #True
   If *v = 0 : ProcedureReturn : EndIf
-  *v\Halt = #True : If *v\Thread And IsThread(*v\Thread) : WaitThread(*v\Thread) : EndIf
-  FreeMutex(*v\Mutex) : FreeStructure(*v)
+  *v\Halt = #True
+  If *v\Thread
+    If IsThread(*v\Thread) : WaitThread(*v\Thread, 300) : EndIf
+    LockMutex(*v\Mutex) : fertig = *v\Fertig : If Not fertig : *v\Verwaist = #True : EndIf : UnlockMutex(*v\Mutex)
+    If fertig And IsThread(*v\Thread) : WaitThread(*v\Thread) : EndIf      ; hat alles gelesen, verlässt nur noch seine Prozedur
+  EndIf
+  If fertig : FreeMutex(*v\Mutex) : FreeStructure(*v) : EndIf
 EndProcedure
 
 Procedure VglTauschen(*v.Vergleich)                        ; Richtung umdrehen, ohne neu zu lesen
@@ -312,6 +340,7 @@ Procedure VglTauschen(*v.Vergleich)                        ; Richtung umdrehen, 
       Case #Vg_Aelter : *v\P()\Art = #Vg_Neuer
     EndSelect
     *v\P()\Tat = VglVorgabe(*v\P()\Art)
+    *v\P()\Grund = VglGrundTauschen(*v\P()\Grund)
   Next
 EndProcedure
 
@@ -319,6 +348,7 @@ EndProcedure
 Procedure.i VglAuftrag(*v.Vergleich)                       ; legt den Auftrag aus allen gewählten Taten an, 0 = nichts gewählt
   Protected *d.AbgleichDaten = AllocateStructure(AbgleichDaten), *a.Auftrag, NewList q.s(), dateien, bytes.q, st.SysStat
   *d\Wurzel = *v\A : If SysInfo(*v\A, @st) : *d\WurzelIno = st\Ino : *d\WurzelDev = st\Dev : EndIf
+  If SysInfo(*v\B, @st) : *d\DruebenIno = st\Ino : *d\DruebenDev = st\Dev : EndIf
   ForEach *v\P()
     With *v\P()
       If \Tat = #Vt_Nichts Or Not VglErlaubt(\Art, \Tat) : Continue : EndIf
@@ -333,6 +363,7 @@ Procedure.i VglAuftrag(*v.Vergleich)                       ; legt den Auftrag au
       dateien + *d\S()\Q\Zahl
       If \Tat <> #Vt_Papierkorb : bytes + *d\S()\Q\Groesse : EndIf
       If \Tat = #Vt_Kopieren Or \Tat = #Vt_Ersetzen : *d\Bytes + *d\S()\Q\Groesse : EndIf
+      If \Tat = #Vt_Zurueck : *d\BytesHier + *d\S()\Q\Groesse : EndIf
     EndWith
   Next
   If ListSize(*d\S()) = 0 : FreeStructure(*d) : ProcedureReturn 0 : EndIf
@@ -360,19 +391,34 @@ Procedure.s VglNurDrueben(*d.AbgleichDaten, gegen.s, quelle.s, *soll.VglSeite, *
   ProcedureReturn ""
 EndProcedure
 
+; Reicht der Platz? Sonst fragen; „Abbrechen“ hält den Auftrag an.
+Procedure VglPlatz(*a.Auftrag, ordner.s, bytes.q)
+  Protected f.Frage, frei.q, gesamt.q
+  If bytes <= 0 Or *a\Abbrechen Or Not OrtFreiErmitteln(ordner, @frei, @gesamt) Or bytes <= frei : ProcedureReturn : EndIf
+  f\Art = #F_Platz : f\Text = "In „" + PfadName(ordner) + "“ sind nur " + FmtGroesse(frei) + " frei, gebraucht werden " + FmtGroesse(bytes) + "."
+  If AuftragFragen(*a, @f) <> #A_Ja : *a\Abbrechen = #True : EndIf
+EndProcedure
+
+; Stehen unter beiden Pfaden noch dieselben Ordner wie beim Vergleich? (Laufwerk getauscht, Ordner umbenannt und neu angelegt)
+Procedure.i VglWurzelnDa(*a.Auftrag, *d.AbgleichDaten)
+  Protected st.SysStat
+  If Not SysInfo(*d\Wurzel, @st) Or st\Ino <> *d\WurzelIno Or st\Dev <> *d\WurzelDev : ProcedureReturn #False : EndIf
+  ProcedureReturn Bool(SysInfo(*a\ZielOrdner, @st) And st\Ino = *d\DruebenIno And st\Dev = *d\DruebenDev)
+EndProcedure
+
 Procedure AbgleichAuftrag(*a.Auftrag)
-  Protected *d.AbgleichDaten = *a\Daten, f.Frage, frei.q, gesamt.q, st.SysStat, ziel.s, grund.s, vorher.q, ohneKorb
+  Protected *d.AbgleichDaten = *a\Daten, f.Frage, st.SysStat, ziel.s, grund.s, vorher.q, ohneKorb
   If *d = 0 : ProcedureReturn : EndIf
-  If *d\Bytes > 0 And OrtFreiErmitteln(*a\ZielOrdner, @frei, @gesamt) And *d\Bytes > frei
-    f\Art = #F_Platz : f\Text = "Am Ziel sind nur " + FmtGroesse(frei) + " frei, gebraucht werden " + FmtGroesse(*d\Bytes) + "."
-    If AuftragFragen(*a, @f) <> #A_Ja : *a\Abbrechen = #True : EndIf
-  EndIf
+  VglPlatz(*a, *a\ZielOrdner, *d\Bytes)
+  VglPlatz(*a, *d\Wurzel, *d\BytesHier)
   ForEach *d\S()
     If *a\Abbrechen : Break : EndIf
     With *d\S()
       AuftragAktuell(*a, \Quelle) : grund = "" : vorher = *a\BytesFertig
       ziel = PfadVerbinden(\ZielOrdner, \Name)
-      If Not VglNochSo(\Quelle, @\Q, @*a\Abbrechen)
+      If Not VglWurzelnDa(*a, *d)
+        grund = "einer der beiden Ordner ist nicht mehr da oder nicht mehr derselbe"
+      ElseIf Not VglNochSo(\Quelle, @\Q, @*a\Abbrechen)
         grund = "hat sich seit dem Vergleich geändert"
       ElseIf \Was <> #Vt_Papierkorb And (Not SysInfo(\ZielOrdner, @st) Or SysTyp(@st) <> #SYS_S_IFDIR)
         grund = "der Zielordner ist nicht mehr da"

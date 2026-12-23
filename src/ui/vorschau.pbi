@@ -66,6 +66,7 @@ Global VsSeite.i = 1, VsSeiten.i, VsZoom.d = 1.0
 Global VsS.d = 1.0, VsFlB.i, VsFlH.i                      ; Maßstab und Inhaltsfläche in Pixeln
 Global VsX.i, VsY.i, VsInhaltB.i, VsInhaltH.i, VsZeileH.i ; Rollstand und Inhaltsgröße in Pixeln
 Global Dim VsZeilen.VsZeile(0)
+Global VsLaengste.i, VsRohZeilen.i                         ; Zeichen der längsten Bildschirmzeile; Zeilen im Text (0 = noch nicht gezählt)
 Global VsZeilenZahl.i, VsUmbruch.i = -1                   ; Spalten, für die umgebrochen wurde (-1 = neu)
 Global VsGefragt.s                                        ; letzte angeforderte Größe (gegen Endlosschleifen)
 Global VsZieh.i, VsZiehX.i, VsZiehY.i
@@ -122,7 +123,7 @@ EndProcedure
 
 Declare VsZeichnen()
 Declare VsStarten()
-Declare VsOeffnen()
+Declare VsOeffnen(folgen.i = #True)
 Declare VsSchliessen()
 Declare VsAnpassen()
 
@@ -257,7 +258,7 @@ EndProcedure
 Procedure VsInhaltWeg()
   If VsBild : FreeImage(VsBild) : VsBild = 0 : EndIf
   VsText = "" : VsFehler = "" : VsKodierung = "" : VsGekuerzt = #False : VsArt = #Vor_Nichts
-  VsOrigB = 0 : VsOrigH = 0 : VsZeilenZahl = 0 : VsUmbruch = -1 : VsInhaltB = 0 : VsInhaltH = 0
+  VsOrigB = 0 : VsOrigH = 0 : VsZeilenZahl = 0 : VsUmbruch = -1 : VsRohZeilen = 0 : VsInhaltB = 0 : VsInhaltH = 0
 EndProcedure
 
 ; Hauptthread, nach #Ereignis_Vorschau
@@ -283,13 +284,13 @@ EndProcedure
 Procedure VsZeileAn(start.i, laenge.i, nr.i)
   If VsZeilenZahl > ArraySize(VsZeilen()) : ReDim VsZeilen(VsZeilenZahl * 2 + 256) : EndIf
   VsZeilen(VsZeilenZahl)\Start = start : VsZeilen(VsZeilenZahl)\Laenge = laenge : VsZeilen(VsZeilenZahl)\Nr = nr
-  VsZeilenZahl + 1
+  VsZeilenZahl + 1 : If laenge > VsLaengste : VsLaengste = laenge : EndIf
 EndProcedure
 
 ; Zerlegt VsText in Bildschirmzeilen zu höchstens spalten Zeichen (0 = nicht umbrechen), möglichst an Leerzeichen.
 Procedure VsUmbrechen(spalten.i)
   Protected *p.Unicode = @VsText, i, start, nr = 1, zeigNr = 1, leer = -1, e
-  VsZeilenZahl = 0
+  VsZeilenZahl = 0 : VsLaengste = 0
   If VsText = "" : ProcedureReturn : EndIf
   Repeat
     If *p\u = 0
@@ -401,11 +402,12 @@ Procedure VsZeichnen()
   ElseIf VsFertig And VsText <> ""
     DrawingFont(VsMono\Id)
     VsZeileH = TextHeight("Äg") + Int(2 * VsS) : zb = MaxI(1, TextWidth("0000000000")) 
-    If VsArt = #Vor_Text : nrB = (Len(Str(CountString(VsText, #LF$) + 1)) + 2) * zb / 10 : EndIf
+    If VsRohZeilen = 0 : VsRohZeilen = CountString(VsText, #LF$) + 1 : EndIf      ; bis 1 MB: nicht bei jedem Rollschritt zählen
+    If VsArt = #Vor_Text : nrB = (Len(Str(VsRohZeilen)) + 2) * zb / 10 : EndIf
     spalten = MaxI(8, (VsFlB - nrB) * 10 / zb)
     If VsArt <> #Vor_Text : spalten = 0 : EndIf                    ; Hex und Listen nicht umbrechen
     If spalten <> VsUmbruch : VsUmbrechen(spalten) : VsUmbruch = spalten : EndIf
-    VsInhaltB = 0 : VsInhaltH = VsZeilenZahl * VsZeileH
+    VsInhaltB = IIfI(spalten, 0, VsLaengste * zb / 10) : VsInhaltH = VsZeilenZahl * VsZeileH      ; Hex und Listen rollen auch seitwärts
     VsGrenzen()
     ClipOutput(0, kopf, w, MaxI(1, h - kopf - fuss))
     For i = VsY / VsZeileH To VsZeilenZahl - 1
@@ -415,7 +417,7 @@ Procedure VsZeichnen()
         t = Str(VsZeilen(i)\Nr)
         DrawText(rand + nrB - Int(1.5 * zb / 10) - TextWidth(t), y, t, ThemaMischen(Farbe\Liste, Farbe\TextGedimmt, 0.6))
       EndIf
-      If VsZeilen(i)\Laenge : DrawText(rand + nrB, y, PeekS(@VsText + VsZeilen(i)\Start * 2, VsZeilen(i)\Laenge), Farbe\Datei) : EndIf
+      If VsZeilen(i)\Laenge : DrawText(rand + nrB - VsX, y, PeekS(@VsText + VsZeilen(i)\Start * 2, VsZeilen(i)\Laenge), Farbe\Datei) : EndIf
     Next
     UnclipOutput()
   Else
@@ -523,6 +525,8 @@ Procedure VsTakt()
       VsInhaltWeg() : VsLeer = #True : VsZeichnen()
     ElseIf VsWunsch And VsLaufend >= #Vs_MaxHaenger And ElapsedMilliseconds() - VsStartMs > 3000
       VsFehler = "Die Vorschau hängt an einem Laufwerk, das nicht antwortet." : VsFertig = #True : VsZeichnen()
+    ElseIf Not VsWunsch And VsLaufend > 0 And ElapsedMilliseconds() - VsStartMs > 15000        ; kommt das Ergebnis doch noch, wird es gezeigt
+      VsFehler = "Das Laufwerk antwortet nicht." + #LF$ + "Die Vorschau erscheint, sobald die Datei gelesen ist." : VsFertig = #True : VsZeichnen()
     EndIf
   ElseIf VsBild And Not VsWunsch And VsLaufend = 0
     ; Fenster größer oder hineingezoomt: schärfer nachladen, bis dahin steht das alte Bild vergrößert da.
@@ -668,7 +672,7 @@ Procedure VsOeffnenDialog()
   p = OpenFileRequester("Datei in der Vorschau öffnen", PfadVerbinden(Seite(Aktiv)\Pfad, ""), "Alle Dateien|*", 0)
   DialogOffen = #False
   If p = "" : ProcedureReturn : EndIf
-  If Not VsOffen() : VsOeffnen() : EndIf
+  If Not VsOffen() : VsOeffnen(#False) : EndIf
   VsDateiZeigen(p)
 EndProcedure
 
@@ -676,12 +680,13 @@ Structure VsKopie
   Quelle.s
   Ziel.s
   Ersetzen.i
+  Schreibbar.i                ; Zwischenkopie aus einem Archiv: Die ist nur lesbar, die gespeicherte Datei soll es nicht sein
   Fehler.s
 EndStructure
 
 ; Erst vollständig in eine Zwischendatei im Zielordner, dann umbenennen: Bricht etwas ab, bleibt das alte Ziel heil.
 Procedure VsKopieThread(*k.VsKopie)
-  Protected tmp.s = PfadVerbinden(PfadEltern(*k\Ziel), SysZwischenName()), ein = -1, aus = -1, *p, n, e
+  Protected tmp.s = PfadVerbinden(PfadEltern(*k\Ziel), SysZwischenName()), ein = -1, aus = -1, *p, n, e, st.SysStat
   ein = SysOeffnenLesen(*k\Quelle)
   If ein < 0
     e = SysErrno()
@@ -705,8 +710,10 @@ Procedure VsKopieThread(*k.VsKopie)
   If aus >= 0
     If SysClose(aus) <> 0 And e = 0 : e = SysErrno() : EndIf
     If e = 0
-      SysCopyfile(*k\Quelle, tmp, 0, #SYS_COPYFILE_METADATA)          ; Datum, Rechte, Attribute; nicht jedes Ziel kann das
+      SysInfo(*k\Quelle, @st) : SysMetadatenVorab(*k\Quelle, tmp, @st)          ; Datum, Rechte, Attribute; nicht jedes Ziel kann das
+      If *k\Schreibbar : SysRechteZeit(tmp, (st\Mode & $1FF) | $180, st\MSek) : EndIf
       If *k\Ersetzen : e = SysUmbenennenErsetzen(tmp, *k\Ziel) : Else : e = SysUmbenennenOhneUeberschreiben(tmp, *k\Ziel) : EndIf
+      If e = 0 : SysSchutzNachziehen(*k\Quelle, *k\Ziel, @st) : EndIf
     EndIf
     If e : SysUnlink(tmp) : EndIf
   EndIf
@@ -716,7 +723,7 @@ Procedure VsKopieThread(*k.VsKopie)
 EndProcedure
 
 ; ersetzen nur nach ausdrücklicher Zustimmung. Rückgabe: "" = läuft, sonst der Grund
-Procedure.s VsKopieStarten(quelle.s, ziel.s, ersetzen.i)
+Procedure.s VsKopieStarten(quelle.s, ziel.s, ersetzen.i, schreibbar.i = #False)
   Protected *k.VsKopie, echt.s = SysEchterPfad(quelle), a.SysStat, b.SysStat
   If echt = "" Or VorDateiTyp(echt) <> 2 : ProcedureReturn "Das ist keine normale, lokal vorhandene Datei." : EndIf
   If SysEchterPfad(ziel) <> "" And SysInfo(echt, @a) And SysInfo(SysEchterPfad(ziel), @b) And a\Dev = b\Dev And a\Ino = b\Ino
@@ -724,7 +731,7 @@ Procedure.s VsKopieStarten(quelle.s, ziel.s, ersetzen.i)
   EndIf
   If FileSize(ziel) = -2 : ProcedureReturn "Das Ziel ist ein Ordner." : EndIf
   *k = AllocateStructure(VsKopie)
-  *k\Quelle = echt : *k\Ziel = ziel : *k\Ersetzen = ersetzen
+  *k\Quelle = echt : *k\Ziel = ziel : *k\Ersetzen = ersetzen : *k\Schreibbar = schreibbar
   LeserZaehlen(1) : VsKopien + 1
   If CreateThread(@VsKopieThread(), *k) = 0
     LeserZaehlen(-1) : VsKopien - 1 : FreeStructure(*k)
@@ -759,7 +766,7 @@ Procedure VsSpeichernDialog()
   EndIf
   DialogOffen = #False
   If ziel = "" : ProcedureReturn : EndIf
-  f = VsKopieStarten(VsEcht, ziel, da)
+  f = VsKopieStarten(VsEcht, ziel, da, Bool(VsEcht <> VsPfad))
   MeldungZeigen(IIfS(Bool(f = ""), "Speichere „" + GetFilePart(ziel) + "“ …", "Nicht gespeichert: " + f), 8000) : AktionTitel()
 EndProcedure
 
@@ -872,7 +879,7 @@ Procedure VsThema()
   VsZeichnen()
 EndProcedure
 
-Procedure VsOeffnen()
+Procedure VsOeffnen(folgen.i = #True)                          ; folgen = #False: gleich kommt VsDateiZeigen()
   Protected x, y, b, h, alt
   If VsOffen() : ProcedureReturn : EndIf
   VsModus = VsModusGewuenscht() : VsEigen = Bool(VsModus = 1) : VsKnopfHover = -1 : VsKnopfUnten = -1
@@ -886,7 +893,7 @@ Procedure VsOeffnen()
     Anordnen()                                                      ; wählt VsPlatz und setzt die Größe
     VsThema()
     If Not DialogOffen : FokusListe() : EndIf
-    VsFolgen()
+    If folgen : VsFolgen() : EndIf
     ProcedureReturn
   EndIf
   b = Einst\VorschauB : h = Einst\VorschauH : x = Einst\VorschauX : y = Einst\VorschauY

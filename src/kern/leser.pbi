@@ -75,8 +75,10 @@ Procedure.s LeserMacSystemZusatz(pfad.s)
   ProcedureReturn ""
 EndProcedure
 
-Procedure LeserOrdnerAnhaengen(pfad.s, *a.LeseAuftrag, Map gesehen.i(), vollPfadSetzen.i)
-  Protected verz, name.s, voll.s, schluessel.s
+; merken: Namen für den Zusatzordner notieren. Nur dort zählt „Safari.app“ und „safari.app“ als dasselbe; unter Linux und auf
+; Laufwerken mit Groß/klein stehen „Foto“ und „foto“ in einem Ordner, und beide müssen zu sehen sein.
+Procedure LeserOrdnerAnhaengen(pfad.s, *a.LeseAuftrag, Map gesehen.i(), merken.i, vollPfadSetzen.i)
+  Protected verz, name.s, voll.s
   If Right(pfad, 1) <> "/" : pfad + "/" : EndIf
   verz = ExamineDirectory(#PB_Any, pfad, "*")
   If verz = 0 : ProcedureReturn : EndIf
@@ -84,9 +86,8 @@ Procedure LeserOrdnerAnhaengen(pfad.s, *a.LeseAuftrag, Map gesehen.i(), vollPfad
     name = DirectoryEntryName(verz)
     If name = "." Or name = ".." : Continue : EndIf
     If Left(name, 1) = "." And Not *a\Versteckte : Continue : EndIf
-    schluessel = LCase(name)
-    If FindMapElement(gesehen(), schluessel) : Continue : EndIf
-    gesehen(schluessel) = 1
+    If merken : gesehen(LCase(name)) = 1 : EndIf
+    If vollPfadSetzen And FindMapElement(gesehen(), LCase(name)) : Continue : EndIf
     AddElement(*a\Eintraege())
     *a\Eintraege()\Name = name
     If vollPfadSetzen : *a\Eintraege()\VollPfad = PfadVerbinden(pfad, name) : EndIf
@@ -147,10 +148,10 @@ Procedure LeserLesen(*a.LeseAuftrag)
     ProcedureReturn
   EndIf
   FinishDirectory(verz)
-  LeserOrdnerAnhaengen(pfad, *a, gesehen(), #False)
   zusatz = LeserMacSystemZusatz(*a\Pfad)
+  LeserOrdnerAnhaengen(pfad, *a, gesehen(), Bool(zusatz <> ""), #False)
   If zusatz <> "" And Not LeserHalt
-    LeserOrdnerAnhaengen(zusatz, *a, gesehen(), #True)
+    LeserOrdnerAnhaengen(zusatz, *a, gesehen(), #False, #True)
   EndIf
 EndProcedure
 

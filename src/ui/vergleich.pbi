@@ -102,10 +102,24 @@ Procedure VgGruppenFuellen(*v.Vergleich, wahl.i)
   SetGadgetState(#VF_Gruppe, wahl)
 EndProcedure
 
+Procedure.i VgStarten(a.s, b.s, inhalt.i)
+  Protected *v.Vergleich = VglNeu(a, b, inhalt)
+  *v\Thread = CreateThread(@VglThread(), *v)
+  If *v\Thread = 0 : VglThread(*v) : EndIf                   ; kein Thread zu bekommen: dann eben hier
+  ProcedureReturn *v
+EndProcedure
+
+; Langer Pfad: Anfang und Ende zeigen, der ganze steht im Tooltip
+Procedure VgPfadZeigen(g.i, davor.s, pfad.s)
+  Protected t.s = PfadAnzeige(pfad, GetHomeDirectory())
+  If Len(t) > 92 : t = Left(t, 34) + "…" + Right(t, 57) : EndIf
+  SetGadgetText(g, davor + t) : GadgetToolTip(g, pfad)
+EndProcedure
+
 Procedure.i VgFenster(a.s, b.s)                            ; Rückgabe: angelegter Auftrag oder 0
   Protected *v.Vergleich, g, breite = 920, i, n, k, *p.VglPaar, *auftrag, liest = #True, fuellen, bilanz, gruppe, korb, anzahl, t.s, an, x
   Protected Dim zeile.i(#VF_Max)
-  *v = VglNeu(a, b, #False) : *v\Thread = CreateThread(@VglThread(), *v)
+  *v = VgStarten(a, b, #False)
   DialogOeffnen("Ordner vergleichen", breite, 620)
   TextGadget(#VF_Von, 16, 14, breite - 200, 20, "") : TextGadget(#VF_Nach, 16, 36, breite - 200, 20, "")
   ButtonGadget(#VF_Tauschen, breite - 176, 18, 160, 28, "Richtung tauschen")
@@ -125,12 +139,12 @@ Procedure.i VgFenster(a.s, b.s)                            ; Rückgabe: angelegt
   i = 1
   Repeat
     If i                                                    ; Kopf und Sperren
-      i = 0 : t = GetHomeDirectory()
-      SetGadgetText(#VF_Von, "Von (hier):  " + PfadAnzeige(*v\A, t)) : SetGadgetText(#VF_Nach, "Nach (drüben):  " + PfadAnzeige(*v\B, t))
+      i = 0
+      VgPfadZeigen(#VF_Von, "Von (hier):  ", *v\A) : VgPfadZeigen(#VF_Nach, "Nach (drüben):  ", *v\B)
       For k = #VF_Tauschen To #VF_NurB : If k <> #VF_Inhalt : DisableGadget(k, liest) : EndIf : Next
       DisableGadget(#D_Ok, #True)
     EndIf
-    If liest And *v\Fertig
+    If liest And VglIstFertig(*v)
       liest = #False : i = 1 : fuellen = #True : gruppe = 0 : VgGruppenFuellen(*v, 0) : SetGadgetState(#VF_NurB, 0)
       SetGadgetText(#VF_Gleich, Str(*v\Gleich) + IIfS(Bool(*v\Gleich = 1), " Datei ist gleich", " Dateien sind gleich")) : Continue
     ElseIf liest
@@ -161,7 +175,7 @@ Procedure.i VgFenster(a.s, b.s)                            ; Rückgabe: angelegt
       Case #VF_Inhalt                                       ; neu lesen
         If Bool(GetGadgetState(#VF_Inhalt) <> 0) <> *v\Inhalt
           a = *v\A : b = *v\B : VglFrei(*v)
-          *v = VglNeu(a, b, Bool(GetGadgetState(#VF_Inhalt) <> 0)) : *v\Thread = CreateThread(@VglThread(), *v)
+          *v = VgStarten(a, b, Bool(GetGadgetState(#VF_Inhalt) <> 0))
           liest = #True : i = 1 : n = 0 : ClearGadgetItems(#VF_Liste) : ClearGadgetItems(#VF_Gruppe) : SetGadgetText(#VF_Gleich, "")
         EndIf
       Case #VF_Tauschen

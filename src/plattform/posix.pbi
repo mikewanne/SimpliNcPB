@@ -76,6 +76,17 @@ HeaderSection
   int sp_open_excl(const char *p, int modus) { return open(p, 0x0001 | 0x0200 | 0x0800 | 0x0100 | 0x01000000, modus); }
   int sp_open_lesen(const char *p) { return open(p, 0x0000 | 0x0100 | 0x01000000); }
   int sp_open_sperre(const char *p) { return open(p, 0x0002 | 0x0200 | 0x01000000, 0600); }
+  /* Rechte und Änderungszeit einer eigenen Datei oder eines eigenen Ordners, nie über einen Link. modus/sek 0 = lassen */
+  #include <sys/stat.h>
+  #include <unistd.h>
+  int sp_rechte_zeit(const char *p, int modus, long long sek) {
+    struct timespec t[2]; int e = 0, fd = open(p, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) return -1;
+    if (sek) { t[0].tv_sec = 0; t[0].tv_nsec = UTIME_OMIT; t[1].tv_sec = sek; t[1].tv_nsec = 0; if (futimens(fd, t) != 0) e = -1; }
+    if (modus && fchmod(fd, modus & 0777) != 0) e = -1;
+    close(fd);
+    return e;
+  }
 EndHeaderSection
 
 ImportC ""
@@ -91,10 +102,15 @@ ImportC ""
   SysRenamex.l(alt.p-utf8, neu.p-utf8, flags.l) As "_renamex_np"
   SysUnlink.l(pfad.p-utf8) As "_unlink"
   SysRmdir.l(pfad.p-utf8) As "_rmdir"
+  SysAclNeu.i(anzahl.l) As "_acl_init"
+  SysAclSetzen.l(pfad.p-utf8, art.l, *liste) As "_acl_set_file"
+  SysAclFrei.l(*liste) As "_acl_free"
   SysMkdir.l(pfad.p-utf8, modus.u) As "_mkdir"
   SysSymlink.l(ziel.p-utf8, pfad.p-utf8) As "_symlink"
   SysReadlink.i(pfad.p-utf8, *puffer, groesse.i) As "_readlink"
   SysCopyfile.l(von.p-utf8, nach.p-utf8, state.i, flags.l) As "_copyfile"
+  SysClonefile.l(von.p-utf8, nach.p-utf8, flags.l) As "_clonefile"
+  SysLchflags.l(pfad.p-utf8, flags.l) As "_lchflags"
   SysFlock.l(fd.l, op.l) As "_flock"
   SysErrnoZeiger.i() As "___error"
   SysGetpid.l() As "_getpid"
@@ -114,6 +130,13 @@ Procedure.i SysQuarantaeneUebernehmen(von.s, nach.s)
   Protected *a = UTF8(von), *b = UTF8(nach), e.l
   ! v_e = sp_quarantaene((const char*)p_a, (const char*)p_b);
   FreeMemory(*a) : FreeMemory(*b)
+  ProcedureReturn Bool(e = 0)
+EndProcedure
+
+Procedure.i SysRechteZeit(pfad.s, modus.i, sek.q)
+  Protected *u = UTF8(pfad), e.l, m.l = modus, s.q = sek
+  ! v_e = sp_rechte_zeit((const char*)p_u, (int)v_m, (long long)v_s);
+  FreeMemory(*u)
   ProcedureReturn Bool(e = 0)
 EndProcedure
 
@@ -201,6 +224,58 @@ EndProcedure
 Procedure.i SysUmbenennenErsetzen(alt.s, neu.s)
   If SysRename(alt, neu) = 0 : ProcedureReturn 0 : EndIf
   ProcedureReturn SysErrno()
+EndProcedure
+
+; Sofort-Kopie (APFS): Die Kopie teilt sich die Daten mit dem Original, bis eines von beiden geändert wird. Alles oder nichts, nie über
+; eine vorhandene Datei, samt Rechten, Zeiten und Attributen. #False = geht hier nicht (anderes Laufwerk oder Dateisystem, Ziel da …).
+; Nur in der Cloud liegende Dateien (SF_DATALESS) nicht: Die sollen beim Kopieren wirklich geladen werden.
+Procedure.i SysKlonen(von.s, nach.s, *st.SysStat, mitAcl.i)
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    If *st\Flags & $40000000 : ProcedureReturn #False : EndIf
+    ProcedureReturn Bool(SysClonefile(von, nach, 1 | IIfI(mitAcl, 4, 0)) = 0)             ; CLONE_NOFOLLOW, CLONE_ACL
+  CompilerElse
+    ProcedureReturn #False                                                               ; ext4 kann es nicht
+  CompilerEndIf
+EndProcedure
+
+; Metadaten auf eine Zwischendatei übertragen, die danach noch umbenannt wird. „Geschützt“ (Finder) und Löschverbote in der Rechteliste
+; würden genau das verhindern (gefunden 22.12.2026: Kopie scheiterte, ein unlöschbarer Rest blieb). Die kommen mit SysSchutzNachziehen
+; erst dann dazu, wenn die Datei ihren richtigen Namen hat.
+#SYS_SCHUTZ = $00060006                   ; UF_IMMUTABLE, UF_APPEND, SF_IMMUTABLE, SF_APPEND
+Procedure SysSchutzLoesen(pfad.s, *st.SysStat)
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    SysLchflags(pfad, *st\Flags & ~#SYS_SCHUTZ)
+  CompilerEndIf
+EndProcedure
+
+; Eigene Zwischendatei löschen, auch wenn sie „Geschützt“ oder ein Löschverbot mitbekommen hat (vom Original oder vom Ordner geerbt)
+Procedure SysZwischenWeg(pfad.s)
+  Protected st.SysStat, *leer
+  If SysUnlink(pfad) = 0 Or Not SysInfo(pfad, @st) : ProcedureReturn : EndIf
+  SysSchutzLoesen(pfad, @st)
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    *leer = SysAclNeu(0) : If *leer : SysAclSetzen(pfad, $100, *leer) : SysAclFrei(*leer) : EndIf      ; ACL_TYPE_EXTENDED, leere Liste
+  CompilerEndIf
+  SysUnlink(pfad)
+EndProcedure
+
+Procedure SysMetadatenVorab(von.s, nach.s, *st.SysStat)
+  Protected ok
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    ok = Bool(SysCopyfile(von, nach, 0, #SYS_COPYFILE_METADATA & ~1) = 0)                 ; ohne COPYFILE_ACL
+    If *st\Flags & #SYS_SCHUTZ : SysSchutzLoesen(nach, *st) : EndIf
+  CompilerElse
+    ok = Bool(SysCopyfile(von, nach, 0, #SYS_COPYFILE_METADATA) = 0)
+  CompilerEndIf
+  ; Manche Netzlaufwerke nehmen nicht alles an und brechen dann mittendrin ab: Rechte und Datum wenigstens einzeln versuchen
+  If Not ok And SysTyp(*st) = #SYS_S_IFREG : SysRechteZeit(nach, (*st\Mode & $1FF) | $180, *st\MSek) : EndIf
+EndProcedure
+
+Procedure SysSchutzNachziehen(von.s, nach.s, *st.SysStat)
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    If SysCopyfile(von, nach, 0, (1 << 16) | 1) = 1 : SysCopyfile(von, nach, 0, 1) : EndIf      ; COPYFILE_CHECK: gibt es eine Rechteliste?
+    If *st\Flags & #SYS_SCHUTZ : SysLchflags(nach, *st\Flags) : EndIf
+  CompilerEndIf
 EndProcedure
 
 Procedure.s SysFehlerText(e.i)

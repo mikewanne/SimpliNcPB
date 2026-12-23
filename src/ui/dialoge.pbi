@@ -158,19 +158,25 @@ EndProcedure
 
 ; Frage mit bis zu vier Knöpfen (von rechts nach links: k1 = Standard). Rückgabe 1..4, 0 = geschlossen.
 Procedure.i DialogWahl(titel.s, text.s, k1.s, k2.s = "", k3.s = "", k4.s = "", hoehe.i = 170)
-  Protected g, w = 520, x, ergebnis = 0, i
-  Protected Dim k.s(3)
+  Protected g, w = 520, x = 26, ergebnis = 0, i
+  Protected Dim k.s(3), Dim b.i(3)
   k(0) = k1 : k(1) = k2 : k(2) = k3 : k(3) = k4
   DialogOeffnen(titel, w, hoehe)
   EditorGadget(#D_Text, 16, 14, w - 32, hoehe - 66, #PB_Editor_ReadOnly | #PB_Editor_WordWrap)
   SetGadgetText(#D_Text, text)
+  For i = 0 To 3                                             ; so breit wie die Aufschrift
+    If k(i) <> ""
+      ButtonGadget(#D_Knopf1 + i, 0, hoehe - 42, 112, 28, k(i), IIfI(Bool(i = 0), #PB_Button_Default, 0))
+      b(i) = MaxI(112, GadgetWidth(#D_Knopf1 + i, #PB_Gadget_RequiredSize)) : x + b(i) + 6
+    EndIf
+  Next
+  If x > w
+    w = x : ResizeWindow(#D_Fenster, #PB_Ignore, #PB_Ignore, w, #PB_Ignore) : DialogInsBild(#D_Fenster, DialogHaupt, hoehe)
+    ResizeGadget(#D_Text, #PB_Ignore, #PB_Ignore, w - 32, #PB_Ignore)
+  EndIf
   x = w - 16
   For i = 0 To 3
-    If k(i) <> ""
-      x - 118
-      ButtonGadget(#D_Knopf1 + i, x, hoehe - 42, 112, 28, k(i), IIfI(Bool(i = 0), #PB_Button_Default, 0))
-      x - 6
-    EndIf
+    If k(i) <> "" : x - b(i) : ResizeGadget(#D_Knopf1 + i, x, #PB_Ignore, b(i), #PB_Ignore) : x - 6 : EndIf
   Next
   AddKeyboardShortcut(#D_Fenster, #PB_Shortcut_Escape, 2)
   Repeat

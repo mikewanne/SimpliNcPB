@@ -671,7 +671,9 @@ Procedure BrUmbenennen()
 EndProcedure
 
 Procedure BrInPapierkorb()
-  Protected offen = Bool(BrKontext = BrPfad)
+  Protected offen
+  If BrKontext = BrPfad And Not BrFragenObWeg() : ProcedureReturn : EndIf      ; Ungespeichertes nicht still verlieren
+  offen = Bool(BrKontext = BrPfad)
   If BrFrage("Papierkorb", "„" + GetFilePart(BrKontext, #PB_FileSystem_NoExtension) + "“ in den Papierkorb legen?", "Abbrechen", "Papierkorb") <> 2 : BrFokus() : ProcedureReturn : EndIf
   If Not SysInDenPapierkorb(BrKontext) : MeldungZeigen("Das ließ sich nicht in den Papierkorb legen.", 6000) : ProcedureReturn : EndIf
   If FileSize(BfFormatPfad(BrKontext)) >= 0 : SysInDenPapierkorb(BfFormatPfad(BrKontext)) : EndIf

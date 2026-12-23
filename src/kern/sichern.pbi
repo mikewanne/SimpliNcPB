@@ -178,7 +178,7 @@ Procedure.s SichVorpruefen(*a.Auftrag, *d.SichDaten, List s.SichStand(), *zeit.Q
     t = *d\NichtLesbar1 : If *d\NichtLesbar > 1 : t + " (und " + Str(*d\NichtLesbar - 1) + " weitere)" : EndIf
     ProcedureReturn "Nicht lesbar: " + t
   EndIf
-  If *d\Dateien = 0 : ProcedureReturn "Der Ordner „" + PfadName(*d\Job\Quelle) + "“ ist leer." : EndIf
+  If ListSize(*d\E()) = 0 : ProcedureReturn "Der Ordner „" + PfadName(*d\Job\Quelle) + "“ ist leer." : EndIf
   If *d\Summe > *d\Grenze
     ForEach *d\Oben() : If *d\Oben() > g : g = *d\Oben() : k = MapKey(*d\Oben()) : EndIf : Next
     ProcedureReturn "„" + PfadName(*d\Job\Quelle) + "“ hat " + FmtGroesse(*d\Summe) + ", erlaubt sind " + FmtGroesse(*d\Grenze) + ". Am größten: " + k + ", " + FmtGroesse(g) + "."

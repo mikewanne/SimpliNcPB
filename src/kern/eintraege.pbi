@@ -258,13 +258,20 @@ Procedure.i EtrJokerPasst(text.s, muster.s)
   ProcedureReturn Bool(*m\c = 0)
 EndProcedure
 
+; Dasselbe für viele Namen: Muster einmal vorbereiten (*joker = enthält * oder ?), dann je kleingeschriebenem Namen nur vergleichen
+Procedure.s EtrMuster(muster.s, *joker.Integer)
+  *joker\i = Bool(FindString(muster, "*") Or FindString(muster, "?"))
+  ProcedureReturn LCase(Trim(muster))
+EndProcedure
+
+Procedure.i EtrMusterPasst(nameKlein.s, musterKlein.s, joker.i)
+  If joker : ProcedureReturn EtrJokerPasst(nameKlein, musterKlein) : EndIf
+  ProcedureReturn Bool(FindString(nameKlein, musterKlein) > 0)
+EndProcedure
+
 ; Schnellfilter wie name_matches: leeres Muster (auch nur Leerzeichen) passt auf alles. Mit * oder ? gilt das Muster für
 ; den ganzen Namen, sonst reicht "enthält". Groß/klein egal. "[abc]" gibt es hier nicht (anders als fnmatch in Python).
 Procedure.i EtrFilterPasst(name.s, muster.s)
-  Protected m.s = LCase(Trim(muster)), n.s = LCase(name)
-  If m = "" : ProcedureReturn #True : EndIf
-  If FindString(m, "*") Or FindString(m, "?")
-    ProcedureReturn EtrJokerPasst(n, m)
-  EndIf
-  ProcedureReturn Bool(FindString(n, m) > 0)
+  Protected joker, m.s = EtrMuster(muster, @joker)
+  ProcedureReturn Bool(m = "" Or EtrMusterPasst(LCase(name), m, joker))
 EndProcedure

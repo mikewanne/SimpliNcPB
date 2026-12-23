@@ -223,6 +223,7 @@ Procedure AnoAnteileDrei(*oben.Double, *mitte.Double)
   If zuviel > 0
     If *oben\d > *mitte\d : *oben\d - zuviel : Else : *mitte\d - zuviel : EndIf
   EndIf
+  If *oben\d < #ANO_MIN_ANTEIL Or *mitte\d < #ANO_MIN_ANTEIL : *oben\d = 1.0 / 3 : *mitte\d = 1.0 / 3 : EndIf      ; beschädigte Einstellungen
 EndProcedure
 
 ; Teiler bei drei Fenstern ziehen.

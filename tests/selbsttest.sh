@@ -6,7 +6,7 @@ set -e
 cd "$(dirname "$0")/.."
 ./tests/fensterlage_pruefen.sh
 ./build.sh >/dev/null
-T=$(mktemp -d "${TMPDIR:-/tmp}/simplinc-pb-selbsttest.XXXXXX")
+T=$(mktemp -d /tmp/simplinc-pb-selbsttest.XXXXXX)      # nicht $TMPDIR: Unter /var zählt die App keine Ordnergrößen
 trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/daten/unter" "$T/konf"
 for i in $(seq -w 1 1000); do : > "$T/daten/datei$i.txt"; done

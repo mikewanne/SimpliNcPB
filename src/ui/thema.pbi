@@ -81,7 +81,7 @@ Procedure.i ThemaSystemDunkel()
       gelesen = #True : t = GetEnvironmentVariable("GTK_THEME") : *e = ThemaGtkEinst()
       If *e
         ThemaGtkLesen(*e, "gtk-application-prefer-dark-theme", @vor, 0)
-        If t = "" : ThemaGtkLesen(*e, "gtk-theme-name", @*name, 0) : If *name : t = PeekS(*name, -1, #PB_UTF8) : EndIf : EndIf
+        If t = "" : ThemaGtkLesen(*e, "gtk-theme-name", @*name, 0) : If *name : t = PeekS(*name, -1, #PB_UTF8) : LinThemaName = t : EndIf : EndIf
       EndIf
       dunkel = Bool(vor Or FindString(LCase(t), "dark"))
     EndIf

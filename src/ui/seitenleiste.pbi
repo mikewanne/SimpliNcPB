@@ -345,6 +345,7 @@ Procedure.i LeisteEreignis(*b.Seitenleiste, fenster.i, typ.i)
         LeisteZeichnen(*b)
       EndIf
     Case #PB_EventType_MouseLeave
+      If *b\HoverRaus : GadgetToolTip(*b\Gadget, "") : EndIf
       If *b\HoverIndex <> -1 Or *b\HoverKopf <> -1
         *b\HoverIndex = -1 : *b\HoverKopf = -1 : *b\HoverRaus = #False
         LeisteZeichnen(*b)

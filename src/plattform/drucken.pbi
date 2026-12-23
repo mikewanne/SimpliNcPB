@@ -67,13 +67,16 @@ CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
   EndProcedure
 CompilerElse
   Procedure.i DruckStarten(art.i, pfad.s, bild.i, text.s, titel.s, *fehler.String, ausgabe.s = "", original.i = #False)
-    Protected p
+    Protected p, t.s
     *fehler\s = ""
     If ausgabe <> "" : *fehler\s = "Drucken in eine Datei gibt es hier nicht." : ProcedureReturn #False : EndIf    ; Tests: nie den Drucker nehmen
     If art <> #Vor_Pdf And art <> #Vor_Bild And art <> #Vor_Text : *fehler\s = "Das lässt sich hier nicht drucken." : ProcedureReturn #False : EndIf
-    p = RunProgram("lp", IIfS(original, "-o print-scaling=none ", "") + PfadArg(pfad), "", #PB_Program_Open)
+    p = RunProgram("lp", IIfS(original, "-o print-scaling=none ", "") + PfadArg(pfad), "", #PB_Program_Open | #PB_Program_Error)
     If p = 0 : *fehler\s = "Der Befehl „lp“ (CUPS) fehlt." : ProcedureReturn #False : EndIf
+    If WaitProgram(p, 5000) And ProgramExitCode(p) <> 0       ; lp nimmt den Auftrag nur an und ist sofort fertig
+      t = Trim(ReadProgramError(p)) : *fehler\s = "Der Drucker hat den Auftrag nicht angenommen" + IIfS(Bool(t <> ""), ": " + t, ". Ist ein Standarddrucker eingerichtet?")
+    EndIf
     CloseProgram(p)
-    ProcedureReturn #True
+    ProcedureReturn Bool(*fehler\s = "")
   EndProcedure
 CompilerEndIf

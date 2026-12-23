@@ -308,7 +308,7 @@ Procedure.i EinstAllesUebernehmen(*e.Einstellungen)
     v = GetJSONMember(o, schluessel) : If v And JSONType(v) = #PB_JSON_Number : feld = GetJSONInteger(v) : EndIf
   EndMacro
   _Text("left_path", *e\PfadLinks) : _Text("right_path", *e\PfadRechts) : _Text("middle_path", *e\PfadMitte)
-  v = GetJSONMember(o, "active_side") : If v And JSONType(v) = #PB_JSON_String : *e\AktivRechts = Bool(GetJSONString(v) = "right") : EndIf
+  v = GetJSONMember(o, "active_side") : If v And JSONType(v) = #PB_JSON_String : *e\AktivRechts = Bool(GetJSONString(v) = "right") + 2 * Bool(GetJSONString(v) = "middle") : EndIf
   _Wahr("show_action_bar", *e\ZeigeMittelsteg) : _Zahl("panel_count", *e\FensterAnzahl)
   _Wahr("show_sidebar", *e\ZeigeSeitenleiste) : _Zahl("sidebar_font_size", *e\SeitenleisteSchrift)
   _Text("filter_reset_mode", *e\FilterModus) : _Wahr("auto_fit_panel_heights", *e\HoehenAnpassen)

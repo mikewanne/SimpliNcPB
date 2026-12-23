@@ -24,6 +24,7 @@ Structure ArcEintrag
   Typ.i
   Groesse.q
   Datum.q
+  Quelle.s                                ; Hardlink im TAR: der Eintrag, in dem der Inhalt steht
 EndStructure
 
 Structure ArcVerzeichnis
@@ -85,8 +86,8 @@ EndProcedure
 
 ; Verzeichnis eines Archivs aus dem Speicher oder frisch lesen. Nur unter ArcMutex; der Zeiger gilt bis zum Freigeben.
 Procedure.i ArcVerzeichnisHolen(archiv.s)
-  Protected s.s = ArcSchluessel(archiv), plugin, pack, soll, n, f.String, name.s, roh.s, alt.q, *alt
-  Protected NewMap links.i(), NewMap datum.q()
+  Protected s.s = ArcSchluessel(archiv), soll, f.String, name.s, alt.q, *alt, ganz, hart
+  Protected NewList roh.ArcInfo(), NewMap groesse.q()
   ForEach ArcListe()
     If ArcListe()\Schluessel = s : ArcListe()\Benutzt = ElapsedMilliseconds() : ProcedureReturn @ArcListe() : EndIf
   Next
@@ -99,33 +100,32 @@ Procedure.i ArcVerzeichnisHolen(archiv.s)
   EndIf
   LastElement(ArcListe()) : AddElement(ArcListe())
   ArcListe()\Schluessel = s : ArcListe()\Benutzt = ElapsedMilliseconds()
-  plugin = VorArchivPlugin(archiv, @soll, @f)
-  If plugin = 0 : ArcListe()\Fehler = f\s : ProcedureReturn @ArcListe() : EndIf
-  If plugin = #PB_PackerPlugin_Zip : AuftragZipLesen(archiv, links(), datum(), #True) : EndIf
-  pack = OpenPack(#PB_Any, archiv, plugin)
-  If pack And ExaminePack(pack)
-    While NextPackEntry(pack) And Not LeserHalt
-      n + 1
-      If n > #ARC_EINTRAEGE : ArcListe()\Fehler = "Das Archiv hat mehr als " + Str(#ARC_EINTRAEGE) + " Einträge" : Break : EndIf
-      roh = PackEntryName(pack)
-      name = AuftragEintragSicher(roh)
-      If name = "" : Continue : EndIf                 ; „..“ oder absolut: wird auch beim Auspacken nie angelegt
-      AddElement(ArcListe()\E())
-      ArcListe()\E()\Name = AuftragNfc(name)
-      If FindMapElement(datum(), roh) : ArcListe()\E()\Datum = datum() : EndIf
-      If PackEntryType(pack) = #PB_Packer_Directory
-        ArcListe()\E()\Typ = #Typ_Ordner
-      Else
-        ArcListe()\E()\Typ = IIfI(FindMapElement(links(), roh), #Typ_Link, #Typ_Datei)
-        If PackEntrySize(pack) > 0 : ArcListe()\E()\Groesse = PackEntrySize(pack) : EndIf
-      EndIf
-    Wend
-    If LeserHalt : ArcListe()\Fehler = "Abgebrochen"                        ; Programmende: halbe Listen nie als ganze ausgeben
-    ElseIf n < soll : ArcListe()\Fehler = "Archiv nicht lesbar (beschädigt oder unvollständig)" : EndIf
-  Else
-    ArcListe()\Fehler = "Archiv nicht lesbar (beschädigt oder verschlüsselt?)"
+  If VorArchivPlugin(archiv, @soll, @f) = 0 : ArcListe()\Fehler = f\s : ProcedureReturn @ArcListe() : EndIf
+  ganz = AiLesen(archiv, roh(), @LeserHalt, #ARC_EINTRAEGE)
+  ForEach roh()
+    name = AuftragEintragSicher(roh()\Name)
+    If name = "" : Continue : EndIf                   ; „..“ oder absolut: wird auch beim Auspacken nie angelegt
+    AddElement(ArcListe()\E())
+    ArcListe()\E()\Name = AuftragNfc(name)
+    If roh()\Sek : ArcListe()\E()\Datum = SysOrtszeit(roh()\Sek) : EndIf
+    If roh()\Modus & $F000 = $4000 Or Right(roh()\Name, 1) = "/"
+      ArcListe()\E()\Typ = #Typ_Ordner
+    ElseIf roh()\Modus & $F000 = $A000 Or roh()\Link <> ""
+      ArcListe()\E()\Typ = #Typ_Link
+    Else
+      ArcListe()\E()\Typ = #Typ_Datei : ArcListe()\E()\Groesse = MaxI(0, roh()\Groesse)
+      If roh()\Hart <> "" : ArcListe()\E()\Quelle = AuftragNfc(AuftragEintragSicher(roh()\Hart)) : hart = #True : Else : groesse(ArcListe()\E()\Name) = ArcListe()\E()\Groesse : EndIf
+    EndIf
+  Next
+  If hart                                             ; zweite Namen derselben Datei: Das Archiv nennt ihre Größe mit 0
+    ForEach ArcListe()\E()
+      If ArcListe()\E()\Quelle <> "" And FindMapElement(groesse(), ArcListe()\E()\Quelle) : ArcListe()\E()\Groesse = groesse() : EndIf
+    Next
   EndIf
-  If pack : ClosePack(pack) : EndIf
+  If LeserHalt : ArcListe()\Fehler = "Abgebrochen"                          ; Programmende: halbe Listen nie als ganze ausgeben
+  ElseIf Not ganz And ListSize(roh()) >= #ARC_EINTRAEGE : ArcListe()\Fehler = "Das Archiv hat mehr als " + Str(#ARC_EINTRAEGE) + " Einträge"
+  ElseIf Not ganz And ListSize(roh()) = 0 : ArcListe()\Fehler = "Archiv nicht lesbar (beschädigt oder verschlüsselt?)"
+  ElseIf Not ganz Or ListSize(roh()) < soll : ArcListe()\Fehler = "Archiv nicht lesbar (beschädigt oder unvollständig)" : EndIf
   ProcedureReturn @ArcListe()
 EndProcedure
 
@@ -177,7 +177,7 @@ Procedure.i ArcLesen(*a.LeseAuftrag)
   ProcedureReturn #True
 EndProcedure
 
-Procedure.i ArcArt(pfad.s, *groesse.Quad)
+Procedure.i ArcArt(pfad.s, *groesse.Quad, *quelle.String = 0)
   Protected a.String, i.String, *v.ArcVerzeichnis, typ = -1
   If Not ArcTeilen(pfad, @a, @i) : ProcedureReturn -1 : EndIf
   If i\s = "" : ProcedureReturn #Typ_Ordner : EndIf
@@ -185,7 +185,7 @@ Procedure.i ArcArt(pfad.s, *groesse.Quad)
   LockMutex(ArcMutex)
   *v = ArcVerzeichnisHolen(a\s)
   ForEach *v\E()
-    If *v\E()\Name = i\s : typ = *v\E()\Typ : *groesse\q = *v\E()\Groesse : Break : EndIf
+    If *v\E()\Name = i\s : typ = *v\E()\Typ : *groesse\q = *v\E()\Groesse : If *quelle : *quelle\s = *v\E()\Quelle : EndIf : Break : EndIf
     If typ = -1 And Left(*v\E()\Name, Len(i\s) + 1) = i\s + "/" : typ = #Typ_Ordner : EndIf
   Next
   UnlockMutex(ArcMutex)
@@ -205,15 +205,16 @@ Procedure.i ArcOrdnerAnlegen()
 EndProcedure
 
 Procedure.s ArcDatei(pfad.s, maxBytes.q, *fehler.String)
-  Protected a.String, i.String, s.s, groesse.q, typ, plugin, soll, pack, ziel.s, ok, frei.q, gesamt.q
+  Protected a.String, i.String, s.s, groesse.q, typ, plugin, soll, pack, ziel.s, ok, frei.q, gesamt.q, quelle.String
   *fehler\s = ""
-  typ = ArcArt(pfad, @groesse)
+  typ = ArcArt(pfad, @groesse, @quelle)
   If typ <> #Typ_Datei : *fehler\s = "Das ist keine Datei im Archiv." : ProcedureReturn "" : EndIf
   If maxBytes > 0 And groesse > maxBytes
     *fehler\s = "Die Datei ist zum Zeigen aus dem Archiv zu groß (" + FmtGroesse(groesse) + ")." + #LF$ + "Bitte erst herauskopieren."
     ProcedureReturn ""
   EndIf
   ArcTeilen(pfad, @a, @i) : i\s = AuftragNfc(i\s)
+  If quelle\s = "" : quelle\s = i\s : EndIf
   LockMutex(ArcHolMutex)
   s = ArcSchluessel(a\s) + Chr(9) + i\s
   If FindMapElement(ArcGeholt(), s) And FileSize(ArcGeholt()) = groesse
@@ -236,7 +237,7 @@ Procedure.s ArcDatei(pfad.s, maxBytes.q, *fehler.String)
     If pack And SysMkdir(ziel, $1C0) = 0 And ExaminePack(pack)
       ziel + "/" + PfadName(i\s)
       While NextPackEntry(pack) And Not LeserHalt
-        If PackEntryType(pack) <> #PB_Packer_Directory And AuftragNfc(AuftragEintragSicher(PackEntryName(pack))) = i\s
+        If PackEntryType(pack) <> #PB_Packer_Directory And AuftragNfc(AuftragEintragSicher(PackEntryName(pack))) = quelle\s
           ok = Bool(UncompressPackFile(pack, ziel) >= 0 And FileSize(ziel) = groesse)
           Break
         EndIf
@@ -250,6 +251,7 @@ Procedure.s ArcDatei(pfad.s, maxBytes.q, *fehler.String)
     Else
       *fehler\s = "Nicht entpackbar (verschlüsselt oder beschädigt?)."
       If FileSize(ziel) >= 0 : SysUnlink(ziel) : EndIf
+      SysRmdir(ArcOrdner + "/" + Str(ArcZaehler))         ; nur, wenn leer
     EndIf
   EndIf
   UnlockMutex(ArcHolMutex)

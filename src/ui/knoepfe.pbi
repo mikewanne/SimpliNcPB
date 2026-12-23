@@ -136,7 +136,9 @@ Procedure.i KnopfEreignis(g.i, typ.i)
   If *k = 0 : ProcedureReturn #False : EndIf
   hover = *k\Hover : unten = *k\Unten
   Select typ
-    Case #PB_EventType_MouseEnter : *k\Hover = #True
+    Case #PB_EventType_MouseEnter
+      *k\Hover = #True
+      If Not (GetGadgetAttribute(g, #PB_Canvas_Buttons) & #PB_Canvas_LeftButton) : *k\Unten = #False : EndIf      ; draußen losgelassen
     Case #PB_EventType_MouseLeave : *k\Hover = #False
     Case #PB_EventType_MouseMove, #PB_EventType_LeftButtonDown, #PB_EventType_LeftButtonUp
       ; liegt der Zeiger (auch beim Ziehen mit gedrückter Taste) noch auf dem Knopf?

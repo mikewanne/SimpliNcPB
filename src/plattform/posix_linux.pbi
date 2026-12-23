@@ -103,6 +103,14 @@ HeaderSection
   int sp_open_lesen(const char *p) { return open(p, O_RDONLY | O_NOFOLLOW | O_CLOEXEC); }
   int sp_open_sperre(const char *p) { return open(p, O_RDWR | O_CREAT | O_CLOEXEC, 0600); }
   int sp_quarantaene(const char *von, const char *nach) { return 1; }
+  int sp_rechte_zeit(const char *p, int modus, long long sek) {
+    struct timespec t[2]; int e = 0, fd = open(p, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) return -1;
+    if (sek) { t[0].tv_sec = 0; t[0].tv_nsec = UTIME_OMIT; t[1].tv_sec = sek; t[1].tv_nsec = 0; if (futimens(fd, t) != 0) e = -1; }
+    if (modus && fchmod(fd, modus & 0777) != 0) e = -1;
+    close(fd);
+    return e;
+  }
   int sp_umbenennen(const char *alt, const char *neu, unsigned flags) {
     int e = (int)syscall(SYS_renameat2, AT_FDCWD, alt, AT_FDCWD, neu, flags);
     if (e != 0 && errno == ENOSYS) errno = EOPNOTSUPP;      /* alter Kern: wie ein Dateisystem ohne diese Zusage */

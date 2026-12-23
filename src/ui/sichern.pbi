@@ -116,19 +116,22 @@ Procedure.s SiStandText(*j.SicherJob)                         ; rechts neben dem
 EndProcedure
 
 Procedure SiFertig(*a.Auftrag)                                ; nach dem Auftrag, im Hauptthread
-  Protected *d.SichDaten = *a\Daten, t.s
+  Protected *d.SichDaten = *a\Daten, t.s, p.s, n
   If *a\Art <> #Art_Sichern Or *d = 0 : ProcedureReturn : EndIf
   If *d\Ergebnis <> ""
     If SiFinden(*d\Job\Id) : Einst\Sicherungen()\Zuletzt = Date() : Speichern() : EndIf
     t = "„" + *d\Job\Name + "“ ist gesichert (" + FmtGroesse(*d\Groesse) + "). " + IIfS(Bool(*d\Vorhanden = 1), "Das ist die erste Sicherung.", "Vorhanden sind jetzt " + Str(*d\Vorhanden) + " Sicherungen.")
     MeldungZeigen(t, 8000)
+    LockMutex(AuftragMutex)                                   ; fertig, aber nicht alles ist drin: Das muss man sehen
+    ForEach *a\Probleme()
+      n + 1 : If n <= 8 : p + #LF$ + "• " + *a\Probleme() : EndIf
+    Next
+    UnlockMutex(AuftragMutex)
+    If n > 8 : p + #LF$ + "… und " + Str(n - 8) + " weitere, siehe Aufträge" : EndIf
+    If n : MeldeDialog("Ordner sichern: " + *d\Job\Name, t + #LF$ + #LF$ + "Bitte beachten:" + p, 260) : EndIf
   ElseIf Not *a\Abbrechen
     LockMutex(AuftragMutex) : If LastElement(*a\Probleme()) : t = *a\Probleme() : EndIf : UnlockMutex(AuftragMutex)
-    If Not Selbsttest And Not DialogOffen
-      DialogOffen = #True : DialogWahl("Ordner sichern: " + *d\Job\Name, t, "OK") : DialogOffen = #False
-    Else
-      MeldungZeigen(t, 8000)
-    EndIf
+    If Selbsttest : MeldungZeigen(t, 8000) : Else : MeldeDialog("Ordner sichern: " + *d\Job\Name, t) : EndIf
   Else
     t = "Sicherung abgebrochen. " + IIfS(Bool(*d\Geloescht > 0), "Vorhanden sind noch " + Str(*d\Vorhanden) + ".", "Es wurde nichts gelöscht.")
     MeldungZeigen(t, 8000)

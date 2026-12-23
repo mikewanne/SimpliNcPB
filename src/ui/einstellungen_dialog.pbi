@@ -196,23 +196,12 @@ Procedure.i EinstITermDa()
       While NextDirectoryEntry(d)
         name = DirectoryEntryName(d)
         If Left(name, 5) = "iTerm" And Right(name, 4) = ".app"
-          pfad = ordner + name + "/Contents/Info.plist"
-          prog = RunProgram("/usr/bin/plutil", "-extract CFBundleIdentifier raw -o - " + PfadArg(pfad), "", #PB_Program_Open | #PB_Program_Read)
-          If prog
-            ausgabe = ""
-            While ProgramRunning(prog) Or AvailableProgramOutput(prog)
-              If AvailableProgramOutput(prog)
-                ausgabe + ReadProgramString(prog)
-              Else
-                Delay(1)
-              EndIf
-            Wend
-            CloseProgram(prog)
-            If Trim(ausgabe) = "com.googlecode.iterm2"
-              FinishDirectory(d)
-              ProcedureReturn #True
-            EndIf
-          EndIf
+          pfad = ordner + name : ausgabe = ""
+          CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+            prog = CocoaMessage(0, 0, "NSBundle bundleWithPath:$", @pfad) : If prog : prog = CocoaMessage(0, prog, "bundleIdentifier") : EndIf
+            If prog : ausgabe = PeekS(CocoaMessage(0, prog, "UTF8String"), -1, #PB_UTF8) : EndIf
+          CompilerEndIf
+          If ausgabe = "com.googlecode.iterm2" : FinishDirectory(d) : ProcedureReturn #True : EndIf
         EndIf
       Wend
       FinishDirectory(d)
@@ -979,7 +968,10 @@ Procedure.i EinstDialog(*e.Einstellungen)
       EinstDialogLesen(@k)
       If EinstDialogGeaendert(@letzteVorschau, @k)
         CopyStructure(@k, @letzteVorschau, Einstellungen)
-        If EinstLiveHandler : EinstLiveHandler(@k) : EndIf
+        Select g                                                  ; Texte ändern am Hauptfenster nichts: nicht bei jedem Buchstaben alles neu aufbauen
+          Case #EI_Absender, #EI_Editor, #EI_EditorWahl, #EI_EditorAuto, #EI_ArgsCodex, #EI_ArgsClaude, #EI_ArgsMuse, #EI_BriefOrdner, #EI_BriefWahl, #EI_BriefStandard
+          Default : If EinstLiveHandler : EinstLiveHandler(@k) : EndIf
+        EndSelect
         SetWindowTitle(#D_Fenster, IIfS(Bool(EinstDialogGeaendert(@startStand, @k)), "SimpliNC PB — Einstellungen (ungespeichert)", "SimpliNC PB — Einstellungen"))
       EndIf
     EndIf

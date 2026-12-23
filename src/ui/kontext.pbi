@@ -104,6 +104,21 @@ Procedure AgentTerminalOeffnen(agent.s, ordner.s, argumente.s, terminal.s)
     If t = "" : Break : EndIf
     skript + t + #LF$
   ForEver
+  f = ExamineDirectory(#PB_Any, GetTemporaryDirectory(), "simplinc-pb-agent-*")          ; Reste früherer Aufrufe
+  If f
+    While NextDirectoryEntry(f)
+      t = DirectoryEntryName(f)
+      If DirectoryEntryType(f) = #PB_DirectoryEntry_File And Date() - DirectoryEntryDate(f, #PB_Date_Modified) > 300 : DeleteFile(GetTemporaryDirectory() + t) : EndIf
+    Wend
+    FinishDirectory(f)
+  EndIf
+  CompilerIf #PB_Compiler_OS = #PB_OS_Linux                  ; der Befehl steht in einer Datei, die sich selbst löscht; danach bleibt die Shell offen
+    sDatei = GetTemporaryDirectory() + "simplinc-pb-agent-" + Str(Random(99999999)) + ".sh"
+    f = CreateFile(#PB_Any, sDatei, #PB_UTF8) : If f = 0 : ProcedureReturn : EndIf
+    WriteString(f, ~"#!/bin/bash\nrm -f \"$0\"\n" + befehl + ~"\nexec bash\n", #PB_UTF8) : CloseFile(f)
+    LinTerminalMit(sDatei)
+    ProcedureReturn
+  CompilerEndIf
   sDatei = GetTemporaryDirectory() + "simplinc-pb-agent-" + Str(Random(99999999)) + ".applescript"
   bDatei = sDatei + ".cmd"
   f = CreateFile(#PB_Any, sDatei, #PB_UTF8) : If f : WriteString(f, skript, #PB_UTF8) : CloseFile(f) : EndIf
@@ -134,14 +149,16 @@ EndProcedure
 ; Untermenü „Verschieben nach“ / „Kopieren nach“ (Original _fill_target_menu)
 Procedure KontextZielMenue(*l.Liste, basis.i, andererOrdner.i)
   Protected i, n = 0, eltern.s, NewList ordner.s()
-  For i = 0 To *l\Anzahl - 1
-    If *l\Zeile(i)\Typ = #Typ_Ordner : AddElement(ordner()) : ordner() = *l\Zeile(i)\Name : EndIf
-  Next
+  If *l\Suche = ""                                          ; Treffer liegen verstreut, gleiche Namen wären nicht zu unterscheiden
+    For i = 0 To *l\Anzahl - 1
+      If *l\Zeile(i)\Typ = #Typ_Ordner : AddElement(ordner()) : ordner() = *l\Zeile(i)\Name : EndIf
+    Next
+  EndIf
   SortList(ordner(), #PB_Sort_Ascending | #PB_Sort_NoCase)
   ForEach ordner()
     n + 1
     If n > 25 : Break : EndIf
-    KontextZielHinzu(basis, ordner(), PfadVerbinden(*l\Pfad, ordner()))
+    KontextZielHinzu(basis, ordner(), PfadVerbinden(ListeOrdner(*l), ordner()))
   Next
   If ListSize(ordner()) > 25
     MenuItem(basis + 199, "… " + Str(ListSize(ordner()) - 25) + " weitere (über „Anderer Ordner …“)")
@@ -353,6 +370,10 @@ EndProcedure
 ; Rückgabe #True, wenn der Menüpunkt zum Kontextmenü gehörte
 Procedure.i KontextEreignis(m.i)
   Protected *l.Liste = @Seite(KontextSeite), NewList q.s(), p.s, z.s
+  Select m                                                 ; diese Punkte nehmen die ganze Markierung
+    Case #K_Kopieren, #K_Verschieben, #K_FensterKopieren To #K_FensterKopieren + 2, #K_FensterVerschieben To #K_FensterVerschieben + 2, #K_NeuerOrdnerAuswahl, #K_Loeschen, #K_Umwandeln, #K_AndererOrdnerVerschieben, #K_AndererOrdnerKopieren, #K_ZielVerschieben To #K_ZielVerschieben + 198, #K_ZielKopieren To #K_ZielKopieren + 198
+      If Not KorbErlaubt(*l) : ProcedureReturn #True : EndIf
+  EndSelect
   Select m
     Case #K_Oeffnen : Oeffnen(KontextSeite)
     Case #K_Vorschau : If VsOffen() : VsSchliessen() : Else : VsOeffnen() : EndIf

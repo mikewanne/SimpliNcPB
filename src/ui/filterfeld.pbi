@@ -23,7 +23,8 @@ Procedure FilterTippZeigen()
     breite = LinFeldTextEnde(GadgetID(#G_Filter)) - 3
   CompilerEndIf
   x = GadgetX(#G_Filter) + 3 + Int(Round(breite, #PB_Round_Nearest)) : frei = GadgetX(#G_Filter) + GadgetWidth(#G_Filter) - 6 - x
-  If FilterTipp <> "" And frei >= 12
+  If frei < 12 : FilterTipp = "" : EndIf                            ; kein Platz, ihn zu zeigen: dann auch nicht übernehmen
+  If FilterTipp <> ""
     SetGadgetText(#G_FilterTipp, Mid(FilterTipp, Len(text) + 1))
     ResizeGadget(#G_FilterTipp, x, GadgetY(#G_Filter) + 4, frei, GadgetHeight(#G_Filter) - 8)
     HideGadget(#G_FilterTipp, #False)
@@ -38,7 +39,8 @@ EndProcedure
 
 Procedure FilterAnwenden()
   Seite(Aktiv)\Filter = GetGadgetText(#G_Filter)
-  ListeSichtBauen(@Seite(Aktiv))
+  ListeSichtBauen(@Seite(Aktiv), "", Bool(Trim(Seite(Aktiv)\Filter) <> "" And Not ListeIstWurzel(@Seite(Aktiv))))      ; sonst auf den ersten Treffer (P-76)
+  ListeCursorZeigen(@Seite(Aktiv))
   ListeZeichnen(@Seite(Aktiv))
   StapelhoehenNachziehen()
 EndProcedure
@@ -98,6 +100,6 @@ EndProcedure
 Procedure FilterAlleZuruecksetzen()
   Protected s
   For s = 0 To 2
-    If Seite(s)\Filter <> "" : FilterZuruecksetzen(s) : ListeZeichnen(@Seite(s)) : EndIf
+    If Seite(s)\Filter <> "" : FilterZuruecksetzen(s) : ListeCursorZeigen(@Seite(s)) : ListeZeichnen(@Seite(s)) : EndIf
   Next
 EndProcedure

@@ -20,7 +20,8 @@ EndStructure
 
 Global NewList FragenOffen.i()     ; *Auftrag mit offener Frage (Dialog nacheinander)
 Global DialogOffen.i
-Global NachAbschlussSchliessen.i
+Global NachAbschlussSchliessen.i, NachAbschlussAb.q   ; … nur, wenn seit diesem Zeitpunkt alles ohne Probleme lief
+Global KorbGefragt.i                                 ; Selbsttest: so oft hätte KorbErlaubt() gefragt
 ; Nach dem Kopieren/Verschieben: Cursor auf die erste angekommene Datei (Original H-13), sobald kein Auftrag mehr läuft
 Global Dim AnkunftName.s(2), Dim AnkunftOrdner.s(2)
 Global NewMap AnkunftVorher.s()           ; Auftrag → Cursorzeile des aktiven Fensters beim Einreihen
@@ -43,28 +44,36 @@ Declare AktionStopp(*nur.Auftrag = 0)
 
 Declare MeldungZeigen(text.s, ms.i = 4000)
 Declare AktionTitel()
+; Markierte Einträge, die gerade nicht zu sehen sind (anderer Ordner, Filter), nie stillschweigend mitnehmen. #True = weiter
+Procedure.i KorbErlaubt(*l.Liste)
+  Protected text.s, n, gesamt = MapSize(*l\Korb()), i, ja, NewMap sichtbar.i(), NewList fehlt.s()
+  If gesamt = 0 Or gesamt = ListeKorbSichtbar(*l) : ProcedureReturn #True : EndIf
+  For i = 0 To *l\Anzahl - 1 : sichtbar(ListeEintragPfad(*l, @*l\Zeile(i))) = #True : Next
+  ForEach *l\Korb()
+    If FindMapElement(sichtbar(), MapKey(*l\Korb())) = 0 : AddElement(fehlt()) : fehlt() = MapKey(*l\Korb()) : EndIf
+  Next
+  n = ListSize(fehlt()) : SortList(fehlt(), #PB_Sort_Ascending | #PB_Sort_NoCase)
+  text = Str(n) + " von " + Str(gesamt) + " markierten Einträgen " + IIfS(Bool(n = 1), "ist", "sind") + " gerade nicht zu sehen (anderer Ordner oder Filter):" + #LF$
+  ForEach fehlt()
+    If ListIndex(fehlt()) = 15 : text + #LF$ + "… und " + Str(n - 15) + " weitere" : Break : EndIf
+    text + #LF$ + "• " + PfadAnzeige(fehlt(), GetHomeDirectory())
+  Next
+  If Selbsttest : KorbGefragt + 1 : ProcedureReturn #False : EndIf
+  DialogOffen = #True
+  ja = Bool(DialogWahl("Auch nicht sichtbare Einträge?", text, "Alle verwenden", "Abbrechen", "", "", 320) = 1)
+  DialogOffen = #False
+  ProcedureReturn ja
+EndProcedure
+
 ; Auswahl der aktiven Seite: Korb, sonst Cursorzeile. Fragt nach, wenn Korb-Einträge gerade nicht sichtbar sind.
 ; Rückgabe: Anzahl (0 = nichts/abgebrochen)
 Procedure.i AktionAuswahl(List aus.s())
-  Protected *l.Liste = @Seite(Aktiv), unsichtbar, text.s, n = 0
+  Protected *l.Liste = @Seite(Aktiv)
   ClearList(aus())
   If MapSize(*l\Korb())
-    unsichtbar = MapSize(*l\Korb()) - ListeKorbSichtbar(*l)
     ForEach *l\Korb() : AddElement(aus()) : aus() = MapKey(*l\Korb()) : Next
     SortList(aus(), #PB_Sort_Ascending | #PB_Sort_NoCase)
-    If unsichtbar > 0
-      text = Str(unsichtbar) + " der " + Str(ListSize(aus())) + " markierten Einträge sind gerade nicht sichtbar (anderer Ordner oder Filter):" + #LF$
-      ForEach aus()
-        n + 1
-        If n <= 15 : text + #LF$ + "• " + PfadAnzeige(aus(), GetHomeDirectory()) : EndIf
-      Next
-      If n > 15 : text + #LF$ + "… und " + Str(n - 15) + " weitere" : EndIf
-      DialogOffen = #True
-      If DialogWahl("Auch nicht sichtbare Einträge?", text, "Alle verwenden", "Abbrechen", "", "", 320) <> 1
-        DialogOffen = #False : ClearList(aus()) : ProcedureReturn 0
-      EndIf
-      DialogOffen = #False
-    EndIf
+    If Not KorbErlaubt(*l) : ClearList(aus()) : ProcedureReturn 0 : EndIf
   ElseIf *l\Cursor >= 0 And *l\Cursor < *l\Anzahl And *l\Zeile(*l\Cursor)\Typ <> #Typ_Hoch
     AddElement(aus()) : aus() = ListeEintragPfad(*l, @*l\Zeile(*l\Cursor))
   EndIf
@@ -323,7 +332,7 @@ Procedure TitelPilleZeichnen(sofort.i = #False)
 
   DrawingFont(SchriftKlein\Id)
   Protected pfeilB = TextWidth(pfeil)
-  ListeTextKurz(text, b - x - pfeilB - Int(14 * S), @k)
+  ListeTextKurzMessen(text, b - x - pfeilB - Int(14 * S), @k)
   Protected ty = (h - TextHeight("Ä")) / 2
   DrawText(x, ty, k\s, fg)
   DrawText(b - pfeilB - Int(9 * S), ty, pfeil, Farbe\TextGedimmt)
@@ -415,7 +424,7 @@ Procedure AuftraegeFuellen(sofort.i = #False)
     DrawText((b - TextWidth(titel)) / 2, h / 2 - Int(18 * S), titel, Farbe\TextGedimmt)
     DrawingFont(SchriftKlein\Id)
     zeile1 = "Dateien ins andere Fenster ziehen oder Kopieren/Verschieben wählen – weitere Aufträge lassen sich jederzeit anhängen."
-    ListeTextKurz(zeile1, b - Int(32 * S), @k)
+    ListeTextKurzMessen(zeile1, b - Int(32 * S), @k)
     DrawText((b - TextWidth(k\s)) / 2, h / 2 + Int(4 * S), k\s, Farbe\TextGedimmt)
     AuftragGesamtH = Int(76 * S) : AuftragScrollY = 0
     StopDrawing()
@@ -532,7 +541,7 @@ Procedure AuftraegeFuellen(sofort.i = #False)
       titel = AktionArtText(*a\Art)
       DrawText(ix, cy, titel, Farbe\Text)
       Protected stX = ix + TextWidth(titel) + Int(10 * S)
-      ListeTextKurz("·  " + statusText, iw - (stX - ix) - knopfB - Int(8 * S), @k)
+      ListeTextKurzMessen("·  " + statusText, iw - (stX - ix) - knopfB - Int(8 * S), @k)
       DrawText(stX, cy, k\s, statusFarbe)
       cy + zH + Int(7 * S)
 
@@ -563,7 +572,7 @@ Procedure AuftraegeFuellen(sofort.i = #False)
       Else
         zeile1 = "Quelle: " + AuftragQuelleKurz(*a) + "  →  Ziel: " + PfadAnzeige(*a\ZielOrdner, GetHomeDirectory())
       EndIf
-      ListeTextKurz(zeile1, iw, @k)
+      ListeTextKurzMessen(zeile1, iw, @k)
       DrawText(ix, cy, k\s, Farbe\TextGedimmt)
       cy + kZH + Int(3 * S)
 
@@ -583,13 +592,13 @@ Procedure AuftraegeFuellen(sofort.i = #False)
         If *a\Status = #St_Laeuft And AktionRestzeit(*a) <> "" : zeile2 + "  ·  " + AktionRestzeit(*a) : EndIf
         If *a\KopiertStattVerschoben : zeile2 + "  ·  anderes Laufwerk (kopiert)" : EndIf
       EndIf
-      ListeTextKurz(zeile2, iw, @k)
+      ListeTextKurzMessen(zeile2, iw, @k)
       DrawText(ix, cy, k\s, Farbe\Info)
       cy + kZH + Int(3 * S)
 
       ; Zeile 3: Aktuelle Datei (während aktiv)
       If aktiv And aktuell <> ""
-        ListeTextKurz("Aktuell: " + PfadName(aktuell), iw, @k)
+        ListeTextKurzMessen("Aktuell: " + PfadName(aktuell), iw, @k)
         DrawText(ix, cy, k\s, Farbe\Text)
         cy + kZH + Int(3 * S)
       EndIf
@@ -601,7 +610,7 @@ Procedure AuftraegeFuellen(sofort.i = #False)
         ForEach probleme()
           pIdx + 1
           If pIdx <= 4
-            ListeTextKurz("• " + probleme(), iw, @k)
+            ListeTextKurzMessen("• " + probleme(), iw, @k)
             DrawText(ix, cy, k\s, Farbe\Fehler)
             cy + kZH + Int(3 * S)
           EndIf
@@ -657,7 +666,7 @@ Procedure AuftraegeFensterOeffnen(aktivieren.i = #True)
   AuftragLetzteZielH = 0
   OpenWindow(#Fenster_Auftraege, x, y, 620, 168, #APPNAME$ + " — Aufträge & Fortschritt", #PB_Window_SystemMenu | #PB_Window_SizeGadget, WindowID(#Fenster))
   MacFensterSetzen(#Fenster_Auftraege, x, y)
-  WindowBounds(#Fenster_Auftraege, 520, 124, #PB_Ignore, #PB_Ignore)
+  WindowBounds(#Fenster_Auftraege, 550, 124, #PB_Ignore, #PB_Ignore)
   CanvasGadget(#G_ACanvas, 0, 0, 620, 128)
   CheckBoxGadget(#G_ANacheinander, 10, 138, 210, 22, "Nacheinander (Warteschlange)")
   SetGadgetState(#G_ANacheinander, AuftragWarteschlange)
@@ -792,15 +801,40 @@ Procedure AktionStopp(*nur.Auftrag = 0)
   AktionTitel()
 EndProcedure
 
+; --- Meldungen mit OK-Knopf, die im Hintergrund entstehen (git, Sichern): Steht schon ein Dialog, warten sie, bis er zu ist ---
+Structure SpaeterText
+  Titel.s
+  Text.s
+  Hoehe.i
+EndStructure
+Global NewList SpaeterTexte.SpaeterText()
+
+Procedure MeldeDialog(titel.s, text.s, hoehe.i = 170)
+  If DialogOffen Or Selbsttest
+    LastElement(SpaeterTexte()) : AddElement(SpaeterTexte())
+    SpaeterTexte()\Titel = titel : SpaeterTexte()\Text = text : SpaeterTexte()\Hoehe = hoehe
+  Else
+    DialogOffen = #True : DialogWahl(titel, text, "OK", "", "", "", hoehe) : DialogOffen = #False
+  EndIf
+EndProcedure
+
 ; --- Fragen der Aufträge (eine nach der anderen) ---------------------------------------------------------------------
 Procedure FragenAbarbeiten()
-  Protected *a.Auftrag, *f.Frage
+  Protected *a.Auftrag, *f.Frage, t.SpaeterText
   If DialogOffen : ProcedureReturn : EndIf
+  While Not Selbsttest And FirstElement(SpaeterTexte())
+    CopyStructure(@SpaeterTexte(), @t, SpaeterText) : DeleteElement(SpaeterTexte())
+    MeldeDialog(t\Titel, t\Text, t\Hoehe)
+  Wend
   While FirstElement(FragenOffen())
     *a = FragenOffen()
     DeleteElement(FragenOffen())
+    LockMutex(AuftragMutex)
     *f = *a\Frage
-    If *f = 0 Or *a\Status <> #St_Laeuft : Continue : EndIf
+    If *a\Status <> #St_Laeuft Or *a\Abbrechen : *f = 0 : EndIf
+    If *f : *a\FrageOffen = #True : EndIf                       ; ab jetzt wartet der Thread, bis die Antwort da ist
+    UnlockMutex(AuftragMutex)
+    If *f = 0 : Continue : EndIf
     DialogOffen = #True
     Select *f\Art
       Case #F_Konflikt
@@ -816,6 +850,7 @@ Procedure FragenAbarbeiten()
         DialogFehler(*f)
     EndSelect
     DialogOffen = #False
+    LockMutex(AuftragMutex) : *a\Frage = 0 : *a\FrageOffen = #False : UnlockMutex(AuftragMutex)
     SignalSemaphore(*a\Sem)
   Wend
 EndProcedure
@@ -856,9 +891,9 @@ EndProcedure
 Procedure AktionUmbenennen()
   Protected *l.Liste = @Seite(Aktiv), alt.s, neu.s, e, zwischen.s, ordner.s, voll.s
   If *l\Cursor < 0 Or *l\Cursor >= *l\Anzahl Or *l\Zeile(*l\Cursor)\Typ = #Typ_Hoch : ProcedureReturn : EndIf
-  If ArcSperre(*l\Pfad) : ProcedureReturn : EndIf
   alt = *l\Zeile(*l\Cursor)\Name
   voll = ListeEintragPfad(*l, @*l\Zeile(*l\Cursor)) : ordner = PfadEltern(voll)      ; Treffer der Suche liegen in Unterordnern
+  If ArcSperre(ordner) : ProcedureReturn : EndIf
   DialogOffen = #True
   neu = DialogName("Umbenennen", "Neuer Name:", alt, Bool(*l\Zeile(*l\Cursor)\Typ <> #Typ_Ordner))
   DialogOffen = #False
@@ -867,8 +902,10 @@ Procedure AktionUmbenennen()
     ; nur Groß/klein: über Zwischennamen (APFS unterscheidet nicht)
     zwischen = PfadVerbinden(ordner, SysZwischenName())
     e = SysUmbenennenOhneUeberschreiben(PfadVerbinden(ordner, alt), zwischen)
-    If e = 0 : e = SysUmbenennenOhneUeberschreiben(zwischen, PfadVerbinden(ordner, neu)) : EndIf
-    If e <> 0 And FileSize(zwischen) <> -1 : SysRename(zwischen, PfadVerbinden(ordner, alt)) : EndIf
+    If e = 0
+      e = SysUmbenennenOhneUeberschreiben(zwischen, PfadVerbinden(ordner, neu))
+      If e : SysUmbenennenOhneUeberschreiben(zwischen, PfadVerbinden(ordner, alt)) : EndIf      ; zurück zum alten Namen
+    EndIf
   Else
     e = SysUmbenennenOhneUeberschreiben(PfadVerbinden(ordner, alt), PfadVerbinden(ordner, neu))
   EndIf
@@ -1076,6 +1113,22 @@ Procedure MeldungZeigen(text.s, ms.i = 4000)
   AktionTitel()
 EndProcedure
 
+; Alles fertig und „Nach Abschluss schließen“ gewählt: Gab es seitdem Probleme, bleibt die App offen und zeigt sie. #True = beenden
+Procedure.i NachAbschlussJetzt()
+  Protected *a.Auftrag, schlecht
+  LockMutex(AuftragMutex)
+  ForEach AuftragListe()
+    *a = AuftragListe()
+    If *a\EndeMs >= NachAbschlussAb And (*a\Status = #St_Fehler Or ListSize(*a\Probleme())) : schlecht + 1 : EndIf
+  Next
+  UnlockMutex(AuftragMutex)
+  If schlecht = 0 : ProcedureReturn #True : EndIf
+  NachAbschlussSchliessen = #False
+  If Not Selbsttest : AuftraegeFensterOeffnen(#False) : EndIf
+  MeldungZeigen("Nicht geschlossen: Es gab Probleme, siehe Aufträge.", 15000)
+  ProcedureReturn #False
+EndProcedure
+
 Declare KontextLetzteMerken(*a.Auftrag)
 Declare SiFertig(*a.Auftrag)
 Procedure AktionAuftragFertig(*a.Auftrag)
@@ -1103,7 +1156,7 @@ Procedure AktionAuftragFertig(*a.Auftrag)
       AnkunftName(i) = "" : AnkunftOrdner(i) = ""
     Next
     FreiStarten(Seite(Aktiv)\Pfad)
-    If NachAbschlussSchliessen : Beenden = #True : EndIf
+    If NachAbschlussSchliessen : Beenden = NachAbschlussJetzt() : EndIf
   Else
     ; Zielseite (und bei Verschieben/Papierkorb auch Quellseite) sofort auffrischen, während Warteschlange weiterläuft
     For i = 0 To 2
@@ -1115,17 +1168,20 @@ Procedure AktionAuftragFertig(*a.Auftrag)
     FreiStarten(Seite(Aktiv)\Pfad)
   EndIf
   SiFertig(*a)
+  *a\Gemeldet = #True                       ; ab hier darf „Erledigte ausblenden“ den Auftrag freigeben
 EndProcedure
 
 ; Beenden mit laufenden Aufträgen. Rückgabe #True = jetzt beenden.
 Procedure.i AktionBeendenErlaubt()
   Protected n = AuftraegeAktiv(), w, *a.Auftrag, ende.q
   If n = 0 : ProcedureReturn #True : EndIf
-  DialogOffen = #True
-  w = DialogWahl("Aufträge laufen noch", Str(n) + " Auftrag/Aufträge laufen oder warten." + #LF$ + #LF$ + "Abbrechen hält an einem sicheren Punkt an: Fertige Dateien bleiben, die halbe Datei wird entfernt, ihre Quelle bleibt.", "Weiterarbeiten", "Nach Abschluss schließen", "Abbrechen und schließen")
+  DialogOffen = #True : ende = ElapsedMilliseconds()
+  w = DialogWahl("Aufträge laufen noch", IIfS(Bool(n = 1), "Ein Auftrag läuft oder wartet noch.", Str(n) + " Aufträge laufen oder warten noch.") + #LF$ + #LF$ + "Abbrechen hält an einem sicheren Punkt an: Fertige Dateien bleiben, die halbe Datei wird entfernt, ihre Quelle bleibt.", "Weiterarbeiten", "Nach Abschluss schließen", "Abbrechen und schließen")
   DialogOffen = #False
   Select w
-    Case 2 : NachAbschlussSchliessen = #True : ProcedureReturn #False
+    Case 2
+      NachAbschlussSchliessen = #True : NachAbschlussAb = ende
+      If AuftraegeAktiv() = 0 : ProcedureReturn NachAbschlussJetzt() : EndIf      ; während der Frage schon fertig geworden
     Case 3
       LockMutex(AuftragMutex)
       ForEach AuftragListe()

@@ -426,6 +426,21 @@ ProcedureUnit Link_Eintraege_im_Zip()
   Gleich(BaumListe(T + "z/"), "o/;o/echt.txt;", "Auspacken legt keinen Link an")
 EndProcedureUnit
 
+; Zwei Namen für dieselbe Datei: Im TAR steht der Inhalt nur beim ersten, der zweite hat dort die Größe 0
+ProcedureUnit Hardlink_und_Datum_im_Tar()
+  Protected tar.s = T + "h.tar.gz", z.s, NewList e.Eintrag(), n
+  Python("t = tarfile.open('h.tar.gz', 'w:gz', format=tarfile.USTAR_FORMAT)~i = tarfile.TarInfo('o/eins.txt')~i.size = 5~i.mtime = 1700000000~" +
+         "t.addfile(i, io.BytesIO(b'inhal'))~i = tarfile.TarInfo('o/zwei.txt')~i.type = tarfile.LNKTYPE~i.linkname = 'o/eins.txt'~i.mtime = 1700000000~" +
+         "t.addfile(i)~t.close()")
+  Gleich(Liste(tar + "/o"), "F eins.txt 5;F zwei.txt 5", "beide mit richtiger Größe")
+  z = Holen(tar + "/o/zwei.txt")
+  Gleich(Inhalt(z), "inhal", "Inhalt über den zweiten Namen (" + z + ")")
+  Gleich(PfadName(z), "zwei.txt", "Zwischenkopie heißt wie der Eintrag")
+  Gleich(ArcInhalt(tar, "o", #False, e()), "", "lesbar")
+  ForEach e() : If e()\Datum = SysOrtszeit(1700000000) : n + 1 : EndIf : Next
+  Gleich(Str(n), "2", "Änderungsdatum aus dem TAR in Ortszeit")
+EndProcedureUnit
+
 ProcedureUnit Link_Eintraege_im_Tar()
   Protected tar.s = T + "l.tar", z.s, s.s, st.SysStat, *a.Auftrag
   Datei(T + "fremd.txt", "FREMDES GEHEIMNIS")
@@ -434,7 +449,9 @@ ProcedureUnit Link_Eintraege_im_Tar()
          "t.addfile(i, io.BytesIO(b'echt'))~t.close()")
   s = Liste(tar + "/o")
   Assert(Bool(FindString(s, "F echt.txt 4")), "Datei neben dem Link: " + s)
+  Assert(Bool(FindString(s, "L link")), "Link als Link gezeigt: " + s)
   z = Holen(tar + "/o/link")
+  Assert(Bool(Left(z, 7) = "FEHLER:"), "ein Link lässt sich nicht als Datei holen: " + z)
   If Left(z, 7) <> "FEHLER:"
     Assert(Bool(SysInfo(z, @st) And SysTyp(@st) <> #SYS_S_IFLNK), "Zwischenkopie darf kein Link sein: " + z + " → " + SysLinkZiel(z))
     Assert(Bool(Inhalt(z) <> "FREMDES GEHEIMNIS"), "kein fremder Inhalt über den Link")

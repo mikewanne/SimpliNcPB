@@ -194,13 +194,13 @@ EndProcedure
 
 ; --- Lesen ---------------------------------------------------------------------------------------------------------------
 ; Text ohne Verlust lesen: UTF-8, UTF-16 mit Kennung, sonst Windows-1252. "" und *fehler gesetzt = nicht bearbeitbar.
-Procedure.s BfTextLesen(pfad.s, *stand.SysStat, *fehler.String)
+Procedure.s BfTextLesen(pfad.s, *stand.SysStat, *fehler.String, grenze.i = #Bf_MaxBytes)
   Protected fd, *p, *z, n.q, gelesen, k, zeichen, t.s, ab
   *fehler\s = ""
   fd = SysOeffnenLesen(SysEchterPfad(pfad))                ; über einen Link zur echten Datei
   If fd < 0 Or SysFstat(fd, *stand) <> 0 : *fehler\s = "Die Datei ist nicht lesbar." : If fd >= 0 : SysClose(fd) : EndIf : ProcedureReturn "" : EndIf
   n = *stand\Groesse
-  If SysTyp(*stand) <> #SYS_S_IFREG Or n > #Bf_MaxBytes : *fehler\s = "Zu groß oder keine Textdatei." : SysClose(fd) : ProcedureReturn "" : EndIf
+  If SysTyp(*stand) <> #SYS_S_IFREG Or n > grenze : *fehler\s = "Zu groß oder keine Textdatei." : SysClose(fd) : ProcedureReturn "" : EndIf
   *p = AllocateMemory(n + 8) : *z = AllocateMemory(n * 2 + 16)
   While gelesen < n
     k = SysRead(fd, *p + gelesen, n - gelesen) : If k <= 0 : Break : EndIf
@@ -254,12 +254,16 @@ EndProcedure
 ; *neu bekommt den Stand der geschriebenen Datei. ersetzen (nur nach Zustimmung, *stand = 0): Was dort liegt, kommt in den Papierkorb,
 ; aber erst, wenn die neue Fassung vollständig auf der Platte ist.
 Procedure.i BfSpeichern(pfad.s, text.s, *f.BriefFormat, *stand.SysStat, *neu.SysStat, *fehler.String, ersetzen.i = #False)
-  Protected tmp.String, e, st.SysStat, echt.s = pfad
+  Protected tmp.String, e, st.SysStat, vorher.SysStat, echt.s = pfad
   *fehler\s = ""
+  If StringByteLength(text, #PB_UTF8) > #Bf_MaxBytes          ; sonst ließe er sich speichern, aber nie wieder öffnen
+    *fehler\s = "Der Text ist zu lang (höchstens 2 MB)." : ProcedureReturn #Bf_Fehler
+  EndIf
   If *stand
     echt = SysEchterPfad(pfad)                             ; ein Link bleibt ein Link
     If echt = "" Or Not SysInfo(echt, @st) : ProcedureReturn #Bf_Geaendert : EndIf
     If st\Ino <> *stand\Ino Or st\Groesse <> *stand\Groesse Or st\MSek <> *stand\MSek Or st\MNano <> *stand\MNano : ProcedureReturn #Bf_Geaendert : EndIf
+    CopyStructure(@st, @vorher, SysStat)
   ElseIf Not ersetzen And SysInfo(pfad, @st)
     ProcedureReturn #Bf_Gibtsschon
   EndIf
@@ -267,7 +271,9 @@ Procedure.i BfSpeichern(pfad.s, text.s, *f.BriefFormat, *stand.SysStat, *neu.Sys
   If e : *fehler\s = SysFehlerText(e) : ProcedureReturn #Bf_Fehler : EndIf
   If *stand
     SysCopyfile(echt, tmp\s, 0, #SYS_COPYFILE_METADATA) : SetFileDate(tmp\s, #PB_Date_Modified, Date())
-    If Not SysInfo(echt, @st) Or st\Ino <> *stand\Ino Or st\MSek <> *stand\MSek Or st\MNano <> *stand\MNano : SysUnlink(tmp\s) : ProcedureReturn #Bf_Geaendert : EndIf
+    If Not SysInfo(echt, @st) Or st\Ino <> vorher\Ino Or st\Dev <> vorher\Dev Or st\Groesse <> vorher\Groesse Or st\MSek <> vorher\MSek Or st\MNano <> vorher\MNano Or st\CSek <> vorher\CSek Or st\CNano <> vorher\CNano
+      SysZwischenWeg(tmp\s) : ProcedureReturn #Bf_Geaendert
+    EndIf
     e = SysUmbenennenErsetzen(tmp\s, echt)
   Else
     If ersetzen And SysInfo(echt, @st) And Not SysInDenPapierkorb(echt)
@@ -276,7 +282,7 @@ Procedure.i BfSpeichern(pfad.s, text.s, *f.BriefFormat, *stand.SysStat, *neu.Sys
     e = SysUmbenennenOhneUeberschreiben(tmp\s, echt)
   EndIf
   If e
-    SysUnlink(tmp\s)
+    SysZwischenWeg(tmp\s)
     If e = #SYS_EEXIST : ProcedureReturn #Bf_Gibtsschon : EndIf
     *fehler\s = SysFehlerText(e) : ProcedureReturn #Bf_Fehler
   EndIf
@@ -346,7 +352,7 @@ EndProcedure
 Procedure.i BfEntwurfLesen(datei.s, *e.BriefEntwurf)
   Protected fehler.String, st.SysStat, t.s, j, ok
   If FileSize(datei) <= 0 : ProcedureReturn #False : EndIf
-  t = BfTextLesen(datei, @st, @fehler)
+  t = BfTextLesen(datei, @st, @fehler, 16 * #Bf_MaxBytes)      ; JSON macht aus manchem Zeichen sechs
   If t <> "" : j = ParseJSON(#PB_Any, t) : EndIf
   If j
     BfVorgaben(*e\Format)

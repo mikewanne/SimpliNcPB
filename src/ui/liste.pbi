@@ -34,6 +34,7 @@ Structure Liste
   Gadget.i
   Seite.i
   Pfad.s
+  ListenPfad.s              ; Ordner, zu dem Alle()/Zeile() gehören: nach einem Wechsel bis zum Laden noch der alte
   Aktiv.i
   Laedt.i
   LaedtStill.i              ; stilles Neuladen desselben Ordners: kein „lädt …“ (flackerte sonst alle 2 s)
@@ -120,13 +121,16 @@ Global LHeute.q                ; Zeitpunkt „jetzt“ fürs Datumsformat (beim 
 #L_MinSpalte = #Ano_SpalteMin  ; Punkte (Original P-19: 56)
 #L_IconB = 18
 
-Procedure.s ListeVoll(*l.Liste, name.s)
-  ProcedureReturn PfadVerbinden(*l\Pfad, name)
+; Der Ordner der gezeigten Zeilen. Solange ein neuer Ordner lädt, stehen noch die alten Zeilen da: Mit \Pfad träfe „Löschen“
+; oder „Öffnen“ dann eine gleichnamige Datei im neuen Ordner.
+Procedure.s ListeOrdner(*l.Liste)
+  If *l\ListenPfad <> "" : ProcedureReturn *l\ListenPfad : EndIf
+  ProcedureReturn *l\Pfad
 EndProcedure
 
 Procedure.s ListeEintragPfad(*l.Liste, *e.Eintrag)
   If *e And *e\VollPfad <> "" : ProcedureReturn *e\VollPfad : EndIf
-  If *e : ProcedureReturn PfadVerbinden(*l\Pfad, *e\Name) : EndIf
+  If *e : ProcedureReturn PfadVerbinden(ListeOrdner(*l), *e\Name) : EndIf
   ProcedureReturn ""
 EndProcedure
 
@@ -134,9 +138,9 @@ Procedure.i ListeIstWurzel(*l.Liste)
   ProcedureReturn Bool(PfadNormal(*l\Pfad) = "/")
 EndProcedure
 
-; Baut Zeile() aus Alle() + Filter neu. Merkt sich den Cursor über den Namen.
-Procedure ListeSichtBauen(*l.Liste, cursorName.s = "")
-  Protected n = 0, cursorVoll.s
+; Baut Zeile() aus Alle() + Filter neu. Merkt sich den Cursor über den Namen; gibt es den nicht mehr, kommt er auf Zeile ersatz.
+Procedure ListeSichtBauen(*l.Liste, cursorName.s = "", ersatz.i = 0)
+  Protected n = 0, cursorVoll.s, muster.s, joker
   If cursorName = "" And *l\Cursor >= 0 And *l\Cursor < *l\Anzahl
     cursorName = *l\Zeile(*l\Cursor)\Name : cursorVoll = *l\Zeile(*l\Cursor)\VollPfad      ; Treffer heißen oft gleich
   EndIf
@@ -149,6 +153,7 @@ Procedure ListeSichtBauen(*l.Liste, cursorName.s = "")
     n = 1
   EndIf
   Protected filterNFC.s = SysNFC(*l\Filter), nr = 0
+  muster = EtrMuster(filterNFC, @joker)
   If filterNFC <> "" And Not *l\SuchOk              ; Namen einmal vorbereiten statt bei jedem Tastendruck
     ReDim *l\Such(ListSize(*l\Alle()))
     ForEach *l\Alle()
@@ -160,13 +165,13 @@ Procedure ListeSichtBauen(*l.Liste, cursorName.s = "")
   *l\HoverZeile = -1
   ForEach *l\Alle()
     nr + 1
-    If filterNFC = "" Or EtrFilterPasst(*l\Such(nr - 1), filterNFC)
+    If muster = "" Or EtrMusterPasst(*l\Such(nr - 1), muster, joker)
       *l\Zeile(n) = *l\Alle()
       n + 1
     EndIf
   Next
   *l\Anzahl = n
-  *l\Cursor = 0
+  *l\Cursor = ClampI(ersatz, 0, MaxI(0, n - 1))
   If cursorName <> ""
     Protected i
     For i = 0 To n - 1
@@ -192,7 +197,7 @@ Procedure ListeZaehlen(*l.Liste, *e.Eintrag)
 EndProcedure
 
 Procedure ListeLeeren(*l.Liste)
-  ClearList(*l\Alle())
+  ClearList(*l\Alle()) : *l\ListenPfad = *l\Pfad
   *l\ZaehlOrdner = 0 : *l\ZaehlDateien = 0 : *l\ZaehlLinks = 0
   *l\SuchOk = #False
   ListeSichtBauen(*l)
@@ -208,10 +213,30 @@ Procedure ListeErgaenzen(*l.Liste, List neu.Eintrag())
   ListeSichtBauen(*l)
 EndProcedure
 
+; Derselbe Ordner wurde neu gelesen, und der Eintrag unter dem Cursor ist weg (gelöscht, verschoben): den Cursor auf den nächsten
+; setzen, der noch da ist, sonst auf den davor. Vor ListeSichtBauen aufrufen, solange Zeile() noch den alten Stand hat.
+Procedure ListeCursorRetten(*l.Liste, cursorName.s)
+  Protected NewMap da.i(), i, name.s, voll.s
+  If *l\Cursor < 0 Or *l\Cursor >= *l\Anzahl Or (*l\Zeile(*l\Cursor)\Typ = #Typ_Hoch And cursorName = "..") : ProcedureReturn : EndIf
+  name = *l\Zeile(*l\Cursor)\Name : voll = *l\Zeile(*l\Cursor)\VollPfad
+  ForEach *l\Alle()
+    If (cursorName <> "" And *l\Alle()\Name = cursorName) Or (*l\Alle()\Name = name And *l\Alle()\VollPfad = voll) : ProcedureReturn : EndIf
+  Next
+  If *l\Zeile(*l\Cursor)\Typ = #Typ_Hoch : ProcedureReturn : EndIf
+  ForEach *l\Alle() : da(ListeEintragPfad(*l, @*l\Alle())) = 1 : Next
+  For i = *l\Cursor + 1 To *l\Anzahl - 1
+    If FindMapElement(da(), ListeEintragPfad(*l, @*l\Zeile(i))) : *l\Cursor = i : ProcedureReturn : EndIf
+  Next
+  For i = *l\Cursor - 1 To 0 Step -1
+    If *l\Zeile(i)\Typ = #Typ_Hoch Or FindMapElement(da(), ListeEintragPfad(*l, @*l\Zeile(i))) : *l\Cursor = i : ProcedureReturn : EndIf
+  Next
+EndProcedure
+
 ; Übernimmt ein Leseergebnis (im Hauptthread). Fehler → Fehlerzeile. Korb verliert verschwundene Einträge des Ordners.
 Procedure ListeUebernehmen(*l.Liste, *a.LeseAuftrag, cursorName.s = "")
-  Protected praefix.s, rest.s
+  Protected praefix.s, rest.s, alt = *l\Cursor, neu = Bool(PfadNormal(*l\ListenPfad) <> PfadNormal(*a\Pfad))
   *l\Laedt = #False
+  *l\ListenPfad = *a\Pfad
   *l\Fehler = *a\Fehler
   ClearList(*l\Alle())
   *l\ZaehlOrdner = 0 : *l\ZaehlDateien = 0 : *l\ZaehlLinks = 0
@@ -243,6 +268,12 @@ Procedure ListeUebernehmen(*l.Liste, *a.LeseAuftrag, cursorName.s = "")
     Next
   EndIf
   ListeSortieren(*l)
+  If neu
+    *l\Cursor = -1                                   ; anderer Ordner: nicht auf einen zufällig gleichnamigen Eintrag springen
+  ElseIf *l\Fehler = ""
+    ListeCursorRetten(*l, cursorName)
+    If *l\Cursor <> alt : cursorName = "" : EndIf    ; gefunden: der neue Platz gilt
+  EndIf
   ListeSichtBauen(*l, cursorName)
 EndProcedure
 
@@ -1049,6 +1080,7 @@ Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
     Case #PB_EventType_LeftDoubleClick
       ListeMaus(*l, fenster, @mx, @my)
       If GetGadgetAttribute(*l\Gadget, #PB_Canvas_Modifiers) & #PB_Canvas_Shift : ProcedureReturn #LA_Nichts : EndIf
+      If mx >= *l\Breite - *l\RollB : ProcedureReturn #LA_Nichts : EndIf      ; zweimal auf den Rollbalken ist kein Öffnen
       zeile = ListeZeileBei(*l, my)
       If zeile >= 0 And zeile < *l\Anzahl
         *l\Cursor = zeile
@@ -1061,6 +1093,7 @@ Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
         ProcedureReturn #LA_PfadKontext
       EndIf
       zeile = ListeZeileBei(*l, my)
+      If mx >= *l\Breite - *l\RollB : zeile = -1 : EndIf
       *l\KontextZeile = -1
       If zeile >= 0 And zeile < *l\Anzahl : *l\Cursor = zeile : *l\KontextZeile = zeile : EndIf
       ProcedureReturn #LA_Kontext

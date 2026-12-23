@@ -20,6 +20,7 @@ Procedure SucheVergessen(s.i)
     *SucheLauf(s)\Abbruch = #True
     AddElement(*SucheAlt()) : *SucheAlt() = *SucheLauf(s) : *SucheLauf(s) = 0
   EndIf
+  If Seite(s)\Suche <> "" : Seite(s)\ListenPfad = "" : EndIf      ; Treffer tragen ihren Vollpfad; die nächste Liste ist ein neuer Ordner
   Seite(s)\Suche = "" : Seite(s)\SucheLaeuft = #False : SucheNachpruefen(s) = #False
   SucheAufraeumen()
 EndProcedure
@@ -39,11 +40,12 @@ Procedure.i SucheStarten(s.i, muster.s, imText.i)
   muster = Trim(muster)
   If muster = "" Or Seite(s)\Pfad = "" : ProcedureReturn #False : EndIf
   If ArcIst(Seite(s)\Pfad) : MeldungZeigen("In Archiven geht die Suche nicht. Bitte zuerst einen normalen Ordner öffnen.", 5000) : ProcedureReturn #False : EndIf
-  SucheVergessen(s)
+  If Len(muster) > 1000 : MeldungZeigen("Der Suchtext ist zu lang (höchstens 1000 Zeichen).", 5000) : ProcedureReturn #False : EndIf
   If ListSize(*SucheAlt()) >= 3 : Delay(60) : SucheAufraeumen() : EndIf
   If ListSize(*SucheAlt()) >= 3
     MeldungZeigen("Drei frühere Suchen hängen noch (Netzlaufwerk?). Bitte später noch einmal versuchen.", 6000) : ProcedureReturn #False
   EndIf
+  SucheVergessen(s)
   *n = SucheNeu(Seite(s)\Pfad, muster, imText, Einst\ZeigeVersteckte, GetHomeDirectory())
   If Not SucheLos(*n) : SucheFrei(*n) : MeldungZeigen("Die Suche ließ sich nicht starten.") : ProcedureReturn #False : EndIf
   *SucheLauf(s) = *n

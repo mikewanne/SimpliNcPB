@@ -53,9 +53,7 @@ Procedure GitErgebnis(*a.GitAuftrag)
         Case #Git_Beiseite : MeldungZeigen("Git „" + name + "“: Änderungen beiseitegelegt (zurück mit „git stash pop“)", 8000)
       EndSelect
     Else
-      DialogOffen = #True
-      DialogWahl("Git „" + name + "“", "Das hat nicht geklappt. Meldung von git:" + #LF$ + #LF$ + Left(*a\Text, 600), "OK", "", "", "", 260)
-      DialogOffen = #False
+      MeldeDialog("Git „" + name + "“", "Das hat nicht geklappt. Meldung von git:" + #LF$ + #LF$ + Left(*a\Text, 600), 260)
     EndIf
     AktionTitel()
     For i = 0 To 2
@@ -75,7 +73,7 @@ EndProcedure
 Procedure GitMenuePunkte(menue.i, s.i)
   Protected *g.GitStand = @GitSeite(s)
   GitMenueSeite = s
-  MenuItem(#MP_GitInfo, *g\Zweig + ": " + GitLangtext(*g)) : DisableMenuItem(menue, #MP_GitInfo, #True)
+  MenuItem(#MP_GitInfo, IIfS(Bool(*g\Zweig <> ""), *g\Zweig + ": " + GitLangtext(*g), "Git-Stand nicht lesbar" + IIfS(Bool(*g\Fehler <> ""), ": " + Left(*g\Fehler, 90), ""))) : DisableMenuItem(menue, #MP_GitInfo, #True)
   MenuBar()
   MenuItem(#MP_GitHolen, "Nachsehen, was es Neues gibt (fetch)")
   MenuItem(#MP_GitUebernehmen, "Neueste Fassung übernehmen (pull)")

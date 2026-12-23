@@ -296,6 +296,7 @@ ProcedureUnitBefore Ordner()
   T = GetTemporaryDirectory() + "simplinc-pb-auftraege-" + Str(ElapsedMilliseconds()) + "-" + Str(Random(99999)) + "/"
   CreateDirectory(T) : CreateDirectory(T + "q") : CreateDirectory(T + "z")
   AuftragJournalDatei = T + "journal.json"
+  AuftragOhneKlon = Bool(GetEnvironmentVariable("SPB_TEST_KLON") = "")      ; hier geht es um den Weg Block für Block; Sofort-Kopie: test_klon.pb
   ClearMap(JournalOffen())
   AuftragSchonend = #False
   AuftragFenster = -1

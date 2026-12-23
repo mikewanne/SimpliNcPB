@@ -63,7 +63,7 @@ Procedure UwInfoFaden(*i.UwInfo)
       If was = #Uw_Bild
         ok = BildMasse(pfad, @b, @h) : text = IIfS(ok, Str(b) + "×" + Str(h) + " · " + UCase(GetExtensionPart(pfad)), "nicht lesbar")
       Else
-        ok = UwFilmPruefen(pfad, @f) : text = IIfS(ok, UwFilmText(@f), "nicht lesbar") : b = f\B : h = f\H
+        ok = UwFilmPruefen(pfad, @f, @*i\Halt) : text = IIfS(ok, UwFilmText(@f), "nicht lesbar") : b = f\B : h = f\H
       EndIf
       LockMutex(*i\Mutex)
       *i\Z(n)\Ok = ok : *i\Z(n)\B = b : *i\Z(n)\H = h : *i\Z(n)\Text = text : If was = #Uw_Film : CopyStructure(@f, @*i\Z(n)\F, UwFilm) : EndIf
@@ -129,10 +129,7 @@ Procedure UwInstallieren()
     f = RunProgram("/bin/chmod", "700 " + PfadArg(p), "", #PB_Program_Open) : If f : WaitProgram(f, 2000) : CloseProgram(f) : EndIf
     RunProgram("/usr/bin/open", "-a Terminal " + PfadArg(p), "")
   CompilerElse
-    For i = 1 To 5
-      t = StringField("gnome-terminal --|konsole -e|xfce4-terminal -x|x-terminal-emulator -e|xterm -e", i, "|")
-      If FileSize("/usr/bin/" + StringField(t, 1, " ")) > 0 : RunProgram("/usr/bin/" + StringField(t, 1, " "), StringField(t, 2, " ") + " bash " + PfadArg(p), "") : Break : EndIf
-    Next
+    LinTerminalMit(p)
   CompilerEndIf
 EndProcedure
 
@@ -157,7 +154,9 @@ Procedure.i UwFenster(List q.s(), *o.UwOptionen, List ziel.s(), List zielText.s(
     *i\Z(n)\Pfad = q() : *i\Z(n)\Art = UwArtVon(q()) : *i\Z(n)\F\Index = -1 : If *i\Z(n)\Art = #Uw_Bild : bilder + 1 : Else : filme + 1 : EndIf
     n + 1
   Next
-  CreateThread(@UwInfoFaden(), *i)
+  If CreateThread(@UwInfoFaden(), *i) = 0                     ; Umwandeln geht trotzdem, nur ohne Angaben zu den Dateien
+    MeldungZeigen("Umwandeln: Zu wenig Speicher, bitte noch einmal versuchen.") : FreeMutex(*i\Mutex) : FreeStructure(*i) : ProcedureReturn #False
+  EndIf
   DialogOeffnen("Umwandeln", breite, 560)
   TextGadget(#D_Text, 16, 17, 330, 20, UwZaehlText(bilder, filme) + " markiert")
   ComboBoxGadget(#UG_Was, breite - 236, 12, 220, 28)

@@ -312,7 +312,7 @@ EndProcedure
 ; --- ffmpeg starten ---------------------------------------------------------------------------------------------------------------
 ; Läuft bis zum Ende. *a (darf 0 sein): Abbruch beendet das Programm; der Fortschritt geht von basis bis basis + anteil (ms).
 ; Rückgabe: Ende-Code, -1 = nicht gestartet, -2 = abgebrochen. *aus: Ausgabe (nur ohne *a), *fehler: Meldungen
-Procedure.i UwLaufen(programm.s, args.s, *a.Auftrag, dauer.d, basis.q, anteil.q, *aus.String, *fehler.String, maxMs.i = 0)
+Procedure.i UwLaufen(programm.s, args.s, *a.Auftrag, dauer.d, basis.q, anteil.q, *aus.String, *fehler.String, maxMs.i = 0, *halt.Integer = 0)
   Protected prog, z.s, ruhe, code, ende.q = ElapsedMilliseconds() + maxMs, p.d, name.s, leer
   *aus\s = "" : *fehler\s = ""
   If *a : name = AuftragAktuellLesen(*a) : EndIf
@@ -333,7 +333,7 @@ Procedure.i UwLaufen(programm.s, args.s, *a.Auftrag, dauer.d, basis.q, anteil.q,
     Wend
     z = ReadProgramError(prog, #PB_UTF8)
     If z <> "" : ruhe = #False : *fehler\s + z + #LF$ : If Len(*fehler\s) > 20000 : *fehler\s = Right(*fehler\s, 15000) : EndIf : EndIf
-    If (*a And *a\Abbrechen) Or (maxMs And ElapsedMilliseconds() > ende)
+    If (*a And *a\Abbrechen) Or (maxMs And ElapsedMilliseconds() > ende) Or (*halt And *halt\i)
       KillProgram(prog) : WaitProgram(prog, 3000) : CloseProgram(prog)
       If *a : AuftragAktuell(*a, name) : EndIf
       ProcedureReturn -2
@@ -352,9 +352,9 @@ Procedure.i UwLaufen(programm.s, args.s, *a.Auftrag, dauer.d, basis.q, anteil.q,
   ProcedureReturn code
 EndProcedure
 
-Procedure.i UwFilmPruefen(pfad.s, *f.UwFilm)               ; ffprobe; #False = kein lesbarer Film
+Procedure.i UwFilmPruefen(pfad.s, *f.UwFilm, *halt.Integer = 0)               ; ffprobe; #False = kein lesbarer Film
   Protected aus.String, fehler.String
-  If UwLaufen(UwProgramm("ffprobe"), "-v error -of json -show_format -show_streams " + PfadArg(pfad), 0, 0, 0, 0, @aus, @fehler, 30000) <> 0 : ProcedureReturn #False : EndIf
+  If UwLaufen(UwProgramm("ffprobe"), "-v error -of json -show_format -show_streams " + PfadArg(pfad), 0, 0, 0, 0, @aus, @fehler, 30000, *halt) <> 0 : ProcedureReturn #False : EndIf
   ProcedureReturn UwFilmLesen(aus\s, *f)
 EndProcedure
 
@@ -449,7 +449,7 @@ Procedure.i UwFilm(*a.Auftrag, quelle.s, *f.UwFilm, *o.UwOptionen)
   If *f\Dauer > 0 And Abs(neu\Dauer - *f\Dauer) > 2
     UwWegwerfen(tmp) : AuftragProblem(*a, PfadName(quelle) + ": Das Ergebnis dauert " + Str(neu\Dauer) + " statt " + Str(*f\Dauer) + " Sekunden und wurde verworfen. Ist das Original beschädigt?") : ProcedureReturn #False
   EndIf
-  If Not SysInfo(quelle, @q2) Or q1\Groesse <> q2\Groesse Or q1\MSek <> q2\MSek Or q1\Ino <> q2\Ino
+  If Not SysInfo(quelle, @q2) Or q1\Groesse <> q2\Groesse Or q1\MSek <> q2\MSek Or q1\MNano <> q2\MNano Or q1\Ino <> q2\Ino Or q1\Dev <> q2\Dev
     UwWegwerfen(tmp) : AuftragProblem(*a, "Das Original hat sich beim Umwandeln geändert – nicht übernommen: " + quelle) : ProcedureReturn #False
   EndIf
   fd = SysOeffnenLesen(tmp) : If fd >= 0 : SysFsync(fd) : SysClose(fd) : EndIf

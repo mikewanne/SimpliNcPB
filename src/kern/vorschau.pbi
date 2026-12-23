@@ -460,7 +460,7 @@ Procedure.i VorArchivPlugin(pfad.s, *soll.Integer, *fehler.String)
     *fehler\s = "RAR-Archive lassen sich nicht auflisten"
   ElseIf endung = "txz" Or Right(klein, 7) = ".tar.xz"
     *fehler\s = "tar.xz-Archive lassen sich nicht auflisten"
-  ElseIf VorBytes(*p, n, 0, "PK")
+  ElseIf VorBytes(*p, n, 0, "PK" + Chr(3) + Chr(4)) Or VorBytes(*p, n, 0, "PK" + Chr(5) + Chr(6)) Or VorBytes(*p, n, 0, "PK" + Chr(7) + Chr(8))      ; ein TAR beginnt mit dem Dateinamen, etwa „PK-Bericht.txt“
     plugin = #PB_PackerPlugin_Zip
   ElseIf VorBytes(*p, n, 0, "7z" + Chr($BC) + Chr($AF))
     If VorSiebenZipGanz(*p, n, groesse)
