@@ -166,6 +166,9 @@ Procedure.i StaTextSicher(text.s)
   Next
   ProcedureReturn #True
 EndProcedure
+Procedure.s ShellQuote(s.s)
+  ProcedureReturn "'" + ReplaceString(s, "'", "'\''") + "'"
+EndProcedure
 Procedure.i StaNameSicher(pfad.s)
   ProcedureReturn Bool(Left(pfad, 1) = "/" And StaTextSicher(pfad))
 EndProcedure

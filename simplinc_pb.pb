@@ -3,7 +3,7 @@
 ; Ziel: genauer Ersatz für SimpliNC (nur macOS). Dateiaktionen laufen im Hintergrund (src/kern/auftraege.pbi).
 EnableExplicit
 
-#VERSION$ = "1.4.2"
+#VERSION$ = "1.4.3"
 #APPNAME$ = "SimpliNC PB"
 
 XIncludeFile "src/werkzeugkasten.pbi"
@@ -28,6 +28,8 @@ XIncludeFile "src/kern/sichern.pbi"
 XIncludeFile "src/kern/beobachter.pbi"
 XIncludeFile "src/kern/vorschau.pbi"
 XIncludeFile "src/kern/starten.pbi"
+XIncludeFile "src/kern/ki.pbi"
+XIncludeFile "src/kern/tippen.pbi"
 XIncludeFile "src/kern/markdown.pbi"
 XIncludeFile "src/kern/archiv.pbi"
 XIncludeFile "src/plattform/pdf.pbi"
@@ -163,6 +165,9 @@ Enumeration MenuePunkte 100
   #MP_Auspacken
   #MP_Auftraege
   #MP_Terminal
+  #MP_Bearbeiten
+  #MP_NeuerOrdner
+  #MP_Tasten
   #MP_PfadEingabeOeffnen
   #MP_PfadDirektKopieren
   #MP_PfadEingabeOk
@@ -752,6 +757,7 @@ XIncludeFile "src/ui/aktionen.pbi"
 XIncludeFile "src/ui/markdown.pbi"
 XIncludeFile "src/ui/vorschau.pbi"
 XIncludeFile "src/ui/starten.pbi"
+XIncludeFile "src/ui/tasten.pbi"
 XIncludeFile "src/ui/lastanzeige.pbi"
 XIncludeFile "src/ui/sicherhinweis.pbi"
 XIncludeFile "src/ui/werkzeuge.pbi"
@@ -1480,7 +1486,10 @@ Procedure MenueEreignis(m.i)
       Einst\Lesezeichen()\Name = IIfS(Bool(PfadName(p) = ""), p, PfadName(p))
       Speichern() : OrteNeu()
     Case #MP_Umbenennen : AktionUmbenennen()
-    Case #MP_Papierkorb : AktionAuftrag(#Art_Papierkorb)
+    Case #MP_Papierkorb : TasteLoeschen()
+    Case #MP_Bearbeiten : TasteBearbeiten()
+    Case #MP_NeuerOrdner : AktionNeuerOrdner()
+    Case #MP_Tasten : TastenZeigen()
     Case #MP_Info : AktionInfo()
     Case #MP_Kopieren : AktionAuftrag(#Art_Kopieren)
     Case #MP_Verschieben : AktionAuftrag(#Art_Verschieben)
@@ -1946,7 +1955,15 @@ EndProcedure
 
 ; --- Ereignisse der Listen -------------------------------------------------------------------------------------------
 Procedure ListenEreignis(s.i, typ.i)
-  Protected a = VsListenTaste(Seite(s)\Gadget, typ)
+  Protected a, c
+  If typ = #PB_EventType_KeyDown And Not VsOffen() And GetGadgetAttribute(Seite(s)\Gadget, #PB_Canvas_Key) = #PB_Shortcut_Space
+    If TippLaeuft(@LTipp, ElapsedMilliseconds()) : ProcedureReturn : EndIf      ; „neue datei“ tippen: Das Leerzeichen gehört zum Namen
+  EndIf
+  a = VsListenTaste(Seite(s)\Gadget, typ)
+  If typ = #PB_EventType_Input And VsOffen()                 ; + − 0 vergrößern die Ansicht; verdeckt sie die Listen, springt darunter nichts
+    c = GetGadgetAttribute(Seite(s)\Gadget, #PB_Canvas_Input)
+    If VsAlle() Or c = '+' Or c = '-' Or c = '=' Or c = '0' : ProcedureReturn : EndIf
+  EndIf
   If a = 2 : VsOeffnen() : EndIf
   If a : ProcedureReturn : EndIf
   a = ListeEreignis(@Seite(s), #Fenster, typ)
@@ -1973,6 +1990,8 @@ Procedure ListenEreignis(s.i, typ.i)
     Case #LA_GitMenue : SeiteAktivieren(s) : GitMenue(s)
     Case #LA_PfadEingabe : PfadEingabeOeffnen(s)
     Case #LA_PfadKontext : SeiteAktivieren(s) : PfadKontextMenue(s)
+    Case #LA_Loeschen : If Not TastenSperre(#MP_Papierkorb, ElapsedMilliseconds()) : TasteLoeschen() : EndIf
+    Case #LA_TippNichts : MeldungZeigen("Nichts fängt mit „" + LTipp\Text + "“ an.", 2000) : AktionTitel()
   EndSelect
   If typ <> #PB_EventType_MouseMove : VsFolgen() : EndIf
 EndProcedure
@@ -2327,20 +2346,25 @@ CompilerIf #PB_Compiler_OS = #PB_OS_MacOS                 ; CocoaMessage nimmt n
     SelbsttestTasteNeu.i(klasse.i, sel.i, typ.i, x.d, y.d, zusatz.i, zeit.d, fenster.i, umgebung.i, zeichen.i, zeichen2.i, wiederholt.b, code.w) As "_objc_msgSend"
   EndImport
 CompilerEndIf
-Procedure SelbsttestTaste(code.i, zeichen.s)
+Global SelbsttestTasteUm.q
+Procedure SelbsttestTaste(code.i, zeichen.s, zusatz.i = 0)
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
     Protected klasse = CocoaMessage(0, 0, "NSEvent class"), zeit.d, t = CocoaMessage(0, 0, "NSString stringWithString:$", @zeichen), ereignis, typ, app = CocoaMessage(0, 0, "NSApplication sharedApplication")
     CocoaMessage(@zeit, CocoaMessage(0, 0, "NSProcessInfo processInfo"), "systemUptime")
     For typ = 10 To 11
-      ereignis = SelbsttestTasteNeu(klasse, MacSelRegister("keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:"), typ, 0, 0, 0, zeit, CocoaMessage(0, WindowID(#Fenster), "windowNumber"), 0, t, t, #NO, code)
+      ereignis = SelbsttestTasteNeu(klasse, MacSelRegister("keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:"), typ, 0, 0, zusatz, zeit, CocoaMessage(0, WindowID(#Fenster), "windowNumber"), 0, t, t, #NO, code)
       CocoaMessage(0, app, "postEvent:", ereignis, "atStart:", #NO)
     Next
   CompilerElse                                             ; xdotool, landet beim Fenster unter dem Mauszeiger bzw. mit Fokus
     Select code
       Case 36 : zeichen = "Return"
       Case 53 : zeichen = "Escape"
+      Case 49 : zeichen = "space"
+      Case 51 : zeichen = "Delete"
+      Case 96 : zeichen = "F5"
+      Case 122 : zeichen = "F1"
     EndSelect
-    RunProgram("xdotool", "key " + zeichen, "", #PB_Program_Wait)
+    RunProgram("xdotool", "key " + zeichen, "", #PB_Program_Wait) : SelbsttestTasteUm = ElapsedMilliseconds()
   CompilerEndIf
 EndProcedure
 
@@ -3828,6 +3852,81 @@ Procedure SelbsttestDoppelklick(schritt.i, d.s)
   EndSelect
 EndProcedure
 
+; Tasten (1.4.3): tippen springt zur Datei, F-Tasten, Rückfrage beim Löschen, Übersicht, KI-Punkte im Rechtsklick-Menü.
+; Die Tasten kommen als echte Tastendrücke durch die Ereignisschleife des Systems.
+Procedure.s SelbsttestBei(s.i)
+  If Seite(s)\Cursor < 0 Or Seite(s)\Cursor >= Seite(s)\Anzahl : ProcedureReturn "" : EndIf
+  ProcedureReturn Seite(s)\Zeile(Seite(s)\Cursor)\Name
+EndProcedure
+Procedure SelbsttestTasten(schritt.i, d.s)
+  Protected v.s = d + "/tasten", i, f, t.s, x.s, NewList q.s()
+  Static aus.s
+  Select schritt
+    Case 1
+      CreateDirectory(v) : CreateDirectory(v + "/ziel")
+      For i = 1 To 5 : f = CreateFile(#PB_Any, v + "/" + StringField("alpha.txt|anton.txt|beta neu.txt|beta.txt|zettel.txt", i, "|")) : If f : WriteString(f, "x") : CloseFile(f) : EndIf : Next
+      ClearMap(Seite(0)\Korb()) : ClearMap(Seite(1)\Korb()) : SeiteAktivieren(0) : Gehe(0, v) : Gehe(1, v + "/ziel")
+    Case 2
+      FokusListe() : Seite(0)\Cursor = 0 : SelbsttestTaste(0, "a")
+    Case 3
+      Pruefe(Bool(SelbsttestBei(0) = "alpha.txt"), "„a“ getippt: Cursor steht auf alpha.txt (" + SelbsttestBei(0) + ")")
+      LTipp\Text = "" : SelbsttestTaste(0, "a")
+    Case 4
+      Pruefe(Bool(SelbsttestBei(0) = "anton.txt"), "noch einmal „a“: weiter zu anton.txt (" + SelbsttestBei(0) + ")")
+      LTipp\Text = "" : SelbsttestTaste(11, "b") : SelbsttestTaste(14, "e") : SelbsttestTaste(17, "t") : SelbsttestTaste(0, "a") : SelbsttestTaste(49, " ") : SelbsttestTaste(45, "n")
+    Case 5
+      Pruefe(Bool(SelbsttestBei(0) = "beta neu.txt" And LTipp\Text = "beta n" And Not VsOffen()), "„beta n“ mit Leerzeichen: richtige Datei, Vorschau bleibt zu (" + SelbsttestBei(0) + ")")
+      Pruefe(Bool(ListeTippen(@Seite(0), 'q', ElapsedMilliseconds() + 9999) = #LA_TippNichts And SelbsttestBei(0) = "beta neu.txt"), "nichts passt: Cursor bleibt stehen")
+      LTipp\Text = ""
+      CompilerIf #PB_Compiler_OS = #PB_OS_MacOS : Seite(0)\Cursor = 1 : SelbsttestTaste(6, "z", $100000) : CompilerEndIf      ; die Zusatztaste gibt es nur hier
+      SelbsttestTaste(49, " ")
+    Case 6
+      CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+        Pruefe(Bool(SelbsttestBei(0) = Seite(0)\Zeile(1)\Name), "Cmd + Buchstabe springt nicht (" + SelbsttestBei(0) + ")")
+        SelbsttestCursor("beta neu.txt")
+      CompilerEndIf
+      Pruefe(VsOffen(), "Leertaste allein öffnet weiter die Ansicht")
+      Pruefe(Bool(TastenSperre(#MP_Papierkorb, 1000000) And TastenSperre(#MP_Kopieren, 2000000)), "Ansicht verdeckt die Listen: Kopieren und Löschen gesperrt")
+      VsSchliessen()
+      Pruefe(Bool(Not TastenSperre(#MP_Kopieren, 3000000) And TastenSperre(#MP_Kopieren, 3000500) And TastenSperre(#MP_Kopieren, 3001100) And Not TastenSperre(#MP_Kopieren, 3002000)), "gehaltene Taste wirkt nur einmal")
+      TasteUm = 0 : FokusListe() : SelbsttestTaste(96, Chr($F708), $800000)
+    Case 7
+      Pruefe(Bool(FileSize(v + "/ziel/beta neu.txt") = 1 And FileSize(v + "/beta neu.txt") = 1), "F5 kopiert ins andere Fenster")
+      SelbsttestCursor("zettel.txt") : PostEvent(#PB_Event_Gadget, #D_Fenster, #D_Knopf2) : TasteLoeschen()
+      Pruefe(Bool(FileSize(v + "/zettel.txt") = 1 And AuftraegeAktiv() = 0 And Not DialogOffen), "Löschen per Taste, dann „Abbrechen“: Datei bleibt")
+      TasteUm = 0 : FokusListe()
+      SelbsttestTaste(51, Chr(127), $100000)                 ; öffnet den Dialog wirklich, der nächste Schritt läuft darin
+    Case 8
+      Pruefe(Bool(DialogOffen And IsWindow(#D_Fenster) And FindString(GetGadgetText(#D_Text), "„zettel.txt“ in den Papierkorb legen?") > 0), IIfS(Bool(#PB_Compiler_OS = #PB_OS_MacOS), "Cmd+Rückschritt", "Entf") + " fragt nach, statt zu löschen oder hochzugehen")
+      If IsWindow(#D_Fenster) : PostEvent(#PB_Event_Gadget, #D_Fenster, #D_Knopf2) : EndIf
+    Case 9
+      Pruefe(Bool(Not DialogOffen And FileSize(v + "/zettel.txt") = 1 And PfadNormal(Seite(0)\Pfad) = PfadNormal(v)), "… „Abbrechen“: Datei bleibt, Ordner bleibt")
+      TasteUm = 0 : FokusListe() : SelbsttestTaste(122, Chr($F704), $800000)
+    Case 10
+      Pruefe(Bool(VsOffen() And VsName = "Alle Tasten.md" And VsFormatiert() And FindString(VsText, "| `F5` | Ins andere Fenster kopieren |") > 0), "F1 zeigt die Übersicht aller Tasten (" + Str(MzZahl) + " Stücke)")
+      SelbsttestVsFoto(31)
+      TastenZeigen() : Pruefe(Bool(Not VsOffen()), "F1 noch einmal schließt sie")
+      ; KI-Punkte: erfundene Programme im Suchpfad, gestartet wird nichts (PrgProbe schreibt nur auf)
+      aus = GetEnvironmentVariable("PATH") : CreateDirectory(v + "/bin")
+      For i = 0 To #Ki_Anzahl - 1 : f = CreateFile(#PB_Any, v + "/bin/" + KiSchluessel(i)) : If f : WriteString(f, "#!/bin/sh") : CloseFile(f) : EndIf : Next
+      SetEnvironmentVariable("PATH", v + "/bin") : SetEnvironmentVariable("SIMPLINC_PB_STARTPROBE", d + "/ki-start") : Einst\KiDateien = #True
+      ClearMap(Seite(0)\Korb()) : SelbsttestCursor("alpha.txt") : KontextMenueBauen(0, Seite(0)\Cursor)
+      Pruefe(Bool(GetMenuItemText(#M_Kontext, #K_Ki + 1) = "Claude mit dieser Datei öffnen" And GetMenuItemText(#M_Kontext, #K_Ki + 4) = "Pi mit dieser Datei öffnen"), "Rechtsklick auf eine Datei: KI-Programme mit dieser Datei")
+      KontextEreignis(#K_Ki + 1)
+      f = ReadFile(#PB_Any, d + "/ki-start", #PB_UTF8) : If f : While Not Eof(f) : t = ReadString(f) : Wend : CloseFile(f) : EndIf
+      x = StringField(t, CountString(t, "'"), "'")
+      Pruefe(Bool(FindString(t, "terminal cd '") = 1 And FindString(t, "/bin/claude' ") > 0 And FindString(t, ~" -- \"$(cat '") > 0 And FileSize(x) > 0), "Claude startet im Ordner und bekommt den Text (" + t + ")")
+      f = ReadFile(#PB_Any, x, #PB_UTF8) : If f : t = ReadString(f, #PB_File_IgnoreEOL) : CloseFile(f) : DeleteFile(x) : EndIf
+      Pruefe(Bool(FindString(t, #LF$ + "- alpha.txt" + #LF$) > 0 And FindString(t, "Frag mich zuerst") > 0), "… darin steht der Name der Datei")
+      ListeMarkSetzen(@Seite(0), 2, #True) : ListeMarkSetzen(@Seite(0), 3, #True) : KontextMenueBauen(0, 2)
+      Pruefe(Bool(GetMenuItemText(#M_Kontext, #K_Ki) = "Codex mit 2 Einträgen öffnen"), "zwei markiert: „" + GetMenuItemText(#M_Kontext, #K_Ki) + "“")
+      Einst\KiDateien = #False : KontextMenueBauen(0, 2)
+      Pruefe(Bool(GetMenuItemText(#M_Kontext, #K_Ki) = "Codex in diesem Ordner öffnen"), "abgeschaltet: nur der Ordner")
+      ClearMap(Seite(0)\Korb()) : Einst\KiDateien = #True : SetEnvironmentVariable("PATH", aus) : RemoveEnvironmentVariable("SIMPLINC_PB_STARTPROBE") : DeleteFile(d + "/ki-start")
+      Gehe(0, d)
+  EndSelect
+EndProcedure
+
 Procedure SelbsttestWeiter()
   Protected *l.Liste = @Seite(0), i, n, *a.Auftrag, d.s = SelbsttestOrdner
   Protected NewList q.s()
@@ -4050,8 +4149,12 @@ Procedure SelbsttestWeiter()
       If ProgramParameter(2) <> "--zeigen" And ProgramParameter(3) <> "--dialoge" : SelbsttestOptimierer(SelbsttestSchritt - 366, d) : EndIf
     Case 374 To 385
       If ProgramParameter(2) <> "--zeigen" And ProgramParameter(3) <> "--dialoge" : SelbsttestDoppelklick(SelbsttestSchritt - 373, d) : EndIf
+    Case 386 To 395                                          ; Linux: Tasten von xdotool brauchen einen Moment, bis sie ankommen
+      If ElapsedMilliseconds() - SelbsttestTasteUm < 600 And SelbsttestTasteUm : SelbsttestSchritt - 1 : ProcedureReturn : EndIf
+      If ProgramParameter(2) <> "--zeigen" And ProgramParameter(3) <> "--dialoge" : SelbsttestTasten(SelbsttestSchritt - 385, d) : EndIf
     Default
-      If SelbsttestSchritt >= IIfI(Bool(ProgramParameter(2) = "--zeigen"), 400, 386)
+      If SelbsttestSchritt >= IIfI(Bool(ProgramParameter(2) = "--zeigen"), 400, 396)
+        If IsWindow(#D_Fenster) : Pruefe(#False, "ein Dialog blieb offen") : PostEvent(#PB_Event_CloseWindow, #D_Fenster, 0) : ProcedureReturn : EndIf      ; sonst hängt der Test darin fest
         PrintN(IIfS(Bool(SelbsttestFehler = 0), "SELBSTTEST BESTANDEN", "SELBSTTEST: " + Str(SelbsttestFehler) + " Fehler"))
         Beenden = #True
       EndIf
@@ -4132,19 +4235,19 @@ Procedure Starten()
   CanvasGadget(#G_Griff, 0, 0, 10, 10)
   CanvasGadget(#G_Griff2, 0, 0, 10, 10)
   KnopfNeu(#G_Stop, #Sym_Stopp, "Abbrechen", "Kopieren / Verschieben abbrechen · mit Rückfrage")
-  KnopfNeu(#G_Kopieren, #Sym_Kopieren, "Kopieren", "Kopieren")
-  KnopfNeu(#G_Verschieben, #Sym_Verschieben, "Verschieben", "Verschieben")
+  KnopfNeu(#G_Kopieren, #Sym_Kopieren, "Kopieren", "Kopieren · F5")
+  KnopfNeu(#G_Verschieben, #Sym_Verschieben, "Verschieben", "Verschieben · F6")
   KnopfNeu(#G_Anfang, #Sym_Anfang, "Zum Anfang", "Zum Anfang der aktiven Dateiseite")
   KnopfNeu(#G_Ende, #Sym_Ende, "Zum Ende", "Zum Ende der aktiven Dateiseite")
   KnopfNeu(#G_Stern, #Sym_Stern, "Lesezeichen", "Lesezeichen / Orte")
   KnopfNeu(#G_Auftraege, #Sym_Liste, "Aufträge", "Aufträge und letzte Ergebnisse")
-  KnopfNeu(#G_Papierkorb, #Sym_Papierkorb, "Papierkorb", "In den Papierkorb")
+  KnopfNeu(#G_Papierkorb, #Sym_Papierkorb, "Papierkorb", "In den Papierkorb · F8")
   KnopfNeu(#G_Zahnrad, #Sym_Zahnrad, "Einstellungen", "Einstellungen")
   KnopfNeu(#G_Ansicht, #Sym_Unter, "Anordnung wechseln")
   KnopfNeu(#G_Umwandeln, #Sym_Umwandeln, "Umwandeln", "Markierte Bilder und Videos umwandeln …")
   KnopfNeu(#G_Info, #Sym_Keins, "Info", "Eigenschaften")
-  KnopfNeu(#G_Editor, #Sym_Keins, "Editor", "Im Texteditor öffnen (ohne Datei: neuer Text)")
-  KnopfNeu(#G_NeuOrdner, #Sym_Keins, "Neuer Ordner", "Neuer Ordner im aktiven Ordner")
+  KnopfNeu(#G_Editor, #Sym_Keins, "Editor", "Im Texteditor öffnen (ohne Datei: neuer Text) · F4")
+  KnopfNeu(#G_NeuOrdner, #Sym_Keins, "Neuer Ordner", "Neuer Ordner im aktiven Ordner · F7")
   KnopfNeu(#G_NeuDatei, #Sym_Keins, "Neue Datei", "Neue leere Datei im aktiven Ordner")
   KnopfNeu(#G_Packen, #Sym_Keins, "Packen", "Auswahl als ZIP packen")
   KnopfNeu(#G_Auspacken, #Sym_Keins, "Auspacken", "Archiv in einen neuen Ordner auspacken")
@@ -4178,6 +4281,13 @@ Procedure Starten()
     CompilerElse
       MenuItem(#MP_Einstellungen, "Einstellungen …")
     CompilerEndIf
+    MenuItem(#MP_Umbenennen, "Umbenennen …" + #TAB$ + "F2")
+    MenuItem(#MP_Bearbeiten, "Im Texteditor bearbeiten" + #TAB$ + "F4")
+    MenuItem(#MP_Kopieren, "Kopieren" + #TAB$ + "F5")
+    MenuItem(#MP_Verschieben, "Verschieben" + #TAB$ + "F6")
+    MenuItem(#MP_NeuerOrdner, "Neuer Ordner …" + #TAB$ + "F7")
+    MenuItem(#MP_Papierkorb, "In den Papierkorb …" + #TAB$ + "F8")
+    MenuBar()
     MenuItem(#MP_Aktualisieren, "Aktualisieren")
     MenuItem(#MP_PfadEingabeOeffnen, "Pfad eingeben …" + #TAB$ + IIfS(Bool(#PB_Compiler_OS = #PB_OS_MacOS), "Cmd+L", "Ctrl+L"))
     MenuItem(#MP_Suchen, "Suchen …" + #TAB$ + IIfS(Bool(#PB_Compiler_OS = #PB_OS_MacOS), "Cmd+F", "Ctrl+F"))
@@ -4196,6 +4306,8 @@ Procedure Starten()
     MenuItem(#MP_VorOeffnen, "Datei in der Vorschau öffnen …" + #TAB$ + IIfS(Bool(#PB_Compiler_OS = #PB_OS_MacOS), "Cmd+O", "Ctrl+O"))
     MenuItem(#MP_VorSpeichern, "Kopie speichern unter …" + #TAB$ + IIfS(Bool(#PB_Compiler_OS = #PB_OS_MacOS), "Cmd+S", "Ctrl+S"))
     MenuItem(#MP_VorDrucken, "Drucken …" + #TAB$ + IIfS(Bool(#PB_Compiler_OS = #PB_OS_MacOS), "Cmd+P", "Ctrl+P"))
+    MenuTitle("Hilfe")
+    MenuItem(#MP_Tasten, "Alle Tasten" + #TAB$ + "F1")
   EndIf
   TfBearbeitenMenue() : BrPdfAufraeumen()
   WaFluechtig = Bool(GetEnvironmentVariable("SIMPLINC_PB_CONFIG_DIR") <> "")      ; Proben hinterlassen keine Cookies
@@ -4212,6 +4324,11 @@ Procedure Starten()
     AddKeyboardShortcut(#Fenster, #PB_Shortcut_Control | #PB_Shortcut_S, #MP_VorSpeichern)
     AddKeyboardShortcut(#Fenster, #PB_Shortcut_Control | #PB_Shortcut_P, #MP_VorDrucken)
   CompilerEndIf
+
+  AddKeyboardShortcut(#Fenster, #PB_Shortcut_F1, #MP_Tasten) : AddKeyboardShortcut(#Fenster, #PB_Shortcut_F2, #MP_Umbenennen)
+  AddKeyboardShortcut(#Fenster, #PB_Shortcut_F4, #MP_Bearbeiten) : AddKeyboardShortcut(#Fenster, #PB_Shortcut_F5, #MP_Kopieren)
+  AddKeyboardShortcut(#Fenster, #PB_Shortcut_F6, #MP_Verschieben) : AddKeyboardShortcut(#Fenster, #PB_Shortcut_F7, #MP_NeuerOrdner)
+  AddKeyboardShortcut(#Fenster, #PB_Shortcut_F8, #MP_Papierkorb)
 
   BindGadgetEvent(#G_ListeL, @ListeDragStartGebunden(), #PB_EventType_DragStart)
   BindGadgetEvent(#G_ListeR, @ListeDragStartGebunden(), #PB_EventType_DragStart)
@@ -4334,7 +4451,7 @@ Procedure Verarbeite(ev.i)
     Case #PB_Event_MoveWindow
       If EventWindow() = #Fenster : AddWindowTimer(#Fenster, 9, 100) : EndIf    ; nach dem Loslassen: anderer Monitor?
     Case #PB_Event_Menu
-      If Not DialogOffen And Not BrKuerzel(EventMenu()) And Not VerdecktSperre(EventMenu()) : MenueEreignis(EventMenu()) : EndIf
+      If Not DialogOffen And Not BrKuerzel(EventMenu()) And Not VerdecktSperre(EventMenu()) And Not TastenSperre(EventMenu(), ElapsedMilliseconds()) : MenueEreignis(EventMenu()) : EndIf
     Case #PB_Event_Timer
       If EventWindow() = #Fenster_Auftraege
         AuftraegeFuellen() : AktionTitel()

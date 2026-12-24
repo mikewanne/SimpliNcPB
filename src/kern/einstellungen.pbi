@@ -89,7 +89,10 @@ Structure Einstellungen
   Terminal.s                ; terminal_application ("terminal" | "iterm2")
   ArgsCodex.s               ; agent_args_codex
   ArgsClaude.s              ; agent_args_claude
-  ArgsMuse.s                ; agent_args_muse
+  ArgsAgy.s
+  ArgsOpencode.s
+  ArgsPi.s
+  KiDateien.i               ; markierte Dateien der KI beim Öffnen nennen
   BreiteNameLinks.i         ; Name-Spalte je Seite (0 = Restbreite)
   BreiteNameRechts.i
   PfadMitte.s               ; middle_path
@@ -210,6 +213,7 @@ Procedure EinstStandard(*e.Einstellungen)
   *e\OrdnerGroessen = #False
   *e\ArchivWieOrdner = #True
   *e\DoppelklickZeigen = #True
+  *e\KiDateien = #True
 EndProcedure
 
 ; Ordner der Einstellungen (mit abschließendem /), wird bei Bedarf angelegt.
@@ -355,7 +359,7 @@ Procedure.i EinstAllesUebernehmen(*e.Einstellungen)
   _Wahr("comfortable_rows", *e\Bequem) : _Wahr("compact_rows", *e\Kompakt) : _Wahr("show_path_headers", *e\ZeigePfadzeilen)
   _Wahr("gentle_operations", *e\Schonend) : _Wahr("drop_into_folders_between_panels", *e\AufOrdnerAblegen)
   _Wahr("error_logging", *e\Fehlerprotokoll) : _Text("editor_application", *e\Editor) : _Text("terminal_application", *e\Terminal)
-  _Text("agent_args_codex", *e\ArgsCodex) : _Text("agent_args_claude", *e\ArgsClaude) : _Text("agent_args_muse", *e\ArgsMuse)
+  _Text("agent_args_codex", *e\ArgsCodex) : _Text("agent_args_claude", *e\ArgsClaude)
   ; Sortierung ["name"|"art"|"size"|"date", aufsteigend]
   Restore SortSchluessel
   For i = 0 To 2

@@ -261,8 +261,40 @@ E
   scp -q "$R:/tmp/spb-maus-dk*.png" build/linux/
 }
 
+# Tasten: tippen springt zur Datei, F1 bis F8, Entf mit Rückfrage, KI im Rechtsklick-Menü. Alles in einem Wegwerf-Ordner, auch der Papierkorb.
+maus5() {
+  fern 'command -v bwrap >/dev/null || { echo "bubblewrap fehlt – Mausprobe läuft nicht ungeschützt"; exit 1; }
+    cat > /tmp/spb_maus5.sh; P=$HOME/Projects/SimpliNcPB/build/simplinc-pb
+    timeout 75 xvfb-run -a -s "-screen 0 1400x900x24" bwrap --ro-bind / / --dev-bind /dev /dev --proc /proc --bind /tmp /tmp bash /tmp/spb_maus5.sh $P; rm -f /tmp/spb_maus5.sh' <<'E'
+touch /usr/spb-schreibprobe 2>/dev/null && { echo "Schutz wirkt nicht – Abbruch"; exit 1; }
+T=$(mktemp -d /tmp/simplinc-pb-maus5.XXXX); export HOME=$T/home; mkdir -p $T/konf $T/a $T/b $HOME/.local/bin; unset XDG_CONFIG_HOME XDG_DATA_HOME DBUS_SESSION_BUS_ADDRESS
+for n in Apfel Birne "Birne neu" Zitrone; do echo x > "$T/a/$n.txt"; done; printf '#!/bin/sh\n' > $HOME/.local/bin/claude; chmod 755 $HOME/.local/bin/claude
+export SIMPLINC_PB_CACHE_DIR=$T/cache SIMPLINC_PB_CONFIG_DIR=$T/konf SIMPLINC_PB_ALT_EINSTELLUNGEN=$T/nix.json SIMPLINC_PB_STARTPROBE=$T/gestartet
+echo "{\"PfadLinks\":\"$T/a\",\"PfadRechts\":\"$T/b\",\"AutoAnordnung\":0}" > $T/konf/settings.json; : > $T/gestartet
+"$1" > $T/log 2>&1 & p=$!; sleep 2.5; H=$(xdotool search --name 'SimpliNC PB' | tail -1)
+eval "$(xdotool getwindowgeometry --shell $H)"; xy() { xdotool mousemove $((X+$1)) $((Y+$2)); }
+foto() { ffmpeg -loglevel error -y -f x11grab -video_size 1100x700 -i $DISPLAY+$X,$Y -frames:v 1 /tmp/spb-maus-$1.png; }
+ist() { if [ "$2" = "$3" ]; then echo "  ok   $1"; else echo "  FEHL $1: $2 statt $3"; fi; }
+da() { (cd $T/$1; ls | tr '\n' '|'); }; taste() { xdotool key "$1"; sleep ${2:-.9}; }; dialog() { xdotool search --name "^$1$" 2>/dev/null | tail -1; }
+fokus() { xdotool windowfocus $(dialog "$1"); sleep .3; }; zurueck() { xdotool windowfocus $H; sleep .3; }
+xy 300 400; xdotool click 1; sleep .3; xdotool type --delay 60 "birne n"; sleep .4; foto ta0; taste F5 1.2; foto ta1
+ist "„birne n“ getippt, F5 kopiert genau diese Datei" "$(da b)" "Birne neu.txt|"
+taste Delete; foto ta2; fokus Löschen; xdotool key Escape; sleep .6; zurueck; ist "Entf fragt, Esc lässt die Datei liegen" "$(ls "$T/a/Birne neu.txt" | wc -l)" 1
+taste Delete; fokus Löschen; xdotool key Return; sleep 1.2; zurueck; ist "Entf und Enter: im Papierkorb" "$(da a)$(ls $HOME/.local/share/Trash/files)" "Apfel.txt|Birne.txt|Zitrone.txt|Birne neu.txt"
+sleep 1; xdotool type zit; sleep .3; taste F6 1.2; ist "F6 verschiebt" "$(da a)$(da b)" "Apfel.txt|Birne.txt|Birne neu.txt|Zitrone.txt|"
+taste F7; fokus "Neuer Ordner"; xdotool key Return; sleep 1; zurueck; ist "F7 legt einen Ordner an" "$(da a)" "Apfel.txt|Birne.txt|Neuer Ordner|"
+sleep .5; xdotool type apf; sleep .3; taste F2; fokus Umbenennen; xdotool type Kirsche; sleep .3; xdotool key Return; sleep 1; zurueck; foto ta3; ist "F2 benennt um" "$(da a)" "Birne.txt|Kirsche.txt|Neuer Ordner|"
+taste F1; foto ta4; taste F5; taste F8; foto ta5; ist "Übersicht offen: F5 und F8 tun nichts" "$(da b)$(dialog Löschen)" "Birne neu.txt|Zitrone.txt|"; taste F1 .6
+xdotool type bir; sleep .3; xdotool keydown F5; sleep 2; xdotool keyup F5; sleep .8; foto ta6; ist "F5 gehalten: nur einmal kopiert" "$(da b)$(xdotool search --onlyvisible --name . 2>/dev/null | while read w; do xdotool getwindowname $w; done | grep -ciE 'vorhanden|gibt es|Konflikt')" "Birne neu.txt|Birne.txt|Zitrone.txt|0"
+xy 300 150; sleep .1; xdotool mousedown 3; sleep .1; xdotool mouseup 3; sleep .7; foto ta7; xy 432 595; sleep .2; xdotool mousedown 1; sleep .1; xdotool mouseup 1; sleep .9
+ist "„Claude mit dieser Datei öffnen“ angeklickt" "$(grep -c "terminal cd '$T/a' && '$HOME/.local/bin/claude' -- " $T/gestartet)" 1; f=$(grep -o '/tmp/simplinc-pb-agent-[0-9A-F]*\.txt' $T/gestartet | tail -1); ist "… mit dem Namen der Datei" "$(grep -c '^- Birne.txt$' "$f")" 1; rm -f "$f"
+kill $p; wait $p 2>/dev/null; rm -rf $T
+E
+  scp -q "$R:/tmp/spb-maus-ta*.png" build/linux/
+}
+
 case "$1" in
-  bau) bau ;; tests) unittests ;; web) web ;; selbsttest) selbsttest ;; maus) maus & maus2 & maus3 & maus4 & wait ;; maus2) maus2 ;; maus3) maus3 ;; maus4) maus4 ;; dialog) shift; dialog "$@" ;;
-  alles) bau | tee /dev/stderr | grep -q "BAU OK" || exit 1; unittests & selbsttest & web & maus & maus2 & maus3 & maus4 & wait ;;
+  bau) bau ;; tests) unittests ;; web) web ;; selbsttest) selbsttest ;; maus) maus & maus2 & maus3 & maus4 & maus5 & wait ;; maus2) maus2 ;; maus3) maus3 ;; maus4) maus4 ;; maus5) maus5 ;; dialog) shift; dialog "$@" ;;
+  alles) bau | tee /dev/stderr | grep -q "BAU OK" || exit 1; unittests & selbsttest & web & maus & maus2 & maus3 & maus4 & maus5 & wait ;;
   *) sed -n 2,8p "$0" ;;
 esac

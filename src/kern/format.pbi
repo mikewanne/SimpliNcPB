@@ -3,6 +3,7 @@
 ;
 ;   FmtGroesse(bytes.q)                 1234567 → "1,2 MB", 999 → "999 B"
 ;   FmtDatum(datum.q, jetzt.q)          "Heute, 13:07" oder "22.07.26, 13:07", 0 → "?"
+;   FmtDatumStufe(datum.q, jetzt.q, stufe)  dasselbe kürzer für schmale Spalten (0 voll, 1 kurz, 2 am kürzesten)
 ;   FmtZaehler(ordner, dateien, links)  "3 Ordner, 5 Dateien", Links nur wenn > 0
 ;
 ; Datum und jetzt sind PureBasic-Datumswerte (Sekunden seit 1970 in Ortszeit, wie Date() und GetFileDate()).
@@ -49,6 +50,18 @@ Procedure.s FmtDatum(datum.q, jetzt.q)
     ProcedureReturn FormatDate("Heute, %hh:%ii", datum)
   EndIf
   ProcedureReturn text
+EndProcedure
+
+; Kürzere Fassungen für schmale Spalten (1.4.3; vorher stand dort „Heute, 08:…“). Nie zweideutig: Eine Uhrzeit allein heißt
+; heute, ein Tag ohne Jahr heißt dieses Jahr, sonst bleibt nur die Jahreszahl.
+;   0  "Heute, 13:07" · "22.07.26, 13:07"     1  "13:07" · "22.07.26"     2  "13:07" · "22.07." · "2025"
+Procedure.s FmtDatumStufe(datum.q, jetzt.q, stufe.i)
+  Protected voll.s = FmtDatum(datum, jetzt)
+  If stufe <= 0 Or voll = "?" : ProcedureReturn voll : EndIf
+  If Year(datum) = Year(jetzt) And Month(datum) = Month(jetzt) And Day(datum) = Day(jetzt) : ProcedureReturn FormatDate("%hh:%ii", datum) : EndIf
+  If stufe = 1 : ProcedureReturn FormatDate("%dd.%mm.%yy", datum) : EndIf
+  If Year(datum) = Year(jetzt) : ProcedureReturn FormatDate("%dd.%mm.", datum) : EndIf
+  ProcedureReturn FormatDate("%yyyy", datum)
 EndProcedure
 
 ; Zähler für die Fußzeile: "1 Ordner, 1 Datei", "3 Ordner, 5 Dateien", mit Links "…, 2 Links" (nur wenn > 0).

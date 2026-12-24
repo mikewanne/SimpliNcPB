@@ -1,6 +1,6 @@
 ﻿; kontext.pbi – Datei-Kontextmenü genau wie im Original (ui/mainwindow.py _build_file_context_menu, M-23)
 ; Claude, 20.12.2026. Mit: Nur „X“ …, n markierte Einträge …, Verschieben nach ›/Kopieren nach ›, Neuer Ordner mit
-; Auswahl, Rückgängig, Löschen, Pfad kopieren, Terminal mit Codex/Claude/Muse, Neue Datei/Neuer Ordner,
+; Auswahl, Rückgängig, Löschen, Pfad kopieren, KI-Programme, Neue Datei/Neuer Ordner,
 ; Paketinhalt zeigen, Symbolischen Link erstellen, Menü ohne Mittelsteg, Sortieren nach ›.
 EnableExplicit
 
@@ -19,9 +19,6 @@ Enumeration KontextPunkte 3000
   #K_Loeschen
   #K_PfadKopieren
   #K_ImOrdner
-  #K_AgentCodex
-  #K_AgentClaude
-  #K_AgentMuse
   #K_NeueDatei
   #K_NeuerOrdner
   #K_Paketinhalt
@@ -48,6 +45,7 @@ EndEnumeration
 #K_ZielKopieren = 3400
 #K_FensterKopieren = 3600     ; + Seite (nur wenn es mehr als ein mögliches Ziel gibt)
 #K_FensterVerschieben = 3610
+#K_Ki = 3620                  ; + Nummer des KI-Programms (kern/ki.pbi)
 
 Global NewList KontextZiele.s()            ; Ziele der Untermenüs (Index = Menüpunkt - Basis)
 Global NewList KontextQuellen.s()          ; Auswahl zum Zeitpunkt des Menüs
@@ -58,7 +56,7 @@ Global NewList LetzteVerschiebung.s()      ; "ziel" + Chr(9) + "dev:ino" + Chr(9
 ; --- Agenten wie Original (core/platformpaths.py AGENT_TERMINALS, _user_bin_dirs) --------------------------------------
 Procedure.s AgentPfad(befehl.s)
   Protected suchpfad.s = GetEnvironmentVariable("PATH"), heim.s = GetHomeDirectory(), i, n, d.s, verz, name.s
-  suchpfad + ":" + heim + ".local/bin:" + heim + "bin:/opt/homebrew/bin:/usr/local/bin:/opt/local/bin"
+  suchpfad + ":" + heim + ".local/bin:" + heim + "bin:" + heim + ".opencode/bin:/opt/homebrew/bin:/usr/local/bin:/opt/local/bin"
   If ExamineDirectory(0, heim + ".nvm/versions/node", "*")
     While NextDirectoryEntry(0)
       name = DirectoryEntryName(0)
@@ -72,10 +70,6 @@ Procedure.s AgentPfad(befehl.s)
     If d <> "" And FileSize(PfadVerbinden(d, befehl)) > 0 : ProcedureReturn PfadVerbinden(d, befehl) : EndIf
   Next
   ProcedureReturn ""
-EndProcedure
-
-Procedure.s ShellQuote(s.s)
-  ProcedureReturn "'" + ReplaceString(s, "'", "'\''") + "'"
 EndProcedure
 
 ; Nur für den eigenen Benutzer lesbar, legt nie über etwas Vorhandenes (auch keinen Link)
@@ -125,22 +119,38 @@ Procedure TerminalMitBefehl(befehl.s, terminal.s)
   MeldungZeigen("Das Terminal ließ sich nicht öffnen: Zwischendatei nicht anlegbar.", 6000)
 EndProcedure
 
-; Terminal im Ordner und darin der Agent
-Procedure AgentTerminalOeffnen(agent.s, ordner.s, argumente.s, terminal.s)
-  Protected exe.s = AgentPfad(agent), befehl.s, i, n, t.s
-  If exe = ""
-    MeldungZeigen(UCase(Left(agent, 1)) + Mid(agent, 2) + " ist nicht installiert.") : ProcedureReturn
+Procedure.s KiArgumente(nr.i)
+  Select KiSchluessel(nr)
+    Case "codex" : ProcedureReturn Einst\ArgsCodex
+    Case "claude" : ProcedureReturn Einst\ArgsClaude
+    Case "agy" : ProcedureReturn Einst\ArgsAgy
+    Case "opencode" : ProcedureReturn Einst\ArgsOpencode
+    Case "pi" : ProcedureReturn Einst\ArgsPi
+  EndSelect
+EndProcedure
+
+; Was bekommt die KI genannt? "" = nur den Ordner
+Procedure.s KiWomit(imArchiv.i)
+  Protected n = ListSize(KontextQuellen())
+  If Not Einst\KiDateien Or imArchiv Or n = 0 : ProcedureReturn "" : EndIf
+  If n > 1 : ProcedureReturn " mit " + Str(n) + " Einträgen" : EndIf
+  FirstElement(KontextQuellen())
+  ProcedureReturn IIfS(Bool(FileSize(KontextQuellen()) = -2), " mit diesem Ordner", " mit dieser Datei")
+EndProcedure
+
+; Terminal im Ordner und darin die KI, auf Wunsch mit den Namen der markierten Einträge
+Procedure KiOeffnen(nr.i, ordner.s, imArchiv.i)
+  Protected exe.s = AgentPfad(KiSchluessel(nr)), text.s, datei.s
+  If exe = "" : MeldungZeigen(KiName(nr) + " ist nicht installiert.") : ProcedureReturn : EndIf
+  If KiWomit(imArchiv) <> ""
+    text = KiNachricht(KontextQuellen(), ordner)
+    If text = "" : MeldungZeigen("Ohne die Dateien geöffnet: In einem Namen stehen Steuerzeichen.", 8000) : EndIf
   EndIf
-  befehl = "cd " + ShellQuote(ordner) + " && " + ShellQuote(exe)
-  argumente = Trim(argumente)
-  If argumente <> ""
-    n = CountString(argumente, " ") + 1
-    For i = 1 To n
-      t = StringField(argumente, i, " ")
-      If t <> "" : befehl + " " + ShellQuote(t) : EndIf
-    Next
+  If text <> ""
+    datei = GetTemporaryDirectory() + "simplinc-pb-agent-" + Hex(Random(2147483647)) + Hex(Random(2147483647)) + ".txt"
+    If Not KontextTempDatei(datei, text) : datei = "" : MeldungZeigen("Ohne die Dateien geöffnet: Zwischendatei nicht anlegbar.", 6000) : EndIf
   EndIf
-  TerminalMitBefehl(befehl, terminal)
+  TerminalMitBefehl(KiZeile(nr, exe, ordner, KiArgumente(nr), datei), Einst\Terminal)
 EndProcedure
 
 Procedure KontextImTerminal(pfad.s)                           ; ein Skript oder Programm in seinem Ordner ausführen
@@ -312,9 +322,8 @@ Procedure KontextMenueBauen(s.i, zeile.i)
         KontextPunkt(#K_Loeschen, IIfS(Bool(anzahl > 0), Str(anzahl) + " markierte Einträge löschen", "Löschen"), nichts)
       Case "pfad" : KontextPunkt(#K_PfadKopieren, "Pfad kopieren")
       Case "imordner" : If *l\Suche <> "" And KontextGeklickt <> "" : KontextPunkt(#K_ImOrdner, "In seinem Ordner zeigen") : EndIf
-      Case "codex" : If AgentPfad("codex") <> "" : KontextPunkt(#K_AgentCodex, "Terminal mit Codex öffnen") : EndIf
-      Case "claude" : If AgentPfad("claude") <> "" : KontextPunkt(#K_AgentClaude, "Terminal mit Claude öffnen") : EndIf
-      Case "muse" : If AgentPfad("muse") <> "" : KontextPunkt(#K_AgentMuse, "Terminal mit Muse öffnen") : EndIf
+      Case "codex", "claude", "agy", "opencode", "pi"
+        If AgentPfad(z()\Schluessel) <> "" : KontextPunkt(#K_Ki + KiNummer(z()\Schluessel), KiName(KiNummer(z()\Schluessel)) + IIfS(Bool(KiWomit(imArchiv) = ""), " in diesem Ordner", KiWomit(imArchiv)) + " öffnen") : EndIf
       Case "neuedatei" : KontextPunkt(#K_NeueDatei, "Neue Datei …", imArchiv)
       Case "neuerordner" : KontextPunkt(#K_NeuerOrdner, "Neuer Ordner …", imArchiv)
       Case "paket" : If KontextGeklickt <> "" And *l\Zeile(zeile)\App : KontextPunkt(#K_Paketinhalt, "Paketinhalt zeigen") : EndIf
@@ -450,9 +459,7 @@ Procedure.i KontextEreignis(m.i)
       If AuftragPlanen(#Art_Papierkorb, *l\Pfad, q()) : ClearMap(*l\Korb()) : ListeZeichnen(*l) : AuftraegeStarten(#False) : EndIf
     Case #K_ImOrdner : SucheImOrdnerZeigen(KontextSeite, KontextGeklickt)
     Case #K_PfadKopieren : SetClipboardText(IIfS(Bool(KontextGeklickt <> ""), KontextGeklickt, *l\Pfad))
-    Case #K_AgentCodex : AgentTerminalOeffnen("codex", ArcEchterOrdner(*l\Pfad), Einst\ArgsCodex, Einst\Terminal)
-    Case #K_AgentClaude : AgentTerminalOeffnen("claude", ArcEchterOrdner(*l\Pfad), Einst\ArgsClaude, Einst\Terminal)
-    Case #K_AgentMuse : AgentTerminalOeffnen("muse", ArcEchterOrdner(*l\Pfad), Einst\ArgsMuse, Einst\Terminal)
+    Case #K_Ki To #K_Ki + #Ki_Anzahl - 1 : KiOeffnen(m - #K_Ki, ArcEchterOrdner(*l\Pfad), ArcIst(*l\Pfad))
     Case #K_NeueDatei : AktionNeueDatei()
     Case #K_NeuerOrdner : AktionNeuerOrdner()
     Case #K_Paketinhalt : If KontextGeklickt <> "" : Gehe(KontextSeite, KontextGeklickt) : EndIf

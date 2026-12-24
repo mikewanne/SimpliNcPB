@@ -205,6 +205,12 @@ Alles systemunabhängig (macOS und Linux). Die erste Linux-Fassung wurde als 0.5
 
 ## Offene Punkte
 
+- [x] **Tasten, Tippen, KI-Menü, kurzes Datum** (Mike, 24.12.2026, in 1.4.3): F1 bis F8 mit Übersicht, Tippen springt zur Datei, Rechtsklick öffnet Codex, Claude, Antigravity, OpenCode oder Pi mit den markierten Dateien, Datum kürzt sich in schmalen Spalten.
+- [ ] **Danach, einzeln:** Rückgängig beim Löschen (`auftraege.pbi`, mit Tests und Review); ganz zuletzt ein kleiner MCP-Server nur zum Lesen und Zeigen. Kein Chat und keine Schlüssel in der App.
+- [ ] **Eingebautes Terminal, genau eins** (Mike, 24.12.2026; beauftragt als 1.5.0, nach dem Rückgängig beim Löschen): kein Terminal-Ersatz, sondern schnell eine KI oder eine Shell im aktuellen Ordner, um ein Skript zu erstellen oder etwas im System nachzusehen. Andockbar und lösbar wie der Brief. In den Einstellungen wählbar, was startet: Terminal, Codex oder Claude, nur was installiert ist.
+  - So gebaut wird: Nicht installiert = grau. Installiert, aber nicht angemeldet = wählbar mit Hinweis, weil man sich genau in diesem Fenster anmeldet. Endet die KI, bleibt die Shell offen. Läuft beim Schließen noch etwas, fragt NC.
+  - Geprüft auf dem Mac: `codex login status` und `claude auth status` liefern 0 = angemeldet, 1 = nicht, in rund 0,1 bis 0,2 s. Ob das Abo noch Guthaben hat, sagen sie nicht.
+  - Bausteine: Mac PTY + `libvterm` (C-Brücke aus einem eigenen Nebenprojekt), Linux `libvte-2.91`.
 - [x] **Reiter der Einstellungen in zwei Reihen** (Mike, 23.12.2026, in 1.4.1): vier von neun Namen waren abgeschnitten.
 - [x] **Doppelklick zeigt Dateien in NC an, Markdown formatiert, „Ausführbar“** (Mike, 23.12.2026, in 1.4.2): Text, Markdown, Bilder und PDF öffnen in der Ansicht, Programme starten, Skripte werden nur angezeigt; Knopf „Quelltext“; Rechtsklick „Ausführbar“ mit Haken und „Im Terminal ausführen“. Enter bleibt, wie es ist. Abschaltbar unter Einstellungen → Fenster → Dateivorschau.
 - [x] **Rechtsklick-Menü selbst zusammenstellen** (Mike, 23.12.2026, in 1.4.0): Einträge an- und abwählen, Reihenfolge ziehen, Einstellungen, Reiter „Rechtsklick“.

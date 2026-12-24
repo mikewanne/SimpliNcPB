@@ -23,6 +23,8 @@
 ## Das Wichtigste auf einen Blick
 
 - 👀 **Vorschau mit Leertaste oder Doppelklick:** Bilder, PDF, Text, formatiertes Markdown, Hex, Archive und Ordner – mit Zoom, Drucken und auf Wunsch im eigenen Fenster.
+- ⌨️ **Alles mit der Tastatur:** Tippen springt zur Datei, `F2` umbenennen, `F5` kopieren, `F6` verschieben, `F7` neuer Ordner, `F8` in den Papierkorb (mit Rückfrage). `F1` zeigt alle Tasten.
+- 🤖 **KI-Programme per Rechtsklick:** Codex, Claude Code, Antigravity, OpenCode und Pi öffnen im Terminal, auf Wunsch mit den Namen der markierten Dateien. Im Menü steht nur, was installiert ist; die App selbst schickt nichts ins Netz und braucht keine Schlüssel.
 - 📦 **Archive wie Ordner öffnen:** `Enter` auf ZIP, 7z oder TAR, hineinschauen, einzelne Dateien herauskopieren.
 - 🪟 **Zwei Dateifenster nebeneinander oder bis zu drei untereinander**; passt sich Hochkant-Monitoren an.
 - 🛡️ **Sicher kopieren:** nichts wird still überschrieben, beim Verschieben auf ein anderes Laufwerk wird zurückgelesen und verglichen.
@@ -36,7 +38,7 @@
 - 🚀 **Schneller Start:** Das Fenster ist im Mittel nach 0,25 s da, bei der Python-Version nach 0,49 s.
 - 🪶 **4,6 MB auf der Platte, 4 Dateien, keine mitgelieferten Bibliotheken.** Der Arbeitsspeicher ist nicht kleiner als bei der Python-Version (siehe unten).
 
-> **Stand 1.4.2:** läuft auf macOS mit Apple Silicon. Unter Linux gibt es eine erste Fassung: Sie übersetzt auf Zorin OS 18.2 (x86_64) und besteht dort alle Tests, ist im Alltag aber noch wenig erprobt. Das fertige Linux-Paket unter [Releases](https://github.com/mikewanne/SimpliNcPB/releases) ist noch **Version 0.5.7**; die Werkzeuge ab 0.6 gibt es bisher nur im Quelltext.
+> **Stand 1.4.3:** läuft auf macOS mit Apple Silicon. Unter Linux gibt es eine erste Fassung: Sie übersetzt auf Zorin OS 18.2 (x86_64) und besteht dort alle Tests, ist im Alltag aber noch wenig erprobt. Das fertige Linux-Paket unter [Releases](https://github.com/mikewanne/SimpliNcPB/releases) ist noch **Version 0.5.7**; die Werkzeuge ab 0.6 gibt es bisher nur im Quelltext.
 
 ---
 
@@ -55,7 +57,7 @@
 **Was die Zahlen nicht sagen:**
 
 - **Klein heißt hier: klein auf der Platte.** Schon ein leeres PureBasic-Fenster dieser Größe belegt auf demselben Mac 63 MB Arbeitsspeicher, mit einer fenstergroßen Zeichenfläche 107 MB. Ein Terminal-Programm wie der Midnight Commander kommt mit wenigen MB aus.
-- **Mehr Funktionen, gleiches Tempo:** 0.5.7 und 1.4.2 am 23.12.2026 abwechselnd gemessen (`./tests/tempo_start.sh`, Median aus 9 Starts): Start 175 gegen 177 ms, Arbeitsspeicher in Ruhe 89 gegen 87 MB, App 3,6 gegen 4,6 MB. Bei offenem Brief, großer Suche oder beim Umwandeln ist der Speicherbedarf höher; das ist nicht gemessen.
+- **Mehr Funktionen, gleiches Tempo:** 0.5.7 und 1.4.3 am 24.12.2026 abwechselnd gemessen (`./tests/tempo_start.sh`, Median aus 9 Starts): Start 163 gegen 155 ms, Arbeitsspeicher in Ruhe 80 gegen 79 MB, App 3,6 gegen 4,6 MB. Bei offenem Brief, großer Suche oder beim Umwandeln ist der Speicherbedarf höher; das ist nicht gemessen.
 - **Eine offene Internetseite kostet so viel wie in jedem Browser:** große Nachrichtenseiten 300 bis 450 MB (macOS), fast alles in eigenen Prozessen von WebKit. Schließt man die Seite, sind nach gut einer Sekunde alle diese Prozesse beendet, auf beiden Systemen nachgezählt. Frühere Seiten bleiben nicht im Speicher, „Zurück“ lädt neu. Wer keine Seite öffnet, zahlt nichts.
 - **Beim Benutzen schwankt der Arbeitsspeicher:** Zeichnet die App ihr Fenster neu, steigt er für einige Sekunden auf 200 MB und mehr und fällt dann wieder auf den Ruhewert.
 - **Gemessen wurden wiederholte Starts** mit gleichen Ordnern und gleicher Fenstergröße (1280 × 792). Der erste Start nach einem Neustart des Macs dauert länger und wurde nicht gemessen.
@@ -139,7 +141,7 @@ Neben **Dunkel** (oben) und **System (hell/dunkel automatisch)** bringt SimpliNC
 
 PureBasic gibt es für macOS, Linux und Windows. Von selbst läuft diese App dort aber nicht: Vieles ist direkt für macOS geschrieben und muss je System ersetzt werden.
 
-**SimpliNC PB** ist dafür in Schichten getrennt. **Stand 1.4.2: erste Linux-Fassung.** Sie übersetzt auf Zorin OS 18.2 (x86_64, GTK 3) und besteht dort alle 505 Tests und den GUI-Selbsttest auf einem unsichtbaren Bildschirm. Im Alltag ist sie noch wenig erprobt; gedruckt wurde unter Linux noch nie, und die Zwei-Finger-Gesten sind nur für den Mac gebaut. Einrichten: fertiges Paket aus den [Releases](https://github.com/mikewanne/SimpliNcPB/releases) entpacken und `./linux_installieren.sh` starten (ab Ubuntu 24.04 / Zorin OS 18). Aus dem Quelltext geht es mit demselben Skript und PureBasic 6.50. Zu Windows gibt es keine Vorbereitung.
+**SimpliNC PB** ist dafür in Schichten getrennt. **Stand 1.4.3: erste Linux-Fassung.** Sie übersetzt auf Zorin OS 18.2 (x86_64, GTK 3) und besteht dort alle 524 Tests und den GUI-Selbsttest auf einem unsichtbaren Bildschirm. Im Alltag ist sie noch wenig erprobt; gedruckt wurde unter Linux noch nie, und die Zwei-Finger-Gesten sind nur für den Mac gebaut. Einrichten: fertiges Paket aus den [Releases](https://github.com/mikewanne/SimpliNcPB/releases) entpacken und `./linux_installieren.sh` starten (ab Ubuntu 24.04 / Zorin OS 18). Aus dem Quelltext geht es mit demselben Skript und PureBasic 6.50. Zu Windows gibt es keine Vorbereitung.
 
 | Schicht | Ordner | Stand |
 |---|---|---|
@@ -173,7 +175,7 @@ PureBasic gibt es für macOS, Linux und Windows. Von selbst läuft diese App dor
 - **Ordner sichern:** In der Werkzeugleiste einmal Name, Ordner und Ziel festlegen, danach „Jetzt sichern“. Es entsteht `Name 2026-12-22 16-30.zip`; der Ordner selbst wird nur gelesen. Ein Job kann mehrere Ordner haben: Jeder bekommt ein eigenes ZIP und eigene drei Stände. Fehlt einer, weil sein Laufwerk nicht steckt, werden die anderen trotzdem ganz gesichert, und die App meldet, was fehlt. Vor der vierten Sicherung wird die älteste gelöscht, und zwar **vor** dem Packen. Deshalb wird vorher geprüft, ob das Ziel da ist, alles lesbar ist, der Platz reicht und die Grenze (15 GB, einstellbar bis 25) eingehalten ist; sonst bleibt alles, wie es war. Das ZIP bekommt seinen Namen erst, nachdem es vollständig zurückgelesen und geprüft wurde. Geht nach dem Löschen etwas schief, fehlt also die älteste Sicherung, die übrigen bleiben. Kein Zeitplan, kein Zurückspielen auf Knopfdruck: ZIP mit `Enter` öffnen und herauskopieren (Links legt SimpliNC PB dabei nicht an, `unzip` schon).
 - **Prozessor und Arbeitsspeicher als Ampel** (ab Werk aus): auf dem Mac rechts in der Titelleiste, unter Linux unten in der Seitenleiste. Die Farbe beim Speicher richtet sich nach dem Speicherdruck des Systems, nicht nach dem freien Rest.
 - **Seitenleiste & Filter:** Laufwerke (`/Volumes`), Orte, Favoriten, Speicherplatz-Anzeige; Auswurf-Symbol rechts neben externen und Netzlaufwerken (nicht bei Bereichen der Startplatte); Gruppen klappen ein und aus, Orte lassen sich ausblenden und mit der Maus umsortieren, die Breite folgt auf Wunsch dem längsten Namen; NFC-normalisierter Live-Filter (findet Umlaute zuverlässig auf APFS) mit Verlauf und grauem Vorschlag, das Feld lässt sich ausblenden. Unten steht nie eine angeschnittene Zeile; auf dem Mac rastet die Fensterhöhe nach dem Ziehen auf ganze Zeilen der Seitenleiste ein.
-- **Bedienung:** Maus (Umschalt+Klick/Ziehen-Markierungskorb, erster Klick in inaktives Fenster wirkt sofort), Tastatur (Pfeile, `Enter`, `Rücktaste`, `Tab`), Kontextmenü inkl. „Rückgängig“ für die letzte Verschiebung, Symlink, Paketinhalt und Terminal-/iTerm2-Start.
+- **Bedienung:** Maus (Umschalt+Klick/Ziehen-Markierungskorb, erster Klick in inaktives Fenster wirkt sofort), Tastatur (Pfeile, `Enter`, `Rücktaste`, `Tab`, Tippen springt zur Datei, `F1` bis `F8`; auf Apple-Tastaturen mit `fn`), Kontextmenü inkl. „Rückgängig“ für die letzte Verschiebung, Symlink, Paketinhalt und Terminal-/iTerm2-Start.
 - **Getestet:** **435 PureUnit-Tests** (macOS; unter Linux einige weniger) + automatischer **GUI-Selbsttest** (`./tests/selbsttest.sh`).
 
 ---

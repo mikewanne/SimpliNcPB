@@ -15,7 +15,8 @@ DataSection
   Data.s "kopieren", "Kopieren", "verschieben", "Verschieben", "zielverschieben", "Verschieben nach ›", "zielkopieren", "Kopieren nach ›"
   Data.s "umwandeln", "Umwandeln (bei Bildern und Videos)", "auswahlordner", "Neuer Ordner mit Auswahl", "rueckgaengig", "Rückgängig (nach dem Verschieben)", "-2", ""
   Data.s "loeschen", "Löschen", "-3", "", "pfad", "Pfad kopieren", "imordner", "In seinem Ordner zeigen (in der Suche)", "-4", ""
-  Data.s "codex", "Terminal mit Codex (wenn installiert)", "claude", "Terminal mit Claude (wenn installiert)", "muse", "Terminal mit Muse (wenn installiert)", "-5", ""
+  Data.s "codex", "KI: Codex (wenn installiert)", "claude", "KI: Claude (wenn installiert)", "agy", "KI: Antigravity (wenn installiert)"
+  Data.s "opencode", "KI: OpenCode (wenn installiert)", "pi", "KI: Pi (wenn installiert)", "-5", ""
   Data.s "neuedatei", "Neue Datei", "neuerordner", "Neuer Ordner"
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
     Data.s "paket", "Paketinhalt zeigen (bei Programmen)"

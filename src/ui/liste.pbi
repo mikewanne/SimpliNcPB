@@ -22,6 +22,8 @@ Enumeration ListeAktion
   #LA_PfadEingabe        ; Klick rechts in die Pfadzeile → direkte Pfadeingabe öffnen
   #LA_GitMenue           ; Klick auf den Git-Stand in der Fußzeile
   #LA_PfadKontext        ; Rechtsklick auf die Pfadzeile
+  #LA_Loeschen           ; Entf, auf dem Mac auch Cmd+Rückschritt
+  #LA_TippNichts         ; getippt, aber keine Datei fängt so an
 EndEnumeration
 
 Structure PfadSegment
@@ -479,7 +481,7 @@ EndProcedure
 ; nurRollen: Seit dem letzten Zeichnen hat sich höchstens der Rollstand geändert → Bild verschieben und nur den frei
 ; gewordenen Streifen zeichnen. Passt etwas nicht (Größe, Hover, zu weit gerollt), wird voll gezeichnet.
 Procedure ListeZeichnen(*l.Liste, nurRollen.i = #False)
-  Protected S.d, i, y, z, xArt, xGr, xDat, ende, bg, fg, vg, ty, txt.s, k.String, sicht, korb, linie, rund, einzug, zh, th, zaehlO, zaehlD, zaehlL
+  Protected S.d, i, y, z, xArt, xGr, xDat, ende, bg, fg, vg, ty, txt.s, k.String, sicht, korb, linie, rund, einzug, zh, th, zaehlO, zaehlD, zaehlL, st
   Protected pos, roll, y0, y1, y2, streifenY, streifenH, rand, nr.s
   Protected pfadText.s, fuss.s, ziel, rbH, rbY, pad, iconB, korbBytes.q, korbDateien.i
   Protected gross.q, mehr, bild, px, band, bandText, bandPfad, bandH, syFett, letzteB, sep.s, sepB, zusatz.s, zusatzB, maxB, startIdx, sx, sy, sw, j, gesB, barB, barH, barX, barY, barW, barFarbe, freiX
@@ -754,7 +756,11 @@ Procedure ListeZeichnen(*l.Liste, nurRollen.i = #False)
         If k\s <> "" : DrawText(xDat - Int(8 * S) - LKurzBreite, ty, k\s, vg) : EndIf
       EndIf
       If LZeigeDatum
-        ListeTextKurz(IIfS(Bool(*l\Zeile(i)\Datum), FmtDatum(*l\Zeile(i)\Datum, LHeute), "—"), ende - xDat - Int(12 * S), @k)
+        txt = "—"
+        For st = 0 To 2                                      ; zu schmal: erst kürzer schreiben, dann abschneiden
+          If *l\Zeile(i)\Datum : txt = FmtDatumStufe(*l\Zeile(i)\Datum, LHeute, st) : EndIf
+          ListeTextKurz(txt, ende - xDat - Int(12 * S), @k) : If k\s = txt : Break : EndIf
+        Next
         DrawText(xDat + Int(8 * S), ty, k\s, vg)
       EndIf
     EndIf
@@ -959,6 +965,26 @@ Procedure.i ListeBewegung(*l.Liste, mx.i, my.i)
 
 EndProcedure
 
+; Cmd oder Strg gedrückt? #PB_Canvas_Modifiers meldet auf dem Mac, was jetzt gedrückt ist, nicht was beim Tastendruck galt.
+Procedure.i ListeBefehlstaste(gadget.i)
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    Protected ev = CocoaMessage(0, CocoaMessage(0, 0, "NSApplication sharedApplication"), "currentEvent")
+    If ev : If CocoaMessage(0, ev, "type") = 10 : ProcedureReturn Bool(CocoaMessage(0, ev, "modifierFlags") & $140000) : EndIf : EndIf      ; 10 = Taste unten, Cmd | Ctrl
+  CompilerEndIf
+  ProcedureReturn Bool(GetGadgetAttribute(gadget, #PB_Canvas_Modifiers) & (#PB_Canvas_Control | #PB_Canvas_Command))
+EndProcedure
+
+Global LTipp.TippStand
+Procedure.i ListeTippen(*l.Liste, c.i, jetzt.q)
+  Protected z
+  If c < 32 Or (c >= 127 And c < 160) Or (c >= $F700 And c <= $F8FF) : ProcedureReturn #LA_Nichts : EndIf      ; Steuer- und Funktionstasten
+  If c = 32 And Not TippLaeuft(@LTipp, jetzt) : ProcedureReturn #LA_Nichts : EndIf                             ; die Leertaste gehört der Vorschau
+  z = TippFinden(*l\Zeile(), *l\Anzahl, *l\Cursor, TippZeichen(@LTipp, Chr(c), jetzt))
+  If z < 0 : ProcedureReturn #LA_TippNichts : EndIf
+  *l\Cursor = z : ListeCursorZeigen(*l)
+  ProcedureReturn #LA_Neuzeichnen
+EndProcedure
+
 ; Verarbeitet ein Canvas-Ereignis. Rückgabe: #LA_*
 Procedure.i ListeAufGit(*l.Liste, mx.i, my.i)
   ProcedureReturn Bool(*l\GitText <> "" And *l\FussH > 0 And my >= *l\Hoehe - *l\FussH And my < *l\Hoehe And mx >= *l\GitX1 And mx < *l\GitX2 And *l\GitX2 > 0)
@@ -1123,6 +1149,10 @@ Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
       ; Cursor bleibt, wo er ist (kann aus dem Bild laufen) – ListeCursorZeigen erst bei Tastatur
       ProcedureReturn #LA_Neuzeichnen
 
+    Case #PB_EventType_Input                                ; tippen springt zur Datei
+      If ListeBefehlstaste(*l\Gadget) : ProcedureReturn #LA_Nichts : EndIf
+      ProcedureReturn ListeTippen(*l, GetGadgetAttribute(*l\Gadget, #PB_Canvas_Input), ElapsedMilliseconds())
+
     Case #PB_EventType_KeyDown
       Select GetGadgetAttribute(*l\Gadget, #PB_Canvas_Key)
         Case #PB_Shortcut_Up : *l\Cursor = MaxI(0, *l\Cursor - 1)
@@ -1132,7 +1162,12 @@ Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
         Case #PB_Shortcut_Home : *l\Cursor = 0
         Case #PB_Shortcut_End : *l\Cursor = MaxI(0, *l\Anzahl - 1)
         Case #PB_Shortcut_Return : ProcedureReturn #LA_Oeffnen
-        Case #PB_Shortcut_Back : ProcedureReturn #LA_Hoch
+        Case #PB_Shortcut_Back
+          CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+            If ListeBefehlstaste(*l\Gadget) : ProcedureReturn #LA_Loeschen : EndIf
+          CompilerEndIf
+          ProcedureReturn #LA_Hoch
+        Case #PB_Shortcut_Delete : ProcedureReturn #LA_Loeschen
         Case #PB_Shortcut_Escape : If *l\Suche <> "" : ProcedureReturn #LA_Hoch : EndIf
         Case #PB_Shortcut_Tab : ProcedureReturn #LA_SeiteWechseln
         Default : ProcedureReturn #LA_Nichts

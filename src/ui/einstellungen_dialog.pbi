@@ -47,7 +47,10 @@ Enumeration EinstDialogGadgets 700
   #EI_TermITerm
   #EI_ArgsCodex
   #EI_ArgsClaude
-  #EI_ArgsMuse
+  #EI_ArgsAgy
+  #EI_ArgsOpencode
+  #EI_ArgsPi
+  #EI_KiDateien
   #EI_HoehenAnpassen
   #EI_HoehenHand
   #EI_VorschauOrt
@@ -747,13 +750,13 @@ Procedure EinstSeiteProgramme(*k.Einstellungen)
   EinstGruppeEnde()
 
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
-    EinstGruppe("Terminal für Agenten")
+    EinstGruppe("Terminal für KI-Programme und Skripte")
     EinstBeschriftung("Terminal", 22)
     OptionGadget(#EI_TermTerminal, ED_x + 14 + #ED_LabelB, ED_Y, 100, 22, "Terminal")
     da = EinstITermDa()
     If da
       OptionGadget(#EI_TermITerm, ED_x + 14 + #ED_LabelB + 110, ED_Y, 200, 22, "iTerm2")
-      GadgetToolTip(#EI_TermITerm, EinstUmbruch("Agent-Terminals (Codex/Claude/Muse) in iTerm2 öffnen."))
+      GadgetToolTip(#EI_TermITerm, EinstUmbruch("KI-Programme und Skripte in iTerm2 öffnen."))
     Else
       OptionGadget(#EI_TermITerm, ED_x + 14 + #ED_LabelB + 110, ED_Y, 200, 22, "iTerm2 (nicht installiert)")
       DisableGadget(#EI_TermITerm, #True)
@@ -765,15 +768,18 @@ Procedure EinstSeiteProgramme(*k.Einstellungen)
       SetGadgetState(#EI_TermTerminal, #True)
     EndIf
     ED_Y + 32
-    EinstHinweis("Öffnet im Ordner des aktiven Dateifensters; der Agent arbeitet dort.", #ED_LabelB)
+    EinstHinweis("Öffnet im Ordner des aktiven Dateifensters.", #ED_LabelB)
     EinstGruppeEnde()
   CompilerEndIf
 
-  EinstGruppe("Agent-Parameter")
-  EinstFeld(#EI_ArgsCodex, "Codex", *k\ArgsCodex, "Leer = ohne Parameter", "Zusätzliche Startparameter für „Terminal mit Codex öffnen“, z. B. --verbose. Leer lassen für normalen Start; mehrere Parameter mit Leerzeichen trennen.")
-  EinstFeld(#EI_ArgsClaude, "Claude", *k\ArgsClaude, "Leer = ohne Parameter", "Zusätzliche Startparameter für „Terminal mit Claude öffnen“, z. B. --verbose. Leer lassen für normalen Start; mehrere Parameter mit Leerzeichen trennen.")
-  EinstFeld(#EI_ArgsMuse, "Muse", *k\ArgsMuse, "Leer = ohne Parameter", "Zusätzliche Startparameter für „Terminal mit Muse öffnen“, z. B. --verbose. Leer lassen für normalen Start; mehrere Parameter mit Leerzeichen trennen.")
-  EinstHinweis("Werden beim Öffnen über „Terminal mit … öffnen“ angehängt; leere Felder starten normal.", #ED_LabelB)
+  EinstGruppe("KI-Programme (Rechtsklick)")
+  EinstKasten(#EI_KiDateien, "Markierte Dateien mitgeben", *k\KiDateien, "Die KI erfährt beim Öffnen die Namen der markierten Einträge und fragt dich, was damit geschehen soll. Aus oder ohne Markierung: Sie öffnet sich nur im Ordner.")
+  EinstFeld(#EI_ArgsCodex, "Codex", *k\ArgsCodex, "Leer = ohne Parameter", "Zusätzliche Startparameter, z. B. --verbose. Leer lassen für normalen Start; mehrere mit Leerzeichen trennen.")
+  EinstFeld(#EI_ArgsClaude, "Claude", *k\ArgsClaude, "Leer = ohne Parameter")
+  EinstFeld(#EI_ArgsAgy, "Antigravity", *k\ArgsAgy, "Leer = ohne Parameter")
+  EinstFeld(#EI_ArgsOpencode, "OpenCode", *k\ArgsOpencode, "Leer = ohne Parameter")
+  EinstFeld(#EI_ArgsPi, "Pi", *k\ArgsPi, "Leer = ohne Parameter")
+  EinstHinweis("Startparameter; im Menü steht nur, was installiert ist.", #ED_LabelB)
   EinstGruppeEnde()
 EndProcedure
 
@@ -868,7 +874,10 @@ Procedure EinstDialogLesen(*k.Einstellungen)
   CompilerEndIf                              ; Linux: Wahl gibt es nicht, gespeicherter Wert bleibt
   *k\ArgsCodex = Trim(GetGadgetText(#EI_ArgsCodex))
   *k\ArgsClaude = Trim(GetGadgetText(#EI_ArgsClaude))
-  *k\ArgsMuse = Trim(GetGadgetText(#EI_ArgsMuse))
+  *k\ArgsAgy = Trim(GetGadgetText(#EI_ArgsAgy))
+  *k\ArgsOpencode = Trim(GetGadgetText(#EI_ArgsOpencode))
+  *k\ArgsPi = Trim(GetGadgetText(#EI_ArgsPi))
+  *k\KiDateien = Bool(GetGadgetState(#EI_KiDateien) <> 0)
   *k\ArchivWieOrdner = Bool(GetGadgetState(#EI_ArchivOrdner) <> 0)
   *k\DoppelklickZeigen = Bool(GetGadgetState(#EI_Doppelklick) <> 0)
   *k\GitAnzeige = Bool(GetGadgetState(#EI_Git) <> 0)
@@ -934,7 +943,8 @@ Procedure EinstDialogUebernehmen(*von.Einstellungen, *nach.Einstellungen)
   *nach\Terminal = *von\Terminal
   *nach\ArgsCodex = *von\ArgsCodex
   *nach\ArgsClaude = *von\ArgsClaude
-  *nach\ArgsMuse = *von\ArgsMuse
+  *nach\ArgsAgy = *von\ArgsAgy : *nach\ArgsOpencode = *von\ArgsOpencode : *nach\ArgsPi = *von\ArgsPi
+  *nach\KiDateien = *von\KiDateien
   *nach\ArchivWieOrdner = *von\ArchivWieOrdner
   *nach\DoppelklickZeigen = *von\DoppelklickZeigen
   *nach\GitAnzeige = *von\GitAnzeige : *nach\OrdnerGroessen = *von\OrdnerGroessen
@@ -982,7 +992,8 @@ Procedure.i EinstDialogGeaendert(*a.Einstellungen, *b.Einstellungen)
   If *a\Terminal <> *b\Terminal : ProcedureReturn #True : EndIf
   If *a\ArgsCodex <> *b\ArgsCodex : ProcedureReturn #True : EndIf
   If *a\ArgsClaude <> *b\ArgsClaude : ProcedureReturn #True : EndIf
-  If *a\ArgsMuse <> *b\ArgsMuse : ProcedureReturn #True : EndIf
+  If *a\ArgsAgy <> *b\ArgsAgy Or *a\ArgsOpencode <> *b\ArgsOpencode Or *a\ArgsPi <> *b\ArgsPi : ProcedureReturn #True : EndIf
+  If Bool(*a\KiDateien <> 0) <> Bool(*b\KiDateien <> 0) : ProcedureReturn #True : EndIf
   If Bool(*a\DoppelklickZeigen <> 0) <> Bool(*b\DoppelklickZeigen <> 0) : ProcedureReturn #True : EndIf
   If Bool(*a\ArchivWieOrdner <> 0) <> Bool(*b\ArchivWieOrdner <> 0) : ProcedureReturn #True : EndIf
   If Bool(*a\GitAnzeige <> 0) <> Bool(*b\GitAnzeige <> 0) Or Bool(*a\OrdnerGroessen <> 0) <> Bool(*b\OrdnerGroessen <> 0) : ProcedureReturn #True : EndIf
@@ -1213,7 +1224,7 @@ Procedure.i EinstDialog(*e.Einstellungen)
       If EinstDialogGeaendert(@letzteVorschau, @k)
         CopyStructure(@k, @letzteVorschau, Einstellungen)
         Select g                                                  ; Texte ändern am Hauptfenster nichts: nicht bei jedem Buchstaben alles neu aufbauen
-          Case #EI_Absender, #EI_Editor, #EI_EditorWahl, #EI_EditorAuto, #EI_ArgsCodex, #EI_ArgsClaude, #EI_ArgsMuse, #EI_BriefOrdner, #EI_BriefWahl, #EI_BriefStandard, #EI_Web1Name To #EI_KoWerk
+          Case #EI_Absender, #EI_Editor, #EI_EditorWahl, #EI_EditorAuto, #EI_ArgsCodex, #EI_ArgsClaude, #EI_ArgsAgy, #EI_ArgsOpencode, #EI_ArgsPi, #EI_KiDateien, #EI_BriefOrdner, #EI_BriefWahl, #EI_BriefStandard, #EI_Web1Name To #EI_KoWerk
           Default : If EinstLiveHandler : EinstLiveHandler(@k) : RlMalen() : EndIf              ; Farbschema kann gewechselt haben
         EndSelect
         SetWindowTitle(#D_Fenster, IIfS(Bool(EinstDialogGeaendert(@startStand, @k)), "SimpliNC PB — Einstellungen (ungespeichert)", "SimpliNC PB — Einstellungen"))

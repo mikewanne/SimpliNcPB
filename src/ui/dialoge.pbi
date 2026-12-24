@@ -48,7 +48,12 @@ Procedure DialogInsBild(fenster.i, haupt.i, hoehe.i)
   MacFensterSetzen(fenster, f\X, f\Y, #PB_Ignore, f\H)
 EndProcedure
 
+; Linux: Ein gesperrtes Fenster (DisableWindow) verliert seinen Tastaturfokus und bekommt ihn beim Entsperren nicht zurück.
+; Bis 1.4.2 waren Pfeiltasten und Entf darum nach jedem Dialog tot, bis man wieder in die Liste klickte.
+Global DialogFokus.i = -1
+
 Procedure DialogOeffnen(titel.s, b.i, h.i)
+  DialogFokus = GetActiveGadget()
   OpenWindow(#D_Fenster, 0, 0, b, h, titel, #PB_Window_SystemMenu | #PB_Window_WindowCentered, WindowID(DialogHaupt))
   DialogInsBild(#D_Fenster, DialogHaupt, h)
   DisableWindow(DialogHaupt, #True)
@@ -58,6 +63,9 @@ Procedure DialogSchliessen()
   DisableWindow(DialogHaupt, #False)
   CloseWindow(#D_Fenster)
   SetActiveWindow(DialogHaupt)
+  CompilerIf #PB_Compiler_OS = #PB_OS_Linux
+    If DialogFokus >= 0 And IsGadget(DialogFokus) : SetActiveGadget(DialogFokus) : EndIf
+  CompilerEndIf
 EndProcedure
 
 ; Wartet auf ein Ereignis des Dialogs; andere werden weitergereicht. Rückgabe: Gadget-Nummer, -1 = geschlossen.
@@ -92,6 +100,12 @@ Procedure.s DialogNameFehler(name.s)
   ProcedureReturn ""
 EndProcedure
 
+CompilerIf #PB_Compiler_OS = #PB_OS_Linux
+  ImportC ""
+    DialogGtkAuswahl(feld.i, von.l, bis.l) As "gtk_editable_select_region"
+  EndImport
+CompilerEndIf
+
 ; Texteingabe mit Prüfung. ohneEndung: beim Umbenennen nur den Namen ohne Endung vorauswählen.
 ; Rückgabe: Name oder "" bei Abbruch.
 Procedure.s DialogName(titel.s, frage.s, vorgabe.s, ohneEndung.i = #False)
@@ -106,12 +120,18 @@ Procedure.s DialogName(titel.s, frage.s, vorgabe.s, ohneEndung.i = #False)
   AddKeyboardShortcut(#D_Fenster, #PB_Shortcut_Return, 1)
   AddKeyboardShortcut(#D_Fenster, #PB_Shortcut_Escape, 2)
   SetActiveGadget(#D_Eingabe)
-  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
-    ; Auswahl: ganzer Name bzw. ohne Endung (NSRange über den Feld-Editor)
-    ende = Len(vorgabe)
-    If ohneEndung And FindString(vorgabe, ".") > 1
-      ende = Len(vorgabe) - FindString(ReverseString(vorgabe), ".")
-    EndIf
+  ; Auswahl: ganzer Name bzw. ohne Endung
+  ende = Len(vorgabe)
+  If ohneEndung And FindString(vorgabe, ".") > 1
+    ende = Len(vorgabe) - FindString(ReverseString(vorgabe), ".")
+  EndIf
+  CompilerIf #PB_Compiler_OS = #PB_OS_Linux
+    For g = ende To 1 Step -1                                ; GTK zählt ein Bildzeichen (Emoji) einmal, Len() zweimal
+      If Asc(Mid(vorgabe, g, 1)) & $FC00 = $D800 : ende - 1 : EndIf
+    Next
+    DialogGtkAuswahl(GadgetID(#D_Eingabe), 0, ende)
+  CompilerEndIf
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS                  ; NSRange über den Feld-Editor
     editor = CocoaMessage(0, GadgetID(#D_Eingabe), "currentEditor")
     If editor
       Protected bereich.NSRangeX
@@ -168,7 +188,7 @@ Procedure.i DialogWahl(titel.s, text.s, k1.s, k2.s = "", k3.s = "", k4.s = "", h
   For i = 0 To 3                                             ; so breit wie die Aufschrift
     If k(i) <> ""
       ButtonGadget(#D_Knopf1 + i, 0, hoehe - 42, 112, 28, k(i), IIfI(Bool(i = 0), #PB_Button_Default, 0))
-      b(i) = MaxI(112, GadgetWidth(#D_Knopf1 + i, #PB_Gadget_RequiredSize)) : x + b(i) + 6
+      b(i) = MaxI(112, GadgetWidth(#D_Knopf1 + i, #PB_Gadget_RequiredSize) + 14) : x + b(i) + 6
     EndIf
   Next
   If x > w
