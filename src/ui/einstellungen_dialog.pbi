@@ -5,7 +5,8 @@
 EnableExplicit
 
 Enumeration EinstDialogGadgets 700
-  #EI_Reiter
+  #EI_Reiter                 ; die Seiten (ohne eigene Leiste)
+  #EI_Kopf                   ; die Reiterleiste darüber (reiter.pbi)
   ; Darstellung
   #EI_Thema
   #EI_Vorschau
@@ -55,6 +56,7 @@ Enumeration EinstDialogGadgets 700
   #EI_Git
   #EI_OrdnerGroessen
   #EI_ArchivOrdner
+  #EI_Doppelklick
   #EI_LeisteAuto
   #EI_FilterFeld
   #EI_Suche
@@ -107,7 +109,8 @@ Global NewList EinstKo.MoZeile()                              ; Zeilen der Seite
 ; Layout des Reiters, der gerade gebaut wird (x/Breite der Gruppenrahmen, aktuelle Zeile, laufende Gruppe)
 Global ED_x.i, ED_b.i, ED_Y.i, ED_Top.i, ED_Rahmen.i, ED_Mess.i, ED_SchriftenGeladen.i
 #ED_LabelB = 128
-CompilerIf #PB_Compiler_OS = #PB_OS_MacOS             ; so breit, dass alle Reiter ohne Pfeile nebeneinander passen
+#EinstReiterJeReihe = 5
+CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
   #ED_FensterB = 640
 CompilerElse
   #ED_FensterB = 890
@@ -172,6 +175,10 @@ Procedure.i EinstTextHoehe(text.s, breite.i)
     Next
   Next
   ProcedureReturn zeilen * th + 4
+EndProcedure
+
+Procedure EinstReiterZeigen(nr.i)
+  SetGadgetState(#EI_Reiter, nr) : RlSetzen(nr)
 EndProcedure
 
 Procedure.s EinstSystemSchrift()
@@ -533,6 +540,7 @@ Procedure EinstSeiteFenster(*k.Einstellungen)
   AddGadgetItem(#EI_VorschauOrt, -1, "In einem eigenen Fenster")
   AddGadgetItem(#EI_VorschauOrt, -1, "An der Stelle eines Dateifensters")
   SetGadgetState(#EI_VorschauOrt, ClampI(*k\VorschauFenster, 0, 2))
+  EinstKasten(#EI_Doppelklick, "Doppelklick zeigt Dateien hier an", *k\DoppelklickZeigen, "Texte, Markdown, Bilder und PDF. Programme starten, Word, Musik und Videos gehen in ihrem Programm auf. Skripte werden nur gezeigt. Aus: Jede Datei öffnet sich im zugehörigen Programm.")
   EinstGruppeEnde()
 
   EinstGruppe("Mittelsteg")
@@ -637,7 +645,7 @@ Procedure EinstSeiteKopieren(*k.Einstellungen)
   EinstGruppeEnde()
   EinstGruppe("Kopieren und Verschieben")
   EinstKasten(#EI_Ablegen, "Beim Ziehen zwischen Fenstern auch auf Ordner ablegen" + #LF$ + "und Ordner nach 1 s Verweilen öffnen", *k\AufOrdnerAblegen, "", 2)
-  EinstKasten(#EI_ArchivOrdner, "Archive mit Enter wie einen Ordner öffnen", *k\ArchivWieOrdner, "ZIP, 7z und TAR ansehen und einzelne Dateien herauskopieren. Aus: Enter öffnet das Archivprogramm.")
+  EinstKasten(#EI_ArchivOrdner, "Archive mit Enter wie einen Ordner öffnen", *k\ArchivWieOrdner, "Gilt auch für den Doppelklick: ZIP, 7z und TAR ansehen und einzelne Dateien herauskopieren. Aus: Enter öffnet das Archivprogramm.")
   EinstGruppeEnde()
   EinstGruppe("Fehlerprotokoll")
   EinstKasten(#EI_Protokoll, "Fehlerprotokoll schreiben (höchstens 5 Tage)", *k\Fehlerprotokoll, "Nur lokale Fehler, keine Dateiinhalte.")
@@ -685,7 +693,7 @@ EndProcedure
 Procedure.i EinstSeitenPruefen()                              ; #False: Dialog bleibt offen
   Protected t.s = EinstSeitenFehler()
   If t = "" : ProcedureReturn #True : EndIf
-  SetGadgetState(#EI_Reiter, #EinstReiterInternet)
+  EinstReiterZeigen(#EinstReiterInternet)
   MessageRequester("Internet", t, #PB_MessageRequester_Warning)
   ProcedureReturn #False
 EndProcedure
@@ -862,6 +870,7 @@ Procedure EinstDialogLesen(*k.Einstellungen)
   *k\ArgsClaude = Trim(GetGadgetText(#EI_ArgsClaude))
   *k\ArgsMuse = Trim(GetGadgetText(#EI_ArgsMuse))
   *k\ArchivWieOrdner = Bool(GetGadgetState(#EI_ArchivOrdner) <> 0)
+  *k\DoppelklickZeigen = Bool(GetGadgetState(#EI_Doppelklick) <> 0)
   *k\GitAnzeige = Bool(GetGadgetState(#EI_Git) <> 0)
   *k\OrdnerGroessen = Bool(GetGadgetState(#EI_OrdnerGroessen) <> 0)
   *k\EchteSymbole = Bool(GetGadgetState(#EI_EchteSymbole) <> 0)
@@ -927,6 +936,7 @@ Procedure EinstDialogUebernehmen(*von.Einstellungen, *nach.Einstellungen)
   *nach\ArgsClaude = *von\ArgsClaude
   *nach\ArgsMuse = *von\ArgsMuse
   *nach\ArchivWieOrdner = *von\ArchivWieOrdner
+  *nach\DoppelklickZeigen = *von\DoppelklickZeigen
   *nach\GitAnzeige = *von\GitAnzeige : *nach\OrdnerGroessen = *von\OrdnerGroessen
   *nach\EchteSymbole = *von\EchteSymbole
   *nach\FensterDeutlich = *von\FensterDeutlich
@@ -973,6 +983,7 @@ Procedure.i EinstDialogGeaendert(*a.Einstellungen, *b.Einstellungen)
   If *a\ArgsCodex <> *b\ArgsCodex : ProcedureReturn #True : EndIf
   If *a\ArgsClaude <> *b\ArgsClaude : ProcedureReturn #True : EndIf
   If *a\ArgsMuse <> *b\ArgsMuse : ProcedureReturn #True : EndIf
+  If Bool(*a\DoppelklickZeigen <> 0) <> Bool(*b\DoppelklickZeigen <> 0) : ProcedureReturn #True : EndIf
   If Bool(*a\ArchivWieOrdner <> 0) <> Bool(*b\ArchivWieOrdner <> 0) : ProcedureReturn #True : EndIf
   If Bool(*a\GitAnzeige <> 0) <> Bool(*b\GitAnzeige <> 0) Or Bool(*a\OrdnerGroessen <> 0) <> Bool(*b\OrdnerGroessen <> 0) : ProcedureReturn #True : EndIf
   If Bool(*a\EchteSymbole <> 0) <> Bool(*b\EchteSymbole <> 0) : ProcedureReturn #True : EndIf
@@ -1075,7 +1086,7 @@ EndProcedure
 Procedure.i EinstDialog(*e.Einstellungen)
   Protected k.Einstellungen, altKopie.Einstellungen, startStand.Einstellungen, letzteVorschau.Einstellungen
   Protected datei.s, g, wahl, ergebnis = #False, seite, iw, ih, chrome, panelH, hoehenMax, winH
-  Protected sicht.AnoRahmen, hoch, platz = 780, rollen, Dim rolle.i(#EinstReiterKontext)
+  Protected sicht.AnoRahmen, hoch, platz = 780, rollen, oben, Dim rolle.i(#EinstReiterKontext)
   Protected Dim seitenH.i(#EinstReiterKontext)
   CopyStructure(*e, @altKopie, Einstellungen)
   CopyStructure(*e, @k, Einstellungen)
@@ -1083,19 +1094,25 @@ Procedure.i EinstDialog(*e.Einstellungen)
 
   If MacSchirm(DialogHaupt, @sicht, @hoch) <> "" : platz = sicht\H - 20 : EndIf     ; der Monitor, auf dem das Programm liegt
   If GetEnvironmentVariable("SIMPLINC_PB_PROBE_PLATZ") <> "" : platz = Val(GetEnvironmentVariable("SIMPLINC_PB_PROBE_PLATZ")) : EndIf
-  rollen = Bool(platz < 800)                                 ; niedriger Bildschirm: Die Reiter rollen, statt unten abgeschnitten zu sein
+  rollen = Bool(platz < 830)                                 ; niedriger Bildschirm: Die Reiter rollen, statt unten abgeschnitten zu sein
   DialogOeffnen("SimpliNC PB — Einstellungen", #ED_FensterB, 700)
   AddKeyboardShortcut(#D_Fenster, #PB_Shortcut_Return, 1)
   AddKeyboardShortcut(#D_Fenster, #PB_Shortcut_Escape, 2)
   ED_Mess = TextGadget(#PB_Any, -3000, -3000, 20, 20, "")          ; Messgadget außerhalb des sichtbaren Bereichs
-  PanelGadget(#EI_Reiter, 18, 16, #ED_FensterB - 36, 640)
+  oben = 16 + RlNeu(#EI_Kopf, 18, 16, #ED_FensterB - 36, #EinstReiter$, #EinstReiterJeReihe) + 2
+  PanelGadget(#EI_Reiter, 4, oben, #ED_FensterB - 8, 640)
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    CocoaMessage(0, GadgetID(#EI_Reiter), "setTabViewType:", 6)                         ; NSNoTabsNoBorder
+  CompilerElse
+    LinReiterOhneLeiste(GadgetID(#EI_Reiter), 0) : LinReiterOhneRand(GadgetID(#EI_Reiter), 0)
+  CompilerEndIf
 
   For seite = 0 To #EinstReiterKontext
     AddGadgetItem(#EI_Reiter, -1, StringField(#EinstReiter$, seite + 1, "|"))
     iw = GetGadgetAttribute(#EI_Reiter, #PB_Panel_ItemWidth)
     ih = GetGadgetAttribute(#EI_Reiter, #PB_Panel_ItemHeight)
-    ED_x = 14 : ED_b = iw - 28 - 18 * rollen : ED_Y = 14
-    If rollen : rolle(seite) = ScrollAreaGadget(#PB_Any, 0, 0, iw, ih, iw - 22, 2000, 30, #PB_ScrollArea_BorderLess) : EndIf
+    ED_x = 14 : ED_b = iw - 28 - 4 * rollen : ED_Y = 14
+    If rollen : rolle(seite) = ScrollAreaGadget(#PB_Any, 0, 0, iw, ih, iw - 18, 2000, 30, #PB_ScrollArea_BorderLess) : EndIf
     Select seite
       Case 0 : EinstSeiteDarstellung(@k)
       Case 1 : EinstSeiteFenster(@k)
@@ -1120,19 +1137,19 @@ Procedure.i EinstDialog(*e.Einstellungen)
     If seitenH(seite) > hoehenMax : hoehenMax = seitenH(seite) : EndIf
   Next
   panelH = hoehenMax + chrome
-  If GetEnvironmentVariable("SIMPLINC_PB_PROBE_HOEHEN") <> "" : For seite = 0 To #EinstReiterKontext : PrintN("Reiter " + Str(seite) + ": " + Str(seitenH(seite))) : Next : PrintN("Fenster " + Str(16 + panelH + 56)) : EndIf
-  winH = 16 + panelH + 12 + 28 + 16
-  If winH > platz : winH = platz : panelH = winH - 16 - 12 - 28 - 16 : EndIf
+  If GetEnvironmentVariable("SIMPLINC_PB_PROBE_HOEHEN") <> "" : For seite = 0 To #EinstReiterKontext : PrintN("Reiter " + Str(seite) + ": " + Str(seitenH(seite))) : Next : PrintN("Fenster " + Str(oben + panelH + 56) + ", Seite " + Str(iw) + " x " + Str(ih)) : EndIf
+  winH = oben + panelH + 12 + 28 + 16
+  If winH > platz : winH = platz : panelH = winH - oben - 12 - 28 - 16 : EndIf
   ResizeGadget(#EI_Reiter, #PB_Ignore, #PB_Ignore, #PB_Ignore, panelH)
   For seite = 0 To (#EinstReiterKontext + 1) * rollen - 1
     ResizeGadget(rolle(seite), #PB_Ignore, #PB_Ignore, #PB_Ignore, panelH - chrome) : SetGadgetAttribute(rolle(seite), #PB_ScrollArea_InnerHeight, MaxI(seitenH(seite), panelH - chrome - 4))
   Next
   DialogInsBild(#D_Fenster, DialogHaupt, winH)
 
-  ButtonGadget(#EI_Abbrechen, #ED_FensterB - 226, 16 + panelH + 12, 100, 28, "Abbrechen")
-  ButtonGadget(#EI_Speichern, #ED_FensterB - 118, 16 + panelH + 12, 100, 28, "Speichern", #PB_Button_Default)
+  ButtonGadget(#EI_Abbrechen, #ED_FensterB - 226, oben + panelH + 12, 100, 28, "Abbrechen")
+  ButtonGadget(#EI_Speichern, #ED_FensterB - 118, oben + panelH + 12, 100, 28, "Speichern", #PB_Button_Default)
   SetActiveGadget(#EI_Speichern)
-  If EinstStartReiter : SetGadgetState(#EI_Reiter, EinstStartReiter) : If EinstStartReiter = #EinstReiterInternet : SetActiveGadget(#EI_Web1Adresse) : EndIf : EinstStartReiter = 0 : EndIf
+  If EinstStartReiter : EinstReiterZeigen(EinstStartReiter) : If EinstStartReiter = #EinstReiterInternet : SetActiveGadget(#EI_Web1Adresse) : EndIf : EinstStartReiter = 0 : EndIf
   EinstVorschauZeichnen()
 
   ; Ausgangsstand aus den vorbelegten Gadgets lesen (damit Altwerte wie „hell“ nicht als ungespeichert gelten)
@@ -1143,6 +1160,8 @@ Procedure.i EinstDialog(*e.Einstellungen)
   Repeat
     g = DialogWarten()
     Select g
+      Case #EI_Kopf
+        seite = RlEreignis(#EI_Kopf, #D_Fenster) : If seite >= 0 : EinstReiterZeigen(seite) : EndIf
       Case -1, #EI_Abbrechen
         EinstDialogLesen(@k)
         If EinstDialogGeaendert(@startStand, @k)
@@ -1195,7 +1214,7 @@ Procedure.i EinstDialog(*e.Einstellungen)
         CopyStructure(@k, @letzteVorschau, Einstellungen)
         Select g                                                  ; Texte ändern am Hauptfenster nichts: nicht bei jedem Buchstaben alles neu aufbauen
           Case #EI_Absender, #EI_Editor, #EI_EditorWahl, #EI_EditorAuto, #EI_ArgsCodex, #EI_ArgsClaude, #EI_ArgsMuse, #EI_BriefOrdner, #EI_BriefWahl, #EI_BriefStandard, #EI_Web1Name To #EI_KoWerk
-          Default : If EinstLiveHandler : EinstLiveHandler(@k) : EndIf
+          Default : If EinstLiveHandler : EinstLiveHandler(@k) : RlMalen() : EndIf              ; Farbschema kann gewechselt haben
         EndSelect
         SetWindowTitle(#D_Fenster, IIfS(Bool(EinstDialogGeaendert(@startStand, @k)), "SimpliNC PB — Einstellungen (ungespeichert)", "SimpliNC PB — Einstellungen"))
       EndIf

@@ -41,6 +41,8 @@ Enumeration KontextPunkte 3000
   #K_Vorschau
   #K_Umwandeln
   #K_Anpassen
+  #K_Ausfuehrbar
+  #K_ImTerminal
 EndEnumeration
 #K_ZielVerschieben = 3200     ; + Index in KontextZiele()
 #K_ZielKopieren = 3400
@@ -76,15 +78,58 @@ Procedure.s ShellQuote(s.s)
   ProcedureReturn "'" + ReplaceString(s, "'", "'\''") + "'"
 EndProcedure
 
-; Startet Terminal.app oder iTerm2 im Ordner und darin den Agenten (Skripte wörtlich aus dem Original).
-; Der Shell-Befehl geht über eine Datei an osascript – nie in den Skripttext eingebettet (wie Original: argv).
-Procedure AgentTerminalOeffnen(agent.s, ordner.s, argumente.s, terminal.s)
-  Protected exe.s = AgentPfad(agent), befehl.s, skript.s, sDatei.s, bDatei.s, f, i, n, t.s
-  If exe = ""
-    MeldungZeigen(UCase(Left(agent, 1)) + Mid(agent, 2) + " ist nicht installiert.") : ProcedureReturn
-  EndIf
+; Nur für den eigenen Benutzer lesbar, legt nie über etwas Vorhandenes (auch keinen Link)
+Procedure.i KontextTempDatei(pfad.s, text.s)
+  Protected fd = SysAnlegenExklusiv(pfad, $180), *u, ok
+  If fd < 0 : ProcedureReturn #False : EndIf
+  *u = UTF8(text) : ok = SysAllesSchreiben(fd, *u, MemorySize(*u) - 1) : FreeMemory(*u)
+  If SysClose(fd) <> 0 : ok = #False : EndIf
+  ProcedureReturn ok
+EndProcedure
+
+; Führt einen Shell-Befehl in einem neuen Terminalfenster aus; danach bleibt die Shell offen (Skripte wörtlich aus dem Original).
+; Der Befehl geht über eine Datei an osascript – nie in den Skripttext eingebettet (wie Original: argv).
+Procedure TerminalMitBefehl(befehl.s, terminal.s)
+  Protected skript.s, sDatei.s, f, t.s
+  If Not StaTextSicher(befehl) : MeldungZeigen("Nicht ausgeführt: Im Namen der Datei oder des Ordners stehen Steuerzeichen.", 8000) : ProcedureReturn : EndIf
+  If PrgProbe("terminal " + befehl) : ProcedureReturn : EndIf
   If terminal = "iterm2" And FileSize("/Applications/iTerm.app") <> -2 And FileSize(GetHomeDirectory() + "Applications/iTerm.app") <> -2
     MeldungZeigen("iTerm2 nicht gefunden – Terminal wird verwendet.") : terminal = "terminal"
+  EndIf
+  f = ExamineDirectory(#PB_Any, GetTemporaryDirectory(), "simplinc-pb-agent-*")          ; Reste früherer Aufrufe
+  If f
+    While NextDirectoryEntry(f)
+      t = DirectoryEntryName(f)
+      If DirectoryEntryType(f) = #PB_DirectoryEntry_File And Date() - DirectoryEntryDate(f, #PB_Date_Modified) > 300 : DeleteFile(GetTemporaryDirectory() + t) : EndIf
+    Wend
+    FinishDirectory(f)
+  EndIf
+  sDatei = GetTemporaryDirectory() + "simplinc-pb-agent-" + Hex(Random(2147483647)) + Hex(Random(2147483647))
+  CompilerIf #PB_Compiler_OS = #PB_OS_Linux                  ; der Befehl steht in einer Datei, die sich selbst löscht; danach bleibt die Shell offen
+    If KontextTempDatei(sDatei + ".sh", ~"#!/bin/bash\nrm -f \"$0\"\n" + befehl + ~"\nexec bash\n") : LinTerminalMit(sDatei + ".sh") : ProcedureReturn : EndIf
+  CompilerElse
+    If terminal = "iterm2"
+      Restore SkriptITerm2
+    Else
+      Restore SkriptTerminal
+    EndIf
+    Repeat
+      Read.s t
+      If t = "" : Break : EndIf
+      skript + t + #LF$
+    ForEver
+    If KontextTempDatei(sDatei + ".applescript", skript) And KontextTempDatei(sDatei + ".cmd", befehl)
+      RunProgram("/usr/bin/osascript", PfadArg(sDatei + ".applescript") + " " + PfadArg(sDatei + ".cmd"), "") : ProcedureReturn
+    EndIf
+  CompilerEndIf
+  MeldungZeigen("Das Terminal ließ sich nicht öffnen: Zwischendatei nicht anlegbar.", 6000)
+EndProcedure
+
+; Terminal im Ordner und darin der Agent
+Procedure AgentTerminalOeffnen(agent.s, ordner.s, argumente.s, terminal.s)
+  Protected exe.s = AgentPfad(agent), befehl.s, i, n, t.s
+  If exe = ""
+    MeldungZeigen(UCase(Left(agent, 1)) + Mid(agent, 2) + " ist nicht installiert.") : ProcedureReturn
   EndIf
   befehl = "cd " + ShellQuote(ordner) + " && " + ShellQuote(exe)
   argumente = Trim(argumente)
@@ -95,36 +140,12 @@ Procedure AgentTerminalOeffnen(agent.s, ordner.s, argumente.s, terminal.s)
       If t <> "" : befehl + " " + ShellQuote(t) : EndIf
     Next
   EndIf
-  If terminal = "iterm2"
-    Restore SkriptITerm2
-  Else
-    Restore SkriptTerminal
-  EndIf
-  Repeat
-    Read.s t
-    If t = "" : Break : EndIf
-    skript + t + #LF$
-  ForEver
-  f = ExamineDirectory(#PB_Any, GetTemporaryDirectory(), "simplinc-pb-agent-*")          ; Reste früherer Aufrufe
-  If f
-    While NextDirectoryEntry(f)
-      t = DirectoryEntryName(f)
-      If DirectoryEntryType(f) = #PB_DirectoryEntry_File And Date() - DirectoryEntryDate(f, #PB_Date_Modified) > 300 : DeleteFile(GetTemporaryDirectory() + t) : EndIf
-    Wend
-    FinishDirectory(f)
-  EndIf
-  CompilerIf #PB_Compiler_OS = #PB_OS_Linux                  ; der Befehl steht in einer Datei, die sich selbst löscht; danach bleibt die Shell offen
-    sDatei = GetTemporaryDirectory() + "simplinc-pb-agent-" + Str(Random(99999999)) + ".sh"
-    f = CreateFile(#PB_Any, sDatei, #PB_UTF8) : If f = 0 : ProcedureReturn : EndIf
-    WriteString(f, ~"#!/bin/bash\nrm -f \"$0\"\n" + befehl + ~"\nexec bash\n", #PB_UTF8) : CloseFile(f)
-    LinTerminalMit(sDatei)
-    ProcedureReturn
-  CompilerEndIf
-  sDatei = GetTemporaryDirectory() + "simplinc-pb-agent-" + Str(Random(99999999)) + ".applescript"
-  bDatei = sDatei + ".cmd"
-  f = CreateFile(#PB_Any, sDatei, #PB_UTF8) : If f : WriteString(f, skript, #PB_UTF8) : CloseFile(f) : EndIf
-  f = CreateFile(#PB_Any, bDatei, #PB_UTF8) : If f : WriteString(f, befehl, #PB_UTF8) : CloseFile(f) : EndIf
-  RunProgram("/usr/bin/osascript", PfadArg(sDatei) + " " + PfadArg(bDatei), "")
+  TerminalMitBefehl(befehl, terminal)
+EndProcedure
+
+Procedure KontextImTerminal(pfad.s)                           ; ein Skript oder Programm in seinem Ordner ausführen
+  If Not StaTerminal(pfad, StaModus(pfad)) : MeldungZeigen("„" + PfadName(pfad) + "“ lässt sich nicht im Terminal ausführen.") : ProcedureReturn : EndIf
+  TerminalMitBefehl("cd " + ShellQuote(PfadEltern(pfad)) + " && " + ShellQuote(pfad), Einst\Terminal)
 EndProcedure
 
 ; --- Auswahl ---------------------------------------------------------------------------------------------------------
@@ -139,6 +160,21 @@ EndProcedure
 Procedure.i KontextUmwandelbar()
   ForEach KontextQuellen() : If UwArtVon(KontextQuellen()) And Not ArcIst(KontextQuellen()) : ProcedureReturn #True : EndIf : Next
   ProcedureReturn #False
+EndProcedure
+
+; Dateien der Auswahl, für die „Ausführbar“ in Frage kommt (keine Ordner, keine Links). Rückgabe: Anzahl, *alleAn = haben es schon alle?
+Global NewList KontextRechte.s()
+Procedure.i KontextAusfuehrbar(*alleAn.Integer)
+  Protected st.SysStat, lohnt, n
+  ClearList(KontextRechte()) : *alleAn\i = #True
+  ForEach KontextQuellen()
+    If Not SysInfo(KontextQuellen(), @st) Or SysTyp(@st) <> #SYS_S_IFREG : Continue : EndIf
+    AddElement(KontextRechte()) : KontextRechte() = KontextQuellen()
+    If st\Mode & $49 = 0 : *alleAn\i = #False : EndIf
+    n + 1 : If Not lohnt And n <= 50 : lohnt = StaLohnt(KontextQuellen(), st\Mode & $FFF) : EndIf      ; sieht bei Namen ohne Endung in die Datei
+  Next
+  If Not lohnt : ClearList(KontextRechte()) : EndIf
+  ProcedureReturn ListSize(KontextRechte())
 EndProcedure
 
 Procedure KontextZielHinzu(menueBasis.i, text.s, pfad.s)
@@ -207,7 +243,7 @@ EndProcedure
 
 ; Baut das Menü nach der eigenen Reihenfolge (Einstellungen → Rechtsklick)
 Procedure KontextMenueBauen(s.i, zeile.i)
-  Protected imArchiv, *l.Liste = @Seite(s), kurz.s, mixed, n, anzahl, i, aktive = AuftraegeAktiv(), nichts, keinText, nurKop, nurVer, NewList z.MoZeile()
+  Protected imArchiv, *l.Liste = @Seite(s), kurz.s, mixed, n, anzahl, i, aktive = AuftraegeAktiv(), nichts, keinText, nurKop, nurVer, alleAn, NewList z.MoZeile()
   KontextSeite = s
   KontextGeklickt = ""
   If zeile >= 0 And zeile < *l\Anzahl And *l\Zeile(zeile)\Typ <> #Typ_Hoch
@@ -242,6 +278,13 @@ Procedure KontextMenueBauen(s.i, zeile.i)
       Case "info" : KontextPunkt(#K_Info, "Anzeigen / Eigenschaften", Bool(KontextGeklickt = ""))
       Case "bearbeiten" : KontextPunkt(#K_Bearbeiten, "Bearbeiten", keinText)
       Case "umbenennen" : KontextPunkt(#K_Umbenennen, "Umbenennen …", Bool(KontextGeklickt = "" Or imArchiv))
+      Case "ausfuehrbar"
+        n = 0 : If Not imArchiv : n = KontextAusfuehrbar(@alleAn) : EndIf
+        If n : KontextPunkt(#K_Ausfuehrbar, IIfS(Bool(n = 1), "Ausführbar", "Ausführbar (" + Str(n) + " Dateien)")) : SetMenuItemState(#M_Kontext, #K_Ausfuehrbar, alleAn) : EndIf
+      Case "imterminal"
+        If KontextGeklickt <> "" And Not imArchiv
+          If *l\Zeile(zeile)\Typ <> #Typ_Ordner And Not *l\Zeile(zeile)\App And StaTerminal(KontextGeklickt, StaModus(KontextGeklickt)) : KontextPunkt(#K_ImTerminal, "Im Terminal ausführen") : EndIf
+        EndIf
       Case "kopieren", "verschieben"
         If nurKop Or nurVer                                   ; „Nur X …“ steht einmal über beiden
           KontextStrich | 1
@@ -373,7 +416,7 @@ EndProcedure
 Procedure.i KontextEreignis(m.i)
   Protected *l.Liste = @Seite(KontextSeite), NewList q.s(), p.s, z.s
   Select m                                                 ; diese Punkte nehmen die ganze Markierung
-    Case #K_Kopieren, #K_Verschieben, #K_FensterKopieren To #K_FensterKopieren + 2, #K_FensterVerschieben To #K_FensterVerschieben + 2, #K_NeuerOrdnerAuswahl, #K_Loeschen, #K_Umwandeln, #K_AndererOrdnerVerschieben, #K_AndererOrdnerKopieren, #K_ZielVerschieben To #K_ZielVerschieben + 198, #K_ZielKopieren To #K_ZielKopieren + 198
+    Case #K_Kopieren, #K_Verschieben, #K_FensterKopieren To #K_FensterKopieren + 2, #K_FensterVerschieben To #K_FensterVerschieben + 2, #K_NeuerOrdnerAuswahl, #K_Loeschen, #K_Umwandeln, #K_Ausfuehrbar, #K_AndererOrdnerVerschieben, #K_AndererOrdnerKopieren, #K_ZielVerschieben To #K_ZielVerschieben + 198, #K_ZielKopieren To #K_ZielKopieren + 198
       If Not KorbErlaubt(*l) : ProcedureReturn #True : EndIf
   EndSelect
   Select m
@@ -385,6 +428,8 @@ Procedure.i KontextEreignis(m.i)
       If ArcSperre(PfadEltern(KontextGeklickt)) : ProcedureReturn #True : EndIf
       SysTextEditor(KontextGeklickt, Einst\Editor)
     Case #K_Umbenennen : AktionUmbenennen()
+    Case #K_Ausfuehrbar : If ListSize(KontextRechte()) : StaRechteSetzen(KontextRechte(), Bool(Not GetMenuItemState(#M_Kontext, #K_Ausfuehrbar))) : EndIf
+    Case #K_ImTerminal : KontextImTerminal(KontextGeklickt)
     Case #K_NurKopieren, #K_NurVerschieben
       If ZielFragen(m, "„" + PfadName(KontextGeklickt) + "“ " + IIfS(Bool(m = #K_NurVerschieben), "verschieben nach ", "kopieren nach "), KontextSeite) : ProcedureReturn #True : EndIf
       AddElement(q()) : q() = KontextGeklickt

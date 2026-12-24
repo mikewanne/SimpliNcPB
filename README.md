@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Kleiner, schnell startender Zweispalten-Dateimanager in PureBasic 6.50 (C-Backend)</strong><br>
-  <em>Zwei oder drei Dateifenster · Vorschau mit PDF-Zoom · Suche · Briefe · Umwandeln · Ordner vergleichen und sichern · Aufräumen · 4,5 MB groß</em>
+  <em>Zwei oder drei Dateifenster · Vorschau mit PDF-Zoom · Suche · Briefe · Umwandeln · Ordner vergleichen und sichern · Aufräumen · 4,6 MB groß</em>
 </p>
 
 <p align="center">
@@ -22,7 +22,7 @@
 
 ## Das Wichtigste auf einen Blick
 
-- 👀 **Vorschau mit der Leertaste:** Bilder, PDF, Text, Hex, Archive und Ordner – mit Zoom, Drucken und auf Wunsch im eigenen Fenster.
+- 👀 **Vorschau mit Leertaste oder Doppelklick:** Bilder, PDF, Text, formatiertes Markdown, Hex, Archive und Ordner – mit Zoom, Drucken und auf Wunsch im eigenen Fenster.
 - 📦 **Archive wie Ordner öffnen:** `Enter` auf ZIP, 7z oder TAR, hineinschauen, einzelne Dateien herauskopieren.
 - 🪟 **Zwei Dateifenster nebeneinander oder bis zu drei untereinander**; passt sich Hochkant-Monitoren an.
 - 🛡️ **Sicher kopieren:** nichts wird still überschrieben, beim Verschieben auf ein anderes Laufwerk wird zurückgelesen und verglichen.
@@ -34,20 +34,20 @@
 - 💾 **Ordner sichern:** ein Job packt einen oder mehrere Ordner als ZIP mit Datum an einen anderen Ort, höchstens drei Stände je Ordner. Kein Ersatz für ein Backup.
 - 🌿 **Git-Stand** in der Fußzeile, 🎨 **fünf Farbschemata** plus System-Automatik, eigene Knöpfe und Symbole.
 - 🚀 **Schneller Start:** Das Fenster ist im Mittel nach 0,25 s da, bei der Python-Version nach 0,49 s.
-- 🪶 **4,5 MB auf der Platte, 4 Dateien, keine mitgelieferten Bibliotheken.** Der Arbeitsspeicher ist nicht kleiner als bei der Python-Version (siehe unten).
+- 🪶 **4,6 MB auf der Platte, 4 Dateien, keine mitgelieferten Bibliotheken.** Der Arbeitsspeicher ist nicht kleiner als bei der Python-Version (siehe unten).
 
-> **Stand 1.4.0:** läuft auf macOS mit Apple Silicon. Unter Linux gibt es eine erste Fassung: Sie übersetzt auf Zorin OS 18.2 (x86_64) und besteht dort alle Tests, ist im Alltag aber noch wenig erprobt. Das fertige Linux-Paket unter [Releases](https://github.com/mikewanne/SimpliNcPB/releases) ist noch **Version 0.5.7**; die Werkzeuge ab 0.6 gibt es bisher nur im Quelltext.
+> **Stand 1.4.2:** läuft auf macOS mit Apple Silicon. Unter Linux gibt es eine erste Fassung: Sie übersetzt auf Zorin OS 18.2 (x86_64) und besteht dort alle Tests, ist im Alltag aber noch wenig erprobt. Das fertige Linux-Paket unter [Releases](https://github.com/mikewanne/SimpliNcPB/releases) ist noch **Version 0.5.7**; die Werkzeuge ab 0.6 gibt es bisher nur im Quelltext.
 
 ---
 
 ## Vergleich mit der Python-Version
 
-**SimpliNC PB** ist der native Nachbau des in Python/PySide6 geschriebenen Dateimanagers **SimpliNC**. Beide Apps wurden am 22.12.2026 auf demselben Mac gemessen (Apple Silicon, macOS 27; SimpliNC PB 0.5.2 gegen SimpliNC 0.5.38; App-Größe: 1.4.0):
+**SimpliNC PB** ist der native Nachbau des in Python/PySide6 geschriebenen Dateimanagers **SimpliNC**. Beide Apps wurden am 22.12.2026 auf demselben Mac gemessen (Apple Silicon, macOS 27; SimpliNC PB 0.5.2 gegen SimpliNC 0.5.38; App-Größe: 1.4.2):
 
 | | PureBasic (`SimpliNC PB`) | Python / PySide6 (`SimpliNC`) | Ergebnis |
 |---|---:|---:|---|
 | **Start bis sichtbares Fenster** (Median aus 9 Starts) | **0,25 s** (0,22–0,41) | 0,49 s (0,48–0,57) | **etwa doppelt so schnell** |
-| **Größe der App** | **4,5 MB** | 101,5 MB | **rund 23× kleiner** |
+| **Größe der App** | **4,6 MB** | 101,5 MB | **rund 22× kleiner** |
 | **Dateien in der App** | **4** | 251 | weniger |
 | **Arbeitsspeicher nach gut 20 s** (4 Starts) | 115–126 MB | 118–150 MB | **etwa gleich** |
 | **Arbeitsspeicher, Spitze kurz nach dem Start** | rund 250 MB | 119–151 MB | **Python ist besser** |
@@ -55,7 +55,7 @@
 **Was die Zahlen nicht sagen:**
 
 - **Klein heißt hier: klein auf der Platte.** Schon ein leeres PureBasic-Fenster dieser Größe belegt auf demselben Mac 63 MB Arbeitsspeicher, mit einer fenstergroßen Zeichenfläche 107 MB. Ein Terminal-Programm wie der Midnight Commander kommt mit wenigen MB aus.
-- **Mehr Funktionen, gleiches Tempo:** 0.5.7 und 1.4.0 am 23.12.2026 abwechselnd gemessen (`./tests/tempo_start.sh`, Median aus 9 Starts, Mac nebenbei ausgelastet): Start 226 gegen 244 ms, Arbeitsspeicher in Ruhe 126 gegen 124 MB, App 3,6 gegen 4,5 MB. Bei offenem Brief, großer Suche oder beim Umwandeln ist der Speicherbedarf höher; das ist nicht gemessen.
+- **Mehr Funktionen, gleiches Tempo:** 0.5.7 und 1.4.2 am 23.12.2026 abwechselnd gemessen (`./tests/tempo_start.sh`, Median aus 9 Starts): Start 175 gegen 177 ms, Arbeitsspeicher in Ruhe 89 gegen 87 MB, App 3,6 gegen 4,6 MB. Bei offenem Brief, großer Suche oder beim Umwandeln ist der Speicherbedarf höher; das ist nicht gemessen.
 - **Eine offene Internetseite kostet so viel wie in jedem Browser:** große Nachrichtenseiten 300 bis 450 MB (macOS), fast alles in eigenen Prozessen von WebKit. Schließt man die Seite, sind nach gut einer Sekunde alle diese Prozesse beendet, auf beiden Systemen nachgezählt. Frühere Seiten bleiben nicht im Speicher, „Zurück“ lädt neu. Wer keine Seite öffnet, zahlt nichts.
 - **Beim Benutzen schwankt der Arbeitsspeicher:** Zeichnet die App ihr Fenster neu, steigt er für einige Sekunden auf 200 MB und mehr und fällt dann wieder auf den Ruhewert.
 - **Gemessen wurden wiederholte Starts** mit gleichen Ordnern und gleicher Fenstergröße (1280 × 792). Der erste Start nach einem Neustart des Macs dauert länger und wurde nicht gemessen.
@@ -85,6 +85,8 @@ Die **Leertaste** (oder `F3`) zeigt die Datei unter dem Cursor: Bilder, PDF, Tex
 - **Vergrößern:** Knöpfe `−` / `+`, `Einpassen` und `Breite`, zwei Finger auf dem Trackpad spreizen, `Cmd` + Mausrad oder die Tasten `+` `−` `0`. PDF-Seiten werden dabei neu und scharf gezeichnet.
 - **Eigenes Fenster:** ein Klick auf den gleichnamigen Knopf, zurück mit „Einrasten“. Dieselbe Wahl steht unter *Einstellungen → Fenster → Dateivorschau*.
 - **Öffnen, als Kopie speichern, drucken** direkt aus der Vorschau.
+- **Markdown formatiert:** Überschriften, Listen, Tabellen, Code und anklickbare Links; der Knopf „Quelltext“ schaltet um. Bilder in der Datei erscheinen als Link, nicht als Bild.
+- **Doppelklick:** Text, Markdown, Bilder und PDF öffnen hier, Programme starten, Word, Musik und Filme gehen an ihr Programm. Skripte werden immer nur angezeigt. Abschaltbar unter *Einstellungen → Fenster*.
 
 ![SimpliNC PB Vorschau eines PDF](docs/screenshots/simplinc-pb-vorschau.png)
 
@@ -137,7 +139,7 @@ Neben **Dunkel** (oben) und **System (hell/dunkel automatisch)** bringt SimpliNC
 
 PureBasic gibt es für macOS, Linux und Windows. Von selbst läuft diese App dort aber nicht: Vieles ist direkt für macOS geschrieben und muss je System ersetzt werden.
 
-**SimpliNC PB** ist dafür in Schichten getrennt. **Stand 1.4.0: erste Linux-Fassung.** Sie übersetzt auf Zorin OS 18.2 (x86_64, GTK 3) und besteht dort alle 477 Tests und den GUI-Selbsttest auf einem unsichtbaren Bildschirm. Im Alltag ist sie noch wenig erprobt; gedruckt wurde unter Linux noch nie, und die Zwei-Finger-Gesten sind nur für den Mac gebaut. Einrichten: fertiges Paket aus den [Releases](https://github.com/mikewanne/SimpliNcPB/releases) entpacken und `./linux_installieren.sh` starten (ab Ubuntu 24.04 / Zorin OS 18). Aus dem Quelltext geht es mit demselben Skript und PureBasic 6.50. Zu Windows gibt es keine Vorbereitung.
+**SimpliNC PB** ist dafür in Schichten getrennt. **Stand 1.4.2: erste Linux-Fassung.** Sie übersetzt auf Zorin OS 18.2 (x86_64, GTK 3) und besteht dort alle 505 Tests und den GUI-Selbsttest auf einem unsichtbaren Bildschirm. Im Alltag ist sie noch wenig erprobt; gedruckt wurde unter Linux noch nie, und die Zwei-Finger-Gesten sind nur für den Mac gebaut. Einrichten: fertiges Paket aus den [Releases](https://github.com/mikewanne/SimpliNcPB/releases) entpacken und `./linux_installieren.sh` starten (ab Ubuntu 24.04 / Zorin OS 18). Aus dem Quelltext geht es mit demselben Skript und PureBasic 6.50. Zu Windows gibt es keine Vorbereitung.
 
 | Schicht | Ordner | Stand |
 |---|---|---|
@@ -162,6 +164,7 @@ PureBasic gibt es für macOS, Linux und Windows. Von selbst läuft diese App dor
 - **Optimierer** (neu, im Alltag noch kaum erprobt), zwei Seiten:
   - **Aufräumen:** zeigt alte Protokolle, Zwischenspeicher, temporäre Dateien, geladene Systemaktualisierungen, Reste entfernter Programme und den Papierkorb mit Größe. Angehakt ist ab Werk nur Unproblematisches, älter als 30 Tage (einstellbar); die Auswahl merkt sich die App. Nichts läuft von selbst. Dateien wandern gesammelt in den Papierkorb und lassen sich mit „Zurücklegen“ wieder an ihren Platz bringen; frei wird der Platz erst mit dem Leeren. **Endgültig** sind nur das Leeren des Papierkorbs und, unter Linux, Paket-Zwischenspeicher und Systemprotokoll; davor wird extra gefragt. Browser, Cloud-Ordner, Mail, Kennwörter und Downloads fasst er nicht an. Auf einem gepflegten Mac findet er oft wenig; das meiste liegt in den Zwischenspeichern von Entwickler-Werkzeugen, und die sind nicht angehakt.
   - **Programme:** deinstalliert nur das Programm, Einstellungen und Daten bleiben. macOS: in den Papierkorb. Linux: apt, Flatpak, Snap; vorher steht da, was sonst noch mitginge. Snap löscht die Daten mit, davor wird gewarnt.
+- **Skripte ausführbar machen:** Rechtsklick → „Ausführbar“ (auch für mehrere Dateien), danach „Im Terminal ausführen“.
 - **Rechtsklick-Menü nach Wunsch:** Einträge abwählen und in eine eigene Reihenfolge ziehen (Einstellungen, Reiter „Rechtsklick“).
 - **Internet-Schnellwahl:** bis zu drei Seiten, Name und Adresse stellst du selbst ein (Einstellungen, Reiter „Internet“). Die Seite steht über den Dateifenstern oder in einem eigenen Fenster; beim Wechsel lädt sie nicht neu. Zurück, Vor, Neu laden, „Im Browser“. Bewusst kein Browser: keine Tabs, keine Adresszeile, kein Herunterladen oder Hochladen, kein Drucken, keine Kamera, kein Mikrofon, keine gespeicherten Kennwörter. Cookies bleiben und lassen sich löschen. Auf Wunsch (ab Werk aus) klickt die App Cookie-Hinweise selbst weg, und zwar auf „Akzeptieren“: Damit stimmt man auch Werbung und Tracking zu. Am 23.12.2026 klappte das auf sechs von sechs ausprobierten Nachrichtenseiten; überall klappt es sicher nicht. Solange eine Seite die Dateien verdeckt, sind alle Dateiaktionen gesperrt. Unter Linux braucht es die Pakete `libwebkit2gtk-4.1-0` und `bubblewrap`; ohne Abschottung bleibt die Seite zu, der Rest der App läuft normal.
 - **Briefe:** Beim Schreiben steht die Liste der Briefe anstelle der Laufwerke in der Seitenleiste; der ganze Bereich lässt sich als eigenes Fenster abkoppeln und wieder einrasten. Drei Schriften, vier Größen, links- oder rechtsbündig, Tabulatoren, Zwischensicherung. Die TXT-Datei bleibt reiner Text, das Aussehen steht in einer kleinen Datei daneben. Kein Ersatz für eine Textverarbeitung: keine Bilder, keine Tabellen, kein Fettdruck. Unter Linux gibt es im Textfeld kein „Rückgängig“. Geschrieben wird auf einem Blatt in den Maßen von DIN A4 mit den Rändern des Ausdrucks; auf dem Mac bricht der Text an denselben Stellen um wie im Druck, unter Linux kann ein Wort an der Kante verrutschen. Absender und Anschrift setzt erst „Ansehen“ an ihren Platz.

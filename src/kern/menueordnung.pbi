@@ -10,7 +10,8 @@ EndStructure
 
 DataSection
   MoPunkte:
-  Data.s "oeffnen", "Öffnen", "vorschau", "Vorschau", "info", "Anzeigen / Eigenschaften", "bearbeiten", "Bearbeiten", "umbenennen", "Umbenennen", "-1", ""
+  Data.s "oeffnen", "Öffnen", "vorschau", "Vorschau", "info", "Anzeigen / Eigenschaften", "bearbeiten", "Bearbeiten", "umbenennen", "Umbenennen"
+  Data.s "ausfuehrbar", "Ausführbar (bei Skripten und Programmen)", "imterminal", "Im Terminal ausführen (bei Skripten)", "-1", ""
   Data.s "kopieren", "Kopieren", "verschieben", "Verschieben", "zielverschieben", "Verschieben nach ›", "zielkopieren", "Kopieren nach ›"
   Data.s "umwandeln", "Umwandeln (bei Bildern und Videos)", "auswahlordner", "Neuer Ordner mit Auswahl", "rueckgaengig", "Rückgängig (nach dem Verschieben)", "-2", ""
   Data.s "loeschen", "Löschen", "-3", "", "pfad", "Pfad kopieren", "imordner", "In seinem Ordner zeigen (in der Suche)", "-4", ""

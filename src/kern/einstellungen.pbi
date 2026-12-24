@@ -106,6 +106,8 @@ Structure Einstellungen
   VorschauB.i
   VorschauH.i
   VorschauFenster.i         ; 0 = über alle Dateifenster, 1 = eigenes Fenster, 2 = an der Stelle eines Dateifensters
+  DoppelklickZeigen.i       ; Doppelklick zeigt Texte, Bilder und PDF in der Vorschau, statt sie im Standardprogramm zu öffnen
+  MarkdownRoh.i             ; Vorschau zeigt Markdown als Quelltext statt formatiert
   ArchivWieOrdner.i         ; Enter auf ZIP, 7z, TAR zeigt den Inhalt wie einen Ordner
   GitAnzeige.i              ; Git-Stand in der Fußzeile
   OrdnerGroessen.i          ; Ordnergrößen im Hintergrund zählen
@@ -207,6 +209,7 @@ Procedure EinstStandard(*e.Einstellungen)
   *e\BriefSchrift = "sans" : *e\BriefGroesse = 11 : *e\BriefTab = 20
   *e\OrdnerGroessen = #False
   *e\ArchivWieOrdner = #True
+  *e\DoppelklickZeigen = #True
 EndProcedure
 
 ; Ordner der Einstellungen (mit abschließendem /), wird bei Bedarf angelegt.

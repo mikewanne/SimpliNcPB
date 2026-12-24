@@ -11,13 +11,16 @@ EnableExplicit
 #G_VCanvas = 650
 #Ereignis_Vorschau = #PB_Event_FirstCustomValue + 50
 #Ereignis_VorschauKopie = #PB_Event_FirstCustomValue + 51
-; Knöpfe: 0–4 im Kopf, 5–8 im Fuß (nur bei Bild und PDF)
+; Knöpfe: bis #VsK_Zu im Kopf (in dieser Reihenfolge), danach im Fuß (nur bei Bild und PDF)
 Enumeration
-  #VsK_Oeffnen
+  #VsK_Zurueck                       ; nach einem Link in eine andere Datei
+  #VsK_Roh                           ; Markdown: Quelltext ↔ formatiert
+  #VsK_Fenster                       ; eigenes Fenster ↔ Hauptfenster
+  #VsK_Oeffnen                       ; im zugehörigen Programm
+  #VsK_Andere
   #VsK_Speichern
   #VsK_Drucken
   #VsK_Zu
-  #VsK_Fenster                       ; eigenes Fenster ↔ Hauptfenster
   #VsK_Kleiner
   #VsK_Groesser
   #VsK_Einpassen
@@ -47,6 +50,11 @@ Structure VsAuftrag
   Text.s
   Kodierung.s
   Fehler.s
+  *Md.MdDokument                     ; zerlegtes Markdown, geht an die Vorschau über
+EndStructure
+Structure VsHalt
+  Pfad.s
+  Y.i
 EndStructure
 
 Structure VsZeile
@@ -73,6 +81,8 @@ Global VsZieh.i, VsZiehX.i, VsZiehY.i
 Global VsModus.i                                          ; Art, in der die offene Vorschau gerade steht (0/1/2)
 Global VsEigen.i                                          ; #True = eigenes Fenster, sonst im Hauptfenster
 Global VsFest.i, VsFestListe.s                            ; über „Öffnen“ geladen: gilt, bis der Listencursor weitergeht
+Global *VsMd.MdDokument, VsLinkHover.s, VsLinkUnten.s     ; Markdown: zerlegt (0 = keins); Link unter der Maus und beim Drücken
+Global NewList VsVerlauf.VsHalt(), VsSprung.s, VsSprungY.i = -1      ; über Links verlassene Dateien; Stelle nach dem Laden
 Global VsKopien.i                                         ; laufende „Speichern unter“
 Global VsFlX.i, VsFlY.i                                   ; linke obere Ecke der Inhaltsfläche in Pixeln
 Global VsOrtVorher.i                                      ; Art vor dem Wechsel ins eigene Fenster (0 oder 2)
@@ -111,11 +121,25 @@ EndProcedure
 
 Procedure.s VsKnopfName(i.i)
   If i = #VsK_Fenster And VsEigen : ProcedureReturn "Einrasten" : EndIf
-  ProcedureReturn StringField("Öffnen …|Speichern …|Drucken …|✕|Eigenes Fenster|−|+|Einpassen|Breite", i + 1, "|")
+  If i = #VsK_Roh And Einst\MarkdownRoh : ProcedureReturn "Formatiert" : EndIf
+  ProcedureReturn StringField("Zurück|Quelltext|Eigenes Fenster|Öffnen|Andere Datei …|Speichern …|Drucken …|✕|−|+|Einpassen|Breite", i + 1, "|")
+EndProcedure
+
+Procedure.i VsKnopfDa(i.i)
+  Select i
+    Case #VsK_Zurueck : ProcedureReturn Bool(ListSize(VsVerlauf()) > 0)
+    Case #VsK_Roh : ProcedureReturn Bool(*VsMd <> 0)
+  EndSelect
+  ProcedureReturn #True
+EndProcedure
+
+Procedure.i VsFormatiert()                                ; steht gerade formatiertes Markdown da?
+  ProcedureReturn Bool(VsFertig And *VsMd <> 0 And Einst\MarkdownRoh = 0)
 EndProcedure
 
 Procedure.i VsKnopfAn(i.i)
   Select i
+    Case #VsK_Oeffnen : ProcedureReturn Bool(VsPfad <> "" And VsTyp <> #Typ_Ordner)
     Case #VsK_Speichern : ProcedureReturn Bool(VsPfad <> "" And VsTyp <> #Typ_Ordner And VsFertig And VsArt <> #Vor_Nichts And VsArt <> #Vor_Ordner And VsArt <> #Vor_Cloud)
     Case #VsK_Drucken : ProcedureReturn Bool(VsPfad <> "" And VsFertig And (VsBild <> 0 Or VsText <> ""))
     Case #VsK_Kleiner : ProcedureReturn Bool(VsBild <> 0 And VsZoom > #Vs_ZoomMin)
@@ -202,6 +226,10 @@ Procedure VsThread(*a.VsAuftrag)
         *a\Text = ReplaceString(VorTextLaden(*a\Pfad, #Vs_MaxText, @*a\Gekuerzt, @kod), Chr(9), "    ")
         *a\Kodierung = kod\s
         If kod\s = "" : f\s = "Die Datei lässt sich nicht lesen." : ElseIf *a\Text = "" : f\s = "Die Datei ist leer." : EndIf
+        If FindString("|md|markdown|mdown|mkd|", "|" + LCase(GetExtensionPart(*a\Pfad)) + "|") And *a\Text <> ""
+          *a\Md = AllocateStructure(MdDokument)
+          If *a\Md : MdLesen(*a\Text, *a\Md) : If ListSize(*a\Md\Bloecke()) = 0 : FreeStructure(*a\Md) : *a\Md = 0 : EndIf : EndIf
+        EndIf
       Case #Vor_Hex
         *a\Text = VorHexLaden(*a\Pfad, 65536)
         If *a\Text = "" : f\s = "Die Datei lässt sich nicht lesen." : EndIf
@@ -210,9 +238,9 @@ Procedure VsThread(*a.VsAuftrag)
       Case #Vor_Ordner
         *a\Text = VsOrdnerListe(*a\Pfad, @f)
       Case #Vor_Medien
-        f\s = "Ton und Video werden hier nicht abgespielt." + #LF$ + "Enter öffnet die Datei im Standardprogramm."
+        f\s = "Ton und Video werden hier nicht abgespielt." + #LF$ + "„Öffnen“ oben startet das Programm dafür."
       Case #Vor_Cloud
-        f\s = "Die Datei liegt nur in der Cloud." + #LF$ + "Enter lädt und öffnet sie."
+        f\s = "Die Datei liegt nur in der Cloud." + #LF$ + "„Öffnen“ oben lädt und öffnet sie."
       Default
         f\s = "Für diesen Eintrag gibt es keine Vorschau."
     EndSelect
@@ -223,6 +251,7 @@ Procedure VsThread(*a.VsAuftrag)
   CompilerEndIf
   If LeserHalt
     If *a\Bild : FreeImage(*a\Bild) : EndIf
+    If *a\Md : FreeStructure(*a\Md) : EndIf
     FreeStructure(*a)
   Else
     PostEvent(#Ereignis_Vorschau, LeserFenster, 0, 0, *a)
@@ -260,8 +289,15 @@ Procedure VsStarten()
   EndIf
 EndProcedure
 
+Procedure VsLinkVergessen()                               ; Inhalt wechselt unter der Maus: Hand-Zeiger zurücknehmen
+  If VsLinkHover <> "" And IsGadget(#G_VCanvas) : SetGadgetAttribute(#G_VCanvas, #PB_Canvas_Cursor, #PB_Cursor_Default) : EndIf
+  VsLinkHover = "" : VsLinkUnten = ""
+EndProcedure
+
 Procedure VsInhaltWeg()
   If VsBild : FreeImage(VsBild) : VsBild = 0 : EndIf
+  If *VsMd : MzVergessen() : FreeStructure(*VsMd) : *VsMd = 0 : EndIf
+  VsLinkVergessen()
   VsText = "" : VsFehler = "" : VsKodierung = "" : VsGekuerzt = #False : VsArt = #Vor_Nichts
   VsOrigB = 0 : VsOrigH = 0 : VsZeilenZahl = 0 : VsUmbruch = -1 : VsRohZeilen = 0 : VsInhaltB = 0 : VsInhaltH = 0
 EndProcedure
@@ -272,14 +308,19 @@ Procedure VsErgebnis(*a.VsAuftrag)
   VsLaufend - 1
   If *a\Nr <> VsNr Or Not VsOffen()
     If *a\Bild : FreeImage(*a\Bild) : EndIf
+    If *a\Md : FreeStructure(*a\Md) : EndIf
   Else
     VsInhaltWeg()
     VsArt = *a\Art : VsBild = *a\Bild : VsText = *a\Text : VsFehler = *a\Fehler : VsKodierung = *a\Kodierung
     VsGekuerzt = *a\Gekuerzt : VsSeiten = *a\Seiten : VsOrigB = *a\OrigB : VsOrigH = *a\OrigH
     If VsBild And (VsArt = #Vor_Pdf Or VsOrigB <= 0 Or VsOrigH <= 0) : VsOrigB = ImageWidth(VsBild) : VsOrigH = ImageHeight(VsBild) : EndIf
     VsEcht = *a\Pfad
+    *VsMd = *a\Md : If *VsMd : MzSchriftenLaden() : EndIf
     VsFertig = #True : VsLeer = #False
     VsZeichnen()
+    If VsSprung <> "" And *VsMd : VsSprungY = MzMarkeY(VsSprung) : EndIf      ; erst nach dem Umbruch bekannt
+    If VsSprungY > 0 : VsY = VsSprungY : VsZeichnen() : EndIf
+    VsSprung = "" : VsSprungY = -1
   EndIf
   FreeStructure(*a)
   VsStarten()
@@ -329,7 +370,7 @@ Procedure.s VsArtName()
   Select VsArt
     Case #Vor_Bild : ProcedureReturn "Bild"
     Case #Vor_Pdf : ProcedureReturn "PDF"
-    Case #Vor_Text : ProcedureReturn "Text"
+    Case #Vor_Text : ProcedureReturn IIfS(Bool(*VsMd <> 0), "Markdown", "Text")
     Case #Vor_Hex : ProcedureReturn "Binärdatei"
     Case #Vor_Archiv : ProcedureReturn "Archiv"
     Case #Vor_Ordner : ProcedureReturn "Ordner"
@@ -360,6 +401,7 @@ EndProcedure
 ; Ein Knopf (Schrift und Zeichenmodus sind gesetzt); Lage merken für die Maus
 Procedure VsKnopfMalen(i.i, x.i, y.i, grund.i)
   Protected f, an = VsKnopfAn(i)
+  If VsKnopfB(i) = 0 : VsKnopfX(i) = -1 : ProcedureReturn : EndIf
   VsKnopfX(i) = x : VsKnopfY(i) = y
   RoundBox(x, y, VsKnopfB(i), VsKnopfH, Int(5 * VsS), Int(5 * VsS), IIfI(Bool(i = VsKnopfHover And an), Farbe\Cursor, ThemaMischen(grund, Farbe\Text, 0.12)))
   f = IIfI(Bool(i = VsKnopfHover), Farbe\CursorText, Farbe\Text)
@@ -367,8 +409,17 @@ Procedure VsKnopfMalen(i.i, x.i, y.i, grund.i)
   DrawText(x + (VsKnopfB(i) - TextWidth(VsKnopfName(i))) / 2, y + Int(3 * VsS), VsKnopfName(i), f)
 EndProcedure
 
+Procedure.s VsLinkText(ziel.s)                            ; ganze Adresse zeigen, bevor man klickt
+  Select MdZielArt(ziel)
+    Case #MdZ_Netz : ProcedureReturn "Im Browser öffnen: " + ziel
+    Case #MdZ_Marke : ProcedureReturn "Springt zu: " + ziel
+    Case #MdZ_Datei : ProcedureReturn "Zeigen: " + URLDecoder(ziel, #PB_UTF8)
+  EndSelect
+  ProcedureReturn "Wird nicht geöffnet: " + ziel
+EndProcedure
+
 Procedure VsZeichnen()
-  Protected luecke, rest, prozentB, k, knY, knB, reihe, w, h, kopf, fuss, rand, zb, i, y, x, nrB, spalten, f.d, t.s, n, m, bh, rb
+  Protected luecke, rest, prozentB, knY, knB, reihe, w, h, kopf, fuss, rand, zb, i, y, x, nrB, spalten, f.d, t.s, n, m, bh, rb
   If Not VsOffen() : ProcedureReturn : EndIf
   If Not StartDrawing(CanvasOutput(#G_VCanvas)) : ProcedureReturn : EndIf
   w = OutputWidth() : h = OutputHeight()
@@ -377,14 +428,15 @@ Procedure VsZeichnen()
   DrawingFont(SchriftKlein\Id) : n = TextHeight("Äg") : fuss = n + Int(14 * VsS)
   luecke = Int(5 * VsS) : VsKnopfH = n + Int(6 * VsS)
   For i = 0 To #VsK_Breite
+    VsKnopfB(i) = 0 : If Not VsKnopfDa(i) : Continue : EndIf
     VsKnopfB(i) = TextWidth(VsKnopfName(i)) + Int(14 * VsS)
-    If i <= #VsK_Fenster : knB + VsKnopfB(i) + luecke : EndIf
+    If i <= #VsK_Zu : knB + VsKnopfB(i) + luecke : EndIf
   Next
   prozentB = TextWidth("0000 %")
-  If w - knB - 2 * rand < 200 * VsS                                 ; schmal: Knöpfe unter dem Namen, bei Bedarf in mehreren Reihen
+  If w - knB - 2 * rand < 290 * VsS                                 ; schmal: Knöpfe unter dem Namen, bei Bedarf in mehreren Reihen
     reihe = 1 : x = rand
-    For k = 0 To #VsK_Fenster
-      i = (k + #VsK_Fenster) % (#VsK_Fenster + 1)
+    For i = 0 To #VsK_Zu
+      If VsKnopfB(i) = 0 : Continue : EndIf
       If x > rand And x + VsKnopfB(i) > w - rand : reihe + 1 : x = rand : EndIf
       x + VsKnopfB(i) + luecke
     Next
@@ -404,6 +456,12 @@ Procedure VsZeichnen()
     VsGrenzen()
     x = rand + MaxI(0, (VsFlB - VsInhaltB) / 2) - VsX : y = kopf + rand + MaxI(0, (VsFlH - VsInhaltH) / 2) - VsY
     DrawImage(ImageID(VsBild), x, y, VsInhaltB, VsInhaltH)
+  ElseIf VsFormatiert()
+    VsInhaltB = 0 : VsInhaltH = MzSatz(*VsMd, VsFlB, VsS) : VsZeileH = MzHoehe(#MzF_Normal)
+    VsGrenzen()
+    ClipOutput(0, kopf, w, MaxI(1, h - kopf - fuss))
+    MzMalen(rand, kopf + rand - VsY, kopf, h - fuss)
+    UnclipOutput()
   ElseIf VsFertig And VsText <> ""
     DrawingFont(VsMono\Id)
     VsZeileH = TextHeight("Äg") + Int(2 * VsS) : zb = MaxI(1, TextWidth("0000000000")) 
@@ -454,8 +512,8 @@ Procedure VsZeichnen()
   DrawingFont(SchriftKlein\Id)
   DrawText(rand, Int(7 * VsS) + m, VsKurz(VsInfo(), w - 2 * rand - IIfI(reihe, 0, knB)), Farbe\TextGedimmt)
   x = IIfI(reihe, rand, w - rand - knB + luecke)
-  For k = 0 To #VsK_Fenster                                         ; „Eigenes Fenster“ steht vorn, ✕ ganz rechts
-    i = (k + #VsK_Fenster) % (#VsK_Fenster + 1)
+  For i = 0 To #VsK_Zu                                              ; ✕ ganz rechts
+    If VsKnopfB(i) = 0 : VsKnopfX(i) = -1 : Continue : EndIf
     If reihe And x > rand And x + VsKnopfB(i) > w - rand : x = rand : knY + VsKnopfH + luecke : EndIf
     VsKnopfMalen(i, x, knY, Farbe\PfadAktiv)
     x + VsKnopfB(i) + luecke
@@ -477,7 +535,9 @@ Procedure VsZeichnen()
   t = "↑ ↓ Datei"
   If VsText <> "" And VsInhaltH > VsFlH : t + "   ·   Bild ↑ ↓ rollen" : EndIf
   If VsArt = #Vor_Pdf And VsSeiten > 1 : t + "   ·   ← → Seite" : EndIf
+  If ListSize(VsVerlauf()) : t + "   ·   ← zurück" : EndIf
   t + "   ·   Leertaste schließt"
+  If VsLinkHover <> "" : t = VsLinkText(VsLinkHover) : EndIf
   If rest > 90 * VsS : DrawText(rand, h - fuss + Int(7 * VsS), VsKurz(t, rest), Farbe\TextGedimmt) : EndIf
   If Not VsEigen                                                    ; Rahmen wie bei den Dateifenstern
     DrawingMode(#PB_2DDrawing_Outlined)
@@ -507,6 +567,7 @@ Procedure VsFolgen()
   EndIf
   If pfad <> "" : schluessel = pfad + Chr(9) + Str(*e\Groesse) + Chr(9) + Str(*e\Datum) : EndIf
   If schluessel = VsSchluessel And (VsFertig Or VsLeer Or VsSeit) : ProcedureReturn : EndIf
+  ClearList(VsVerlauf()) : VsSprung = "" : VsSprungY = -1
   If pfad <> VsPfad : VsSeite = 1 : VsZoom = 1.0 : VsX = 0 : VsY = 0 : EndIf      ; nur neu gespeichert: Stelle behalten
   VsSchluessel = schluessel : VsPfad = pfad
   VsFertig = #False : VsLeer = #False : VsSeit = ElapsedMilliseconds()
@@ -564,7 +625,7 @@ Procedure VsSchliessen()
     UnbindGadgetEvent(#G_VCanvas, @VsMausGebunden(), #PB_EventType_MouseMove)
     FreeGadget(#G_VCanvas)
   EndIf
-  VsNr + 1 : VsWunsch = #False : VsZieh = #False
+  VsNr + 1 : VsWunsch = #False : VsZieh = #False : ClearList(VsVerlauf()) : VsSprung = "" : VsSprungY = -1
   VsInhaltWeg() : VsSchluessel = "" : VsPfad = "" : VsName = "" : VsFertig = #False : VsLeer = #False : VsSeit = 0 : VsFest = #False
   If Not VsEigen : VsPlatz = -1 : Anordnen() : EndIf               ; die Dateifenster kommen zurück
   If Not DialogOffen : SetActiveWindow(#Fenster) : FokusListe() : EndIf
@@ -611,6 +672,14 @@ Procedure VsBlaettern(schritt.i)
   VsWuenschen()
 EndProcedure
 
+Declare VsDateiZeigen(pfad.s)
+Procedure VsZurueck()                                     ; zur Datei, aus der ein Link hierher führte
+  Protected p.s, y
+  If LastElement(VsVerlauf()) = 0 : ProcedureReturn : EndIf
+  p = VsVerlauf()\Pfad : y = VsVerlauf()\Y : DeleteElement(VsVerlauf())
+  VsDateiZeigen(p) : VsSprungY = y
+EndProcedure
+
 Procedure VsZeichen(c.i)
   Select c
     Case '+', '=' : VsZoomen(VsZoom * 1.25)
@@ -623,7 +692,7 @@ EndProcedure
 Procedure.i VsTaste(taste.i)
   Select taste
     Case #PB_Shortcut_Space, #PB_Shortcut_F3, #PB_Shortcut_Escape : VsSchliessen()
-    Case #PB_Shortcut_Left : VsBlaettern(-1)
+    Case #PB_Shortcut_Left : If ListSize(VsVerlauf()) And (VsArt <> #Vor_Pdf Or VsSeite = 1) : VsZurueck() : Else : VsBlaettern(-1) : EndIf
     Case #PB_Shortcut_Right : VsBlaettern(1)
     Default : ProcedureReturn #False
   EndSelect
@@ -639,11 +708,23 @@ Procedure.i VsKnopfBei()                            ; Knopf unter der Maus, -1 =
   ProcedureReturn -1
 EndProcedure
 
+Procedure.s VsLinkBei()                             ; Ziel des Links unter der Maus, "" = keiner
+  Protected x, y, i
+  If Not VsFormatiert() : ProcedureReturn "" : EndIf
+  x = Int((WindowMouseX(VsFenster()) - GadgetX(#G_VCanvas)) * VsS) : y = Int((WindowMouseY(VsFenster()) - GadgetY(#G_VCanvas)) * VsS)
+  If y < VsFlY - VsFlX Or y >= VsFlY + VsFlH + VsFlX : ProcedureReturn "" : EndIf      ; unter Kopf oder Fuß verdeckt (VsFlX = Rand)
+  i = MzLinkBei(x, y)
+  If i < 0 : ProcedureReturn "" : EndIf
+  ProcedureReturn MzLinkZiel(i)
+EndProcedure
+
 Procedure VsMausGebunden()                          ; gebunden: beim Ziehen steht die Ereignisschleife
-  Protected mx, my, i
+  Protected mx, my, i, z.s
   If Not VsZieh
     i = VsKnopfBei()
-    If i <> VsKnopfHover : VsKnopfHover = i : VsZeichnen() : EndIf
+    z = VsLinkBei()
+    If z <> VsLinkHover : SetGadgetAttribute(#G_VCanvas, #PB_Canvas_Cursor, IIfI(Bool(z <> ""), #PB_Cursor_Hand, #PB_Cursor_Default)) : EndIf
+    If i <> VsKnopfHover Or z <> VsLinkHover : VsKnopfHover = i : VsLinkHover = z : VsZeichnen() : EndIf
     ProcedureReturn
   EndIf
   mx = WindowMouseX(VsFenster()) : my = WindowMouseY(VsFenster())
@@ -671,6 +752,40 @@ Procedure VsDateiZeigen(pfad.s)
   VsWuenschen()
 EndProcedure
 
+; Link im Markdown. Es gehen nur Netzadressen (Browser), Sprungmarken und Dateien; anderes (javascript:, file:, eigene Schemata) nie.
+Procedure VsLinkFolgen(ziel.s)
+  Protected p.s, y
+  Select MdZielArt(ziel)
+    Case #MdZ_Netz : If Not Selbsttest : MitStandardprogrammOeffnen(Trim(ziel)) : EndIf
+    Case #MdZ_Marke
+      y = MzMarkeY(ziel)
+      If y < 0 : MeldungZeigen("Die Stelle „" + ziel + "“ gibt es hier nicht.") : AktionTitel() : Else : VsY = y : VsZeichnen() : EndIf
+    Case #MdZ_Datei
+      p = MdZielPfad(ziel, PfadEltern(VsPfad))
+      If p = "" : ProcedureReturn : EndIf
+      If Not ArcIst(VsPfad)
+        If FileSize(p) = -1 : MeldungZeigen("„" + PfadAnzeige(p, GetHomeDirectory()) + "“ gibt es nicht.", 6000) : AktionTitel() : ProcedureReturn : EndIf
+        If FileSize(p) = -2 : Gehe(Aktiv, p) : ProcedureReturn : EndIf
+      EndIf
+      LastElement(VsVerlauf()) : AddElement(VsVerlauf()) : VsVerlauf()\Pfad = VsPfad : VsVerlauf()\Y = VsY
+      VsDateiZeigen(p)
+      If FindString(ziel, "#") : VsSprung = Mid(ziel, FindString(ziel, "#")) : EndIf
+    Default : MeldungZeigen("Dieser Link wird nicht geöffnet: " + Left(ziel, 200), 6000) : AktionTitel()
+  EndSelect
+EndProcedure
+
+Procedure VsProgramm()                                    ; Knopf „Öffnen“: im zugehörigen Programm
+  If Selbsttest : ProcedureReturn : EndIf
+  If ArcIst(PfadEltern(VsPfad)) : ArchivDateiOeffnen(VsPfad) : Else : MitStandardprogrammOeffnen(VsPfad) : EndIf
+EndProcedure
+
+Procedure VsRohWechseln()                                 ; Markdown: Quelltext ↔ formatiert, ungefähr an derselben Stelle
+  Protected teil.d = VsY / MaxD(1, VsInhaltH)
+  Einst\MarkdownRoh = Bool(Not Einst\MarkdownRoh) : VsLinkVergessen()
+  VsZeichnen() : VsY = Int(teil * VsInhaltH) : VsZeichnen()
+  Speichern()
+EndProcedure
+
 Procedure VsOeffnenDialog()
   Protected p.s
   DialogOffen = #True
@@ -678,7 +793,7 @@ Procedure VsOeffnenDialog()
   DialogOffen = #False
   If p = "" : ProcedureReturn : EndIf
   If Not VsOffen() : VsOeffnen(#False) : EndIf
-  VsDateiZeigen(p)
+  ClearList(VsVerlauf()) : VsDateiZeigen(p)
 EndProcedure
 
 Structure VsKopie
@@ -760,7 +875,7 @@ EndProcedure
 
 Procedure VsSpeichernDialog()
   Protected ziel.s, f.s, da, st.SysStat
-  If Not VsKnopfAn(1) : ProcedureReturn : EndIf
+  If Not VsKnopfAn(#VsK_Speichern) : ProcedureReturn : EndIf
   DialogOffen = #True
   ziel = SaveFileRequester("Kopie speichern unter", PfadVerbinden(Seite(SeiteNaechste(Aktiv))\Pfad, VsName), "Alle Dateien|*", 0)
   If ziel <> ""
@@ -777,7 +892,7 @@ EndProcedure
 
 Procedure VsDruckenDialog()
   Protected f.String, b, bb, hh
-  If Not VsKnopfAn(2) : ProcedureReturn : EndIf
+  If Not VsKnopfAn(#VsK_Drucken) : ProcedureReturn : EndIf
   If VsArt = #Vor_Bild
     b = BildLaden(VsEcht, #Vs_MaxPixel, #Vs_MaxPixel, RGB(255, 255, 255), RGB(255, 255, 255), @bb, @hh, @f)
     If b = 0 : MeldungZeigen("Drucken: " + f\s) : AktionTitel() : ProcedureReturn : EndIf
@@ -807,9 +922,12 @@ Procedure VsFensterWechseln()
 EndProcedure
 
 Procedure VsKnopfDruecken(i.i)
-  If i < 0 Or Not VsKnopfAn(i) : ProcedureReturn : EndIf
+  If i < 0 Or Not VsKnopfDa(i) Or Not VsKnopfAn(i) : ProcedureReturn : EndIf
   Select i
-    Case #VsK_Oeffnen : VsOeffnenDialog()
+    Case #VsK_Zurueck : VsZurueck()
+    Case #VsK_Roh : VsRohWechseln()
+    Case #VsK_Oeffnen : VsProgramm()
+    Case #VsK_Andere : VsOeffnenDialog()
     Case #VsK_Speichern : VsSpeichernDialog()
     Case #VsK_Drucken : VsDruckenDialog()
     Case #VsK_Zu : VsSchliessen()
@@ -822,19 +940,20 @@ Procedure VsKnopfDruecken(i.i)
 EndProcedure
 
 Procedure VsEreignis(typ.i)
-  Protected taste, *l.Liste = @Seite(Aktiv), alt
+  Protected taste, *l.Liste = @Seite(Aktiv), alt, ziel.s
   Select typ
     Case #PB_EventType_LeftButtonDown
       SetActiveGadget(#G_VCanvas)
-      VsKnopfUnten = VsKnopfBei()
+      VsKnopfUnten = VsKnopfBei() : VsLinkUnten = "" : If VsKnopfUnten < 0 : VsLinkUnten = VsLinkBei() : EndIf
       VsZieh = Bool(VsBild <> 0 And VsKnopfUnten < 0) : VsZiehX = WindowMouseX(VsFenster()) : VsZiehY = WindowMouseY(VsFenster())
     Case #PB_EventType_LeftButtonUp
       VsZieh = #False
       If VsKnopfUnten >= 0 And VsKnopfBei() = VsKnopfUnten : VsKnopfDruecken(VsKnopfUnten) : EndIf
-      VsKnopfUnten = -1
+      VsKnopfUnten = -1 : ziel = VsLinkUnten : VsLinkUnten = ""
+      If ziel <> "" And VsLinkBei() = ziel : VsLinkFolgen(ziel) : EndIf
     Case #PB_EventType_LostFocus : VsZieh = #False
     Case #PB_EventType_MouseLeave
-      If VsKnopfHover >= 0 : VsKnopfHover = -1 : VsZeichnen() : EndIf
+      If VsKnopfHover >= 0 Or VsLinkHover <> "" : VsKnopfHover = -1 : VsLinkVergessen() : VsZeichnen() : EndIf
     Case #PB_EventType_MouseWheel
       If GetGadgetAttribute(#G_VCanvas, #PB_Canvas_Modifiers) & #PB_Canvas_Control
         VsZoomenMaus(Pow(1.25, GetGadgetAttribute(#G_VCanvas, #PB_Canvas_WheelDelta)))
@@ -851,6 +970,7 @@ Procedure VsEreignis(typ.i)
           alt = *l\Cursor
           *l\Cursor = ClampI(alt + IIfI(Bool(taste = #PB_Shortcut_Up), -1, 1), 0, MaxI(0, *l\Anzahl - 1))
           If *l\Cursor <> alt : ListeCursorZeigen(*l) : ListeZeichnen(*l) : VsFolgen() : EndIf
+        Case #PB_Shortcut_Back : VsZurueck()
         Case #PB_Shortcut_PageUp : VsRollen(0, -VsFlH * 9 / 10)
         Case #PB_Shortcut_PageDown : VsRollen(0, VsFlH * 9 / 10)
         Case #PB_Shortcut_Home : VsRollen(0, -VsInhaltH)
@@ -879,6 +999,7 @@ Procedure VsThema()
   If Not VsOffen() : ProcedureReturn : EndIf
   SchriftLaden(@VsMono, mono, MaxI(9, SchriftPunkte - 2))
   VsUmbruch = -1
+  MzSchriftenWeg() : If *VsMd : MzSchriftenLaden() : EndIf          ; Schrift oder Größe können sich geändert haben
   If VsEigen : SetWindowColor(#Fenster_Vorschau, Farbe\Liste) : MacFensterFaerben(#Fenster_Vorschau, Farbe\Liste) : EndIf
   MacGadgetFaerben(#G_VCanvas, Farbe\Liste)
   VsZeichnen()

@@ -116,13 +116,17 @@ Procedure.i PrgBrauchbar(pfad.s)
   ProcedureReturn Bool(pfad <> "" And SysInfo(pfad, @st) And SysTyp(@st) = #SYS_S_IFREG And st\Mode & $49)       ; $49 = 0111, ausführbar
 EndProcedure
 
+; Prüfskripte (SIMPLINC_PB_STARTPROBE) schreiben nur auf, was gestartet würde. #True = erledigt, nichts starten
+Procedure.i PrgProbe(text.s)
+  Protected datei.s = GetEnvironmentVariable("SIMPLINC_PB_STARTPROBE"), f
+  If datei = "" : ProcedureReturn #False : EndIf
+  f = OpenFile(#PB_Any, datei, #PB_File_Append)
+  If f : WriteStringN(f, text, #PB_UTF8) : CloseFile(f) : EndIf
+  ProcedureReturn #True
+EndProcedure
+
 Procedure.i PrgStarten(pfad.s)
-  Protected p
-  If GetEnvironmentVariable("SIMPLINC_PB_STARTPROBE") <> ""           ; Prüfskripte: nur aufschreiben, nichts starten
-    p = OpenFile(#PB_Any, GetEnvironmentVariable("SIMPLINC_PB_STARTPROBE"), #PB_File_Append)
-    If p : WriteStringN(p, pfad, #PB_UTF8) : CloseFile(p) : EndIf
-    ProcedureReturn #True
-  EndIf
+  If PrgProbe(pfad) : ProcedureReturn #True : EndIf
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
     If LCase(Right(pfad, 4)) = ".app"
       ProcedureReturn Bool(RunProgram("/usr/bin/open", PfadArg(pfad), "") <> 0)

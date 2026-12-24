@@ -104,9 +104,10 @@ xdotool windowfocus $(xdotool search --name '^Programm hinzufügen$' | tail -1);
 xdotool key Return; sleep .8; xy 100 435; xdotool click 1; sleep .5; foto programm
 ist "Programm hinzugefügt und per Klick gestartet" "$(cat $T/gestartet 2>/dev/null)" "$D"
 xy 60 688; xdotool click 1; sleep .5; ist "Klick auf die Ampel öffnet den Systemmonitor" "$(sed -n 2p $T/gestartet | grep -c /usr/bin/)" 1
-# Schalter der Ampel wirklich im Dialog klicken: aus und wieder an, geprüft wird die gespeicherte Einstellung
-ampel() { xy 660 481; xdotool click 1; sleep 1.2; W=$(xdotool search --name 'Einstellungen' | tail -1); xdotool windowfocus $W; eval "$(xdotool getwindowgeometry --shell $W | sed 's/^\([XY]\)=/D\1=/' | grep '^D')"
-  xdotool mousemove $((DX+585)) $((DY+30)) click 1; sleep .5; xdotool mousemove $((DX+59)) $((DY+270)) click 1; sleep .4; foto $1; xdotool mousemove $((DX+821)) $((DY+719)) click 1; sleep 1.2; foto $1-danach; }
+# Schalter der Ampel wirklich im Dialog klicken: aus und wieder an, geprüft wird die gespeicherte Einstellung.
+# Der Weg dorthin prüft die Reiterleiste: Klick auf „Internet“ (zweite Reihe), Pfeil rechts → „Leistung“
+ampel() { xy 660 481; xdotool click 1; sleep 1.2; W=$(xdotool search --name 'Einstellungen' | tail -1); xdotool windowfocus $W; eval "$(xdotool getwindowgeometry --shell $W | grep -E '^(X|Y|HEIGHT)=' | sed 's/^/D/')"
+  xdotool mousemove $((DX+105)) $((DY+69)) click 1; sleep .4; xdotool key Right; sleep .4; xdotool mousemove $((DX+44)) $((DY+317)) click 1; sleep .4; foto $1; xdotool mousemove $((DX+821)) $((DY+DHEIGHT-30)) click 1; sleep 1.2; foto $1-danach; }
 ampel ampelaus; ist "Ampel im Dialog ausgeschaltet" "$(wert LastAnzeige)" 0
 ampel ampelan; ist "Ampel im Dialog eingeschaltet" "$(wert LastAnzeige)" 1
 # Umwandeln: Film mit 5.1-Ton und Bild markieren, Knopf der Mittelleiste, Fenster mit Return bestätigen
@@ -216,8 +217,9 @@ ist "nicht Angehaktes und Gesperrtes liegt noch da" "$(cd $HOME; ls .cache/pip/x
 klick 405 53 1; foto op5; xdotool type v; sleep .6; foto op6; klick 1069 53 1; foto op7
 # Rechtsklick-Menü: letzter Punkt „Menü anpassen …“ führt zum Reiter
 xy 270 125; xdotool mousedown 3; sleep .1; xdotool mouseup 3; sleep .8; foto ko1; xdotool key Up; sleep .3; xdotool key Return; sleep 1.5; foto ko2
-W=$(xdotool search --onlyvisible --name 'Einstellungen' | tail -1); xdotool windowfocus $W; klick 165 137; ziehk() { xy $1 $2; sleep .2; xdotool mousedown 1; for i in $(seq 1 14); do xy $(($1+($3-$1)*i/14)) $(($2+($4-$2)*i/14)); sleep .05; done; sleep .4; xdotool mouseup 1; sleep .8; }
-ziehk 200 436 200 116; foto ko3; klick 926 694 1.2; xdotool windowfocus $H
+W=$(xdotool search --onlyvisible --name 'Einstellungen' | tail -1); xdotool windowfocus $W; eval "$(xdotool getwindowgeometry --shell $W | grep -E '^(X|Y|HEIGHT)=' | sed 's/^/D/')"
+xd() { xdotool mousemove $((DX+$1)) $((DY+$2)); }; ziehk() { xd $1 $2; sleep .2; xdotool mousedown 1; for i in $(seq 1 14); do xd $(($1+($3-$1)*i/14)) $(($2+($4-$2)*i/14)); sleep .05; done; sleep .4; xdotool mouseup 1; sleep .8; }
+xd 45 207; sleep .1; xdotool click 1; sleep .5; ziehk 95 552 95 186; foto ko3; xd 821 $((DHEIGHT-30)); sleep .1; xdotool click 1; sleep 1.2; xdotool windowfocus $H
 ist "Vorschau ausgeblendet, Löschen nach oben gezogen" "$(wert KontextAus) $(wert KontextFolge | cut -d, -f1-2)" "['vorschau'] ['loeschen', 'oeffnen'"
 xy 270 125; xdotool mousedown 3; sleep .1; xdotool mouseup 3; sleep .8; foto ko4; xdotool key Escape; sleep .3
 kill $p; wait $p 2>/dev/null; rm -rf $T
@@ -225,8 +227,42 @@ E
   rm -rf build/linux/maus3; scp -qr "$R:/tmp/spb-maus3" build/linux/maus3
 }
 
+# Doppelklick, Markdown-Ansicht und Ausführrecht. Gestartet wird nichts: SIMPLINC_PB_STARTPROBE schreibt nur auf, was gestartet würde.
+maus4() {
+  fern 'command -v bwrap >/dev/null || { echo "bubblewrap fehlt – Mausprobe läuft nicht ungeschützt"; exit 1; }
+    cat > /tmp/spb_maus4.sh; P=$HOME/Projects/SimpliNcPB/build/simplinc-pb
+    timeout 75 xvfb-run -a -s "-screen 0 1400x900x24" bwrap --ro-bind / / --dev-bind /dev /dev --proc /proc --bind /tmp /tmp bash /tmp/spb_maus4.sh $P; rm -f /tmp/spb_maus4.sh' <<'E'
+touch /usr/spb-schreibprobe 2>/dev/null && { echo "Schutz wirkt nicht – Abbruch"; exit 1; }
+T=$(mktemp -d /tmp/simplinc-pb-maus4.XXXX); export HOME=$T/home; mkdir -p $T/konf $T/a $T/b $HOME; unset XDG_CONFIG_HOME XDG_DATA_HOME DBUS_SESSION_BUS_ADDRESS
+printf '#!/bin/sh\ntouch %s/GELAUFEN\n' "$T" > "$T/a/1 skript.sh"; chmod 644 "$T/a/1 skript.sh"; printf '# Seite\n\n[netz](https://example.org/seite) und [weiter](zwei.md)\n\nText mit **fett**.\n' > $T/a/2seite.md
+cp /bin/true $T/a/3prog; chmod 644 $T/a/3prog; echo '<p>Hallo</p>' > $T/a/4brief.html; printf '# Zweite\n' > $T/a/zwei.md
+export SIMPLINC_PB_CACHE_DIR=$T/cache SIMPLINC_PB_CONFIG_DIR=$T/konf SIMPLINC_PB_ALT_EINSTELLUNGEN=$T/nix.json SIMPLINC_PB_EREIGNISSE=1 SIMPLINC_PB_STARTPROBE=$T/gestartet
+echo "{\"PfadLinks\":\"$T/a\",\"PfadRechts\":\"$T/b\",\"AutoAnordnung\":0}" > $T/konf/settings.json; : > $T/gestartet
+"$1" > $T/log 2>&1 & p=$!; sleep 2.5; H=$(xdotool search --name 'SimpliNC PB' | tail -1)
+eval "$(xdotool getwindowgeometry --shell $H)"; xy() { xdotool mousemove $((X+$1)) $((Y+$2)); }
+foto() { ffmpeg -loglevel error -y -f x11grab -video_size 1100x700 -i $DISPLAY+$X,$Y -frames:v 1 /tmp/spb-maus-$1.png; }
+ist() { if [ "$2" = "$3" ]; then echo "  ok   $1"; else echo "  FEHL $1: $2 statt $3"; fi; }
+wert() { python3 -c "import json;print(json.load(open('$T/konf/settings.json',encoding='utf-8-sig')).get('$1'))"; }
+klick() { xy $1 $2; sleep .1; xdotool click 1; sleep ${3:-.5}; }; doppel() { xy $1 $2; sleep .1; xdotool click --repeat 2 --delay 90 1; sleep ${3:-1}; }
+rechts() { xy $1 $2; sleep .1; xdotool mousedown 3; sleep .1; xdotool mouseup 3; sleep .7; }
+letzte() { tail -1 $T/gestartet | sed "s|$T/||g"; }
+foto dk0; doppel 300 150; foto dk1
+klick 260 91; foto dk2; ist "Knopf „Quelltext“ geklickt und gemerkt" "$(wert MarkdownRoh)" 1; klick 260 91
+klick 243 193; foto dk3; ist "Klick auf einen Link geht an den Browser" "$(letzte)" "programm https://example.org/seite"
+klick 324 193 1; foto dk4; xdotool key Left; sleep .8; foto dk5; xdotool key Escape; sleep .6
+doppel 300 124; foto dk6; ist "Doppelklick auf ein Skript startet nichts" "$(ls $T/GELAUFEN 2>/dev/null; wc -l < $T/gestartet)" 1; xdotool key Escape; sleep .6
+rechts 300 124; foto dk7; klick 380 289 1; foto dk8; ist "Rechtsklick → Ausführbar setzt das Recht" "$(stat -c %a "$T/a/1 skript.sh")" 755
+rechts 300 124; foto dk9; klick 380 318 1; foto dk10; ist "Rechtsklick → Im Terminal ausführen" "$(letzte)" "terminal cd 'a' && 'a/1 skript.sh'"
+doppel 300 176; foto dk11; ist "Programm ohne Ausführrecht startet nicht" "$(wc -l < $T/gestartet)" 2
+chmod 755 $T/a/3prog; doppel 300 176; ist "Programm mit Ausführrecht startet" "$(letzte)" "starten a/3prog"
+doppel 300 202; ist "HTML geht an sein Programm" "$(letzte)" "programm a/4brief.html"
+kill $p; wait $p 2>/dev/null; rm -rf $T
+E
+  scp -q "$R:/tmp/spb-maus-dk*.png" build/linux/
+}
+
 case "$1" in
-  bau) bau ;; tests) unittests ;; web) web ;; selbsttest) selbsttest ;; maus) maus & maus2 & maus3 & wait ;; maus2) maus2 ;; maus3) maus3 ;; dialog) shift; dialog "$@" ;;
-  alles) bau | tee /dev/stderr | grep -q "BAU OK" || exit 1; unittests & selbsttest & web & maus & maus2 & maus3 & wait ;;
+  bau) bau ;; tests) unittests ;; web) web ;; selbsttest) selbsttest ;; maus) maus & maus2 & maus3 & maus4 & wait ;; maus2) maus2 ;; maus3) maus3 ;; maus4) maus4 ;; dialog) shift; dialog "$@" ;;
+  alles) bau | tee /dev/stderr | grep -q "BAU OK" || exit 1; unittests & selbsttest & web & maus & maus2 & maus3 & maus4 & wait ;;
   *) sed -n 2,8p "$0" ;;
 esac

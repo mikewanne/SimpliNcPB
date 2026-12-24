@@ -283,20 +283,24 @@ Procedure SchriftFreigeben(*s.Schrift)
 EndProcedure
 
 ; Leerer Name = Systemschrift. Eine schon geladene Schrift in *s wird ersetzt.
-Procedure SchriftLaden(*s.Schrift, name.s, punkte.i, fett.i = #False)
+Procedure SchriftLaden(*s.Schrift, name.s, punkte.i, fett.i = #False, kursiv.i = #False)
   SchriftFreigeben(*s)
   If name = ""
     CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
-      Protected groesse.d = punkte, staerke.d = 0.0
+      Protected groesse.d = punkte, staerke.d = 0.0, schraeg
       If fett : staerke = 0.3 : EndIf                    ; NSFontWeightSemibold
       *s\Id = CocoaMessage(0, 0, "NSFont monospacedDigitSystemFontOfSize:@", @groesse, "weight:@", @staerke)
+      If *s\Id And kursiv                                 ; #NSItalicFontMask = 1
+        schraeg = CocoaMessage(0, CocoaMessage(0, 0, "NSFontManager sharedFontManager"), "convertFont:", *s\Id, "toHaveTrait:", 1)
+        If schraeg : *s\Id = schraeg : EndIf
+      EndIf
       If *s\Id : CocoaMessage(0, *s\Id, "retain") : ProcedureReturn : EndIf
       name = "Helvetica Neue"
     CompilerElse
       name = "Sans"
     CompilerEndIf
   EndIf
-  If fett : *s\Pb = LoadFont(#PB_Any, name, punkte, #PB_Font_Bold) : Else : *s\Pb = LoadFont(#PB_Any, name, punkte) : EndIf
+  *s\Pb = LoadFont(#PB_Any, name, punkte, IIfI(fett, #PB_Font_Bold, 0) | IIfI(kursiv, #PB_Font_Italic, 0))
   If *s\Pb : *s\Id = FontID(*s\Pb) : EndIf
 EndProcedure
 

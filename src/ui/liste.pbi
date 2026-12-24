@@ -10,6 +10,7 @@ Enumeration ListeAktion
   #LA_Neuzeichnen
   #LA_Aktivieren          ; Klick in die inaktive Seite
   #LA_Oeffnen             ; Cursorzeile öffnen (Ordner betreten bzw. Datei mit Standardprogramm)
+  #LA_Doppelklick         ; wie Öffnen, Dateien aber je nach Art zeigen, öffnen oder starten
   #LA_Hoch                ; Ordner darüber
   #LA_SeiteWechseln       ; Tab
   #LA_Kontext             ; Rechtsklick
@@ -1102,7 +1103,7 @@ Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
       zeile = ListeZeileBei(*l, my)
       If zeile >= 0 And zeile < *l\Anzahl
         *l\Cursor = zeile
-        ProcedureReturn #LA_Oeffnen
+        ProcedureReturn #LA_Doppelklick
       EndIf
 
     Case #MenueKlick

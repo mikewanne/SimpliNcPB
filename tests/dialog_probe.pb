@@ -5,7 +5,7 @@
 ;  3) Altwerte (Thema „hell“, unbekannter Wert, Schriftgröße 17, Seitenleiste 9) → richtige Vorbelegung
 ;  4) Farbtabellen aller Schemata als Text ausgeben (Vergleich mit appearance.py geschieht außerhalb)
 ; Aufruf: pb run tests/dialog_probe.pb   (Rückgabe 0 = alles ok)
-; Zum Ansehen: SIMPLINC_PB_PROBE_HALTEN=<Sekunden> [SIMPLINC_PB_PROBE_REITER=0..4] [SIMPLINC_PB_PROBE_THEMA=dracula]
+; Zum Ansehen: SIMPLINC_PB_PROBE_HALTEN=<Sekunden> [SIMPLINC_PB_PROBE_REITER=0..8] [SIMPLINC_PB_PROBE_THEMA=dracula]
 EnableExplicit
 
 XIncludeFile "../src/werkzeugkasten.pbi"
@@ -28,6 +28,7 @@ XIncludeFile "../src/ui/thema.pbi"
 XIncludeFile "../src/ui/symbole.pbi"
 XIncludeFile "../src/ui/knoepfe.pbi"
 XIncludeFile "../src/ui/dialoge.pbi"
+XIncludeFile "../src/ui/reiter.pbi"
 XIncludeFile "../src/ui/einstellungen_dialog.pbi"
 
 #Haupt = 1
@@ -100,16 +101,17 @@ Procedure Neben(ev.i)
         Case 2
           SetGadgetState(#EI_HoehenAnpassen, 1) : PostEvent(#PB_Event_Gadget, #D_Fenster, #EI_HoehenAnpassen)
         Case 3
-          SetGadgetState(#EI_HoehenHand, 0) : SetGadgetState(#EI_VorschauOrt, 2) : SetGadgetState(#EI_Deutlich, 0) : SetGadgetState(#EI_EchteSymbole, 0) : SetGadgetState(#EI_ArchivOrdner, 0) : SetGadgetState(#EI_Git, 0) : SetGadgetState(#EI_OrdnerGroessen, 1)
+          SetGadgetState(#EI_HoehenHand, 0) : SetGadgetState(#EI_VorschauOrt, 2) : SetGadgetState(#EI_Deutlich, 0) : SetGadgetState(#EI_EchteSymbole, 0) : SetGadgetState(#EI_ArchivOrdner, 0) : SetGadgetState(#EI_Doppelklick, 0) : SetGadgetState(#EI_Git, 0) : SetGadgetState(#EI_OrdnerGroessen, 1)
           SetGadgetState(#EI_Abstand, 0) : PostEvent(#PB_Event_Gadget, #D_Fenster, #EI_Abstand)
         Case 4
           Pruefe(Bool(CountGadgetItems(#EI_Reiter) = 9 And GetGadgetItemText(#EI_Reiter, 1) = "Fenster" And GetGadgetItemText(#EI_Reiter, #EinstReiterInternet) = "Internet" And GetGadgetItemText(#EI_Reiter, 7) = "Programme" And GetGadgetItemText(#EI_Reiter, #EinstReiterKontext) = "Rechtsklick"), "neun Reiter")
           Pruefe(Bool(CountGadgetItems(#EI_KoListe) = ListSize(EinstKo()) And GetGadgetItemText(#EI_KoListe, 0) = "Öffnen" And GetGadgetItemState(#EI_KoListe, 0) & #PB_ListIcon_Checked), "Rechtsklick-Menü vorbelegt (" + Str(CountGadgetItems(#EI_KoListe)) + " Zeilen, alle an)")
-          CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
-            Protected mindest.NSSize
-            CocoaMessage(@mindest, GadgetID(#EI_Reiter), "minimumSize")
-            Pruefe(Bool(mindest\width > 300 And mindest\width <= GadgetWidth(#EI_Reiter)), "alle Reiter passen nebeneinander (" + Str(mindest\width) + " von " + Str(GadgetWidth(#EI_Reiter)) + ")")
-          CompilerEndIf
+          Protected rf.AnoRahmen, treffer
+          For i = 0 To 8 : RlFeld(i, @rf) : treffer + Bool(RlTreffer(rf\X + rf\B / 2, rf\Y + rf\H / 2) = i And rf\X >= 0 And rf\X + rf\B <= GadgetWidth(#EI_Kopf) And rf\Y + rf\H <= GadgetHeight(#EI_Kopf)) : Next
+          Pruefe(Bool(Rl\Anzahl = 9 And treffer = 9 And RlTreffer(rf\X + rf\B + 20, rf\Y + 5) = -1 And RlTreffer(1, 1) = -1), "Reiterleiste: jedes der neun Felder ist mit der Maus zu treffen, daneben nichts")
+          Pruefe(Bool(RlFuellung() > 0.2 And RlFuellung() < 0.92), "kein Reitername abgeschnitten (breitester füllt " + Str(RlFuellung() * 100) + " % seines Feldes)")
+          Pruefe(Bool(GadgetY(#EI_Reiter) >= GadgetY(#EI_Kopf) + GadgetHeight(#EI_Kopf) And GetGadgetAttribute(#EI_Reiter, #PB_Panel_ItemHeight) >= GadgetHeight(#EI_Reiter) - 12), "Seiten liegen unter der Leiste, die Leiste des Systems ist weg")
+          EinstReiterZeigen(8) : Pruefe(Bool(Rl\Wahl = 8 And GetGadgetState(#EI_Reiter) = 8), "Leiste und Seite wechseln zusammen") : EinstReiterZeigen(0)
         Case 5
           ; Systemschrift abhaken → lädt erst jetzt alle Systemschriften nach
           SetGadgetState(#EI_Thema, 3)                                   ; gruvbox
@@ -169,11 +171,11 @@ Procedure Neben(ev.i)
       EndIf
       If Tick >= 2 : PostEvent(#PB_Event_CloseWindow, #D_Fenster, 0) : EndIf
     Case 9                                        ; Ansehen
-      If Tick = 1 : SetGadgetState(#EI_Reiter, Reiter) : EndIf
+      If Tick = 1 : EinstReiterZeigen(Reiter) : EndIf
       CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
         If GetEnvironmentVariable("SIMPLINC_PB_PROBE_FOTO") <> "" And Tick % 2 = 0 And Tick <= 18
           MacFensterFoto(#D_Fenster, GetEnvironmentVariable("SIMPLINC_PB_PROBE_FOTO") + "-" + Str(Tick / 2 - 1) + ".png")
-          If Tick / 2 < CountGadgetItems(#EI_Reiter) : SetGadgetState(#EI_Reiter, Tick / 2) : EndIf
+          If Tick / 2 < CountGadgetItems(#EI_Reiter) : EinstReiterZeigen(Tick / 2) : EndIf
         EndIf
       CompilerEndIf
       If Tick >= Halten * 4 : PostEvent(#PB_Event_CloseWindow, #D_Fenster, 0) : EndIf
@@ -217,6 +219,7 @@ Reiter = Val(GetEnvironmentVariable("SIMPLINC_PB_PROBE_REITER"))
 If Halten > 0
   Einstellen(GetEnvironmentVariable("SIMPLINC_PB_PROBE_THEMA"))
   If E\Thema = "" : E\Thema = "system" : EndIf
+  ThemaAppDarstellung(E\Thema) : ThemaSetzen(E\Thema)
   Phase = 9 : Tick = 0
   ok = EinstDialog(@E)
   End 0
@@ -259,7 +262,7 @@ Pruefe(Bool(ListSize(E\Webseiten()) = 2 And webEins = "|https://tagesschau.de/" 
 Pruefe(Bool(E\LastAnzeige = #True And E\Werkzeuge = #False), "Ampel an, Werkzeuge aus gespeichert")
 FirstElement(E\KontextAus()) : FirstElement(E\KontextFolge()) : webEins = E\KontextFolge() : NextElement(E\KontextFolge())
 Pruefe(Bool(ListSize(E\KontextAus()) = 1 And E\KontextAus() = "bearbeiten" And webEins = "vorschau" And MoIstStrich(E\KontextFolge())), "Rechtsklick-Menü gespeichert: Reihenfolge, Strich, ausgeblendeter Punkt")
-Pruefe(Bool(E\ArchivWieOrdner = #False), "Archive wie Ordner ausgeschaltet gespeichert")
+Pruefe(Bool(E\ArchivWieOrdner = #False And E\DoppelklickZeigen = #False), "Archive wie Ordner und Doppelklick ausgeschaltet gespeichert")
 Pruefe(Bool(E\GitAnzeige = #False And E\OrdnerGroessen), "Git-Anzeige aus, Ordnergrößen an gespeichert")
 Pruefe(Bool(E\EchteSymbole = #False), "echte Symbole ausgeschaltet gespeichert")
 Pruefe(Bool(E\FensterDeutlich = #False), "Fenster abheben ausgeschaltet gespeichert")
@@ -295,7 +298,7 @@ Procedure.d Kontrast(a.i, b.i)
   If x < y : Swap x, y : EndIf
   ProcedureReturn (x + 0.05) / (y + 0.05)
 EndProcedure
-Define kn.Knopf, kz, kf, kr, ki, knMin.d
+Define rfa.ReiterFarben, kn.Knopf, kz, kf, kr, ki, knMin.d
 Define wzMin.d, kMin2.d, ab.Farben, vorAb.Farben, schema.s, si, kMin.d
 For si = 1 To 5
   schema = StringField("light|dark|gruvbox|tokyo-night|dracula", si, "|")
@@ -311,6 +314,8 @@ For si = 1 To 5
     KnopfFarben(@vorAb, @kn, @kf, @kr, @ki)
     If Kontrast(kf, ki) < knMin : knMin = Kontrast(kf, ki) : EndIf
   Next
+  RlFarben(@ab, @rfa) : kMin2 = MinD(MinD(Kontrast(rfa\Text, rfa\Feld), Kontrast(rfa\Text, rfa\Hover)), Kontrast(rfa\WahlText, rfa\Wahl))
+  Pruefe(Bool(kMin2 >= 4.5 And Kontrast(rfa\Wahl, rfa\Feld) >= 1.3), "Reiterleiste lesbar in " + schema + " (kleinster Kontrast " + StrD(kMin2, 2) + "), gewählter Reiter hebt sich ab (" + StrD(Kontrast(rfa\Wahl, rfa\Feld), 2) + ")")
   ThemaWerkzeuge(@ab) : ThemaWerkzeuge(@vorAb)
   wzMin = Kontrast(ab\Text, ab\WerkzeugKopf)
   If Kontrast(ab\Text, ab\Werkzeug) < wzMin : wzMin = Kontrast(ab\Text, ab\Werkzeug) : EndIf

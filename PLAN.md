@@ -205,6 +205,8 @@ Alles systemunabhängig (macOS und Linux). Die erste Linux-Fassung wurde als 0.5
 
 ## Offene Punkte
 
+- [x] **Reiter der Einstellungen in zwei Reihen** (Mike, 23.12.2026, in 1.4.1): vier von neun Namen waren abgeschnitten.
+- [x] **Doppelklick zeigt Dateien in NC an, Markdown formatiert, „Ausführbar“** (Mike, 23.12.2026, in 1.4.2): Text, Markdown, Bilder und PDF öffnen in der Ansicht, Programme starten, Skripte werden nur angezeigt; Knopf „Quelltext“; Rechtsklick „Ausführbar“ mit Haken und „Im Terminal ausführen“. Enter bleibt, wie es ist. Abschaltbar unter Einstellungen → Fenster → Dateivorschau.
 - [x] **Rechtsklick-Menü selbst zusammenstellen** (Mike, 23.12.2026, in 1.4.0): Einträge an- und abwählen, Reihenfolge ziehen, Einstellungen, Reiter „Rechtsklick“.
 
 ### Todo, in dieser Reihenfolge (Mike, 23.12.2026) – die Schnellwahl ist gebaut, vom Optimierer die erste Etappe (1.4.0)

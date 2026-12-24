@@ -3,7 +3,7 @@
 ; Ziel: genauer Ersatz für SimpliNC (nur macOS). Dateiaktionen laufen im Hintergrund (src/kern/auftraege.pbi).
 EnableExplicit
 
-#VERSION$ = "1.4.0"
+#VERSION$ = "1.4.2"
 #APPNAME$ = "SimpliNC PB"
 
 XIncludeFile "src/werkzeugkasten.pbi"
@@ -27,6 +27,8 @@ XIncludeFile "src/kern/vergleich.pbi"
 XIncludeFile "src/kern/sichern.pbi"
 XIncludeFile "src/kern/beobachter.pbi"
 XIncludeFile "src/kern/vorschau.pbi"
+XIncludeFile "src/kern/starten.pbi"
+XIncludeFile "src/kern/markdown.pbi"
 XIncludeFile "src/kern/archiv.pbi"
 XIncludeFile "src/plattform/pdf.pbi"
 XIncludeFile "src/plattform/bild.pbi"
@@ -54,6 +56,7 @@ XIncludeFile "src/ui/knoepfe.pbi"
 XIncludeFile "src/ui/liste.pbi"
 XIncludeFile "src/ui/seitenleiste.pbi"
 XIncludeFile "src/ui/dialoge.pbi"
+XIncludeFile "src/ui/reiter.pbi"
 XIncludeFile "src/ui/einstellungen_dialog.pbi"
 
 UseZipPacker()
@@ -664,6 +667,7 @@ Procedure Hoch(s.i)
 EndProcedure
 
 Procedure MitStandardprogrammOeffnen(pfad.s)
+  If PrgProbe("programm " + pfad) : ProcedureReturn : EndIf
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
     RunProgram("/usr/bin/open", PfadArg(pfad), "")
   CompilerElse
@@ -745,7 +749,9 @@ Declare SichHinweisZeigen()
 Declare EinstFensterOeffnen()
 Global InWahl.i                   ; Seite unter dem Rechtsklick in der Werkzeugleiste
 XIncludeFile "src/ui/aktionen.pbi"
+XIncludeFile "src/ui/markdown.pbi"
 XIncludeFile "src/ui/vorschau.pbi"
+XIncludeFile "src/ui/starten.pbi"
 XIncludeFile "src/ui/lastanzeige.pbi"
 XIncludeFile "src/ui/sicherhinweis.pbi"
 XIncludeFile "src/ui/werkzeuge.pbi"
@@ -1950,6 +1956,7 @@ Procedure ListenEreignis(s.i, typ.i)
   Select a
     Case #LA_Aktivieren : SeiteAktivieren(s)
     Case #LA_Oeffnen : Oeffnen(s)
+    Case #LA_Doppelklick : DoppelklickOeffnen(s)
     Case #LA_Hoch : Hoch(s)
     Case #LA_SeiteWechseln : SeiteAktivieren(SeiteTab(s))
     Case #LA_Kontext : SeiteAktivieren(s) : ListeZeichnen(@Seite(s)) : KontextMenueZeigen(s, Seite(s)\KontextZeile)
@@ -3742,13 +3749,92 @@ Procedure SelbsttestOptimierer(schritt.i, d.s)
   EndSelect
 EndProcedure
 
+; Doppelklick, Markdown-Ansicht mit Links, Ausführrecht im Rechtsklick-Menü. Gestartet wird dabei nichts.
+Procedure SelbsttestDoppelklick(schritt.i, d.s)
+  Protected v.s = d + "/doppel", f, i, y, t.s
+  Select schritt
+    Case 1
+      CreateDirectory(v) : CreateDirectory(v + "/unter")
+      f = CreateFile(#PB_Any, v + "/seite.md", #PB_UTF8)
+      If f
+        WriteString(f, "# Größe" + #LF$ + #LF$ + "Ein **fetter** Satz mit [zwei](unter/zwei.md#das-ende), [böse](javascript:x) und `Code`." + #LF$ + #LF$ + "| A | B |" + #LF$ + "|---|--:|" + #LF$ + "| 1 | 2 |" + #LF$ + #LF$)
+        For i = 1 To 60 : WriteString(f, "- Punkt " + Str(i) + #LF$) : Next
+        WriteString(f, #LF$ + "## Ganz unten" + #LF$ + #LF$ + "Schluss." + #LF$) : For i = 1 To 40 : WriteString(f, #LF$ + "Absatz " + Str(i) + #LF$) : Next
+        CloseFile(f)
+      EndIf
+      f = CreateFile(#PB_Any, v + "/unter/zwei.md", #PB_UTF8)
+      If f : For i = 1 To 80 : WriteString(f, "Absatz " + Str(i) + #LF$ + #LF$) : Next : WriteString(f, "## Das Ende" + #LF$ + #LF$) : For i = 1 To 60 : WriteString(f, "Rest " + Str(i) + #LF$ + #LF$) : Next : CloseFile(f) : EndIf
+      f = CreateFile(#PB_Any, v + "/skript.sh", #PB_UTF8) : If f : WriteString(f, "#!/bin/sh" + #LF$ + "touch " + ShellQuote(v + "/GELAUFEN") + #LF$) : CloseFile(f) : EndIf
+      f = CreateFile(#PB_Any, v + "/brief.html", #PB_UTF8) : If f : WriteString(f, "<p>Hallo</p>") : CloseFile(f) : EndIf
+      f = CreateFile(#PB_Any, v + "/text.txt", #PB_UTF8) : If f : WriteString(f, "nur Text") : CloseFile(f) : EndIf
+      If VsOffen() : VsSchliessen() : EndIf
+      Einst\VorschauFenster = 0 : Einst\DoppelklickZeigen = #True : Einst\MarkdownRoh = #False
+      SeiteAktivieren(0) : Gehe(0, v)
+    Case 2
+      SelbsttestCursor("seite.md") : DoppelklickOeffnen(0)
+    Case 3
+      Pruefe(Bool(StaLetzte = #Sta_Zeigen And VsAlle() And VsName = "seite.md" And VsFormatiert() And VsInhaltH > VsFlH), "Doppelklick zeigt Markdown formatiert (" + Str(MzZahl) + " Stücke, " + Str(VsInhaltH) + " Pixel)")
+      SelbsttestVsFoto(30)
+      i = 0 : ForEach MzLinks() : If MzLinks()\Ziel = "unter/zwei.md#das-ende" : i = Bool(MzLinkZiel(MzLinkBei(MzLinks()\X + 2, MzLinks()\Y + 2)) = "unter/zwei.md#das-ende") : Break : EndIf : Next
+      Pruefe(Bool(i And ListSize(MzLinks()) = 2), "Links liegen dort, wo sie gezeichnet sind")
+      VsLinkFolgen("#ganz-unten") : y = VsY
+      Pruefe(Bool(y > 0 And y = MzMarkeY("#ganz-unten")), "Sprungmarke rollt zur Überschrift (" + Str(y) + ")")
+      VsKnopfDruecken(#VsK_Roh)
+      Pruefe(Bool(Not VsFormatiert() And Einst\MarkdownRoh And VsZeilenZahl > 100 And VsY > 0), "Knopf „Quelltext“ zeigt den rohen Text, ungefähr dieselbe Stelle")
+      VsKnopfDruecken(#VsK_Roh) : Pruefe(Bool(VsFormatiert() And VsKnopfName(#VsK_Roh) = "Quelltext"), "… und wieder formatiert")
+      VsLinkFolgen("javascript:x") : VsLinkFolgen("file:///etc/passwd") : VsLinkFolgen("gibtsnicht.md")
+      Pruefe(Bool(VsName = "seite.md" And ListSize(VsVerlauf()) = 0 And Not VsKnopfDa(#VsK_Zurueck)), "fremde Schemata und fehlende Dateien werden nicht geöffnet")
+      VsY = 50 : VsZeichnen() : VsLinkFolgen("unter/zwei.md#das-ende")
+    Case 4
+      Pruefe(Bool(VsName = "zwei.md" And VsY > 0 And VsY = MzMarkeY("das-ende") And VsKnopfDa(#VsK_Zurueck)), "Link öffnet die andere Datei an der Stelle (" + Str(VsY) + ")")
+      VsKnopfDruecken(#VsK_Zurueck)
+    Case 5
+      Pruefe(Bool(VsName = "seite.md" And VsY = 50 And Not VsKnopfDa(#VsK_Zurueck)), "„Zurück“ führt an die alte Stelle (" + Str(VsY) + ")")
+      VsSchliessen() : Pruefe(Bool(*VsMd = 0 And MzZahl = 0), "nach dem Schließen ist nichts mehr im Speicher")
+      SysRechteZeit(v + "/skript.sh", $1ED, 0) : SelbsttestCursor("skript.sh") : DoppelklickOeffnen(0)
+    Case 6
+      Pruefe(Bool(StaLetzte = #Sta_Zeigen And VsName = "skript.sh" And FileSize(v + "/GELAUFEN") = -1), "Doppelklick zeigt ein ausführbares Skript, startet es nicht")
+      VsSchliessen() : SelbsttestCursor("brief.html") : DoppelklickOeffnen(0)
+    Case 7
+      Pruefe(Bool(StaLetzte = #Sta_Programm And Not VsOffen()), "HTML geht an den Browser")
+      SelbsttestCursor("skript.sh") : KontextMenueBauen(0, Seite(0)\Cursor) : t = SelbsttestMenue()
+      Pruefe(Bool(GetMenuItemText(#M_Kontext, #K_Ausfuehrbar) = "Ausführbar" And GetMenuItemState(#M_Kontext, #K_Ausfuehrbar)), "Rechtsklick auf das Skript: „Ausführbar“ mit Haken")
+      CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+        Pruefe(Bool(FindString(t, "|Umbenennen …|Ausführbar|Im Terminal ausführen|-|") > 0), "… und „Im Terminal ausführen“")
+      CompilerEndIf
+      KontextEreignis(#K_Ausfuehrbar)
+    Case 8
+      Pruefe(Bool(StaModus(v + "/skript.sh") = $1A4), "Haken weg: nicht mehr ausführbar (" + Str(StaModus(v + "/skript.sh")) + ")")
+      KontextMenueBauen(0, Seite(0)\Cursor) : t = SelbsttestMenue()
+      Pruefe(Bool(GetMenuItemState(#M_Kontext, #K_Ausfuehrbar) = 0 And FindString(t, "Im Terminal") = 0), "ohne Ausführrecht kein „Im Terminal ausführen“")
+      SelbsttestCursor("text.txt") : KontextMenueBauen(0, Seite(0)\Cursor) : t = SelbsttestMenue()
+      Pruefe(Bool(FindString(t, "Ausführbar") = 0), "Textdatei: Punkt erscheint nicht")
+      For i = 0 To Seite(0)\Anzahl - 1 : If Seite(0)\Zeile(i)\Name = "skript.sh" Or Seite(0)\Zeile(i)\Name = "text.txt" : ListeMarkSetzen(@Seite(0), i, #True) : EndIf : Next
+      KontextMenueBauen(0, Seite(0)\Cursor)
+      Pruefe(Bool(GetMenuItemText(#M_Kontext, #K_Ausfuehrbar) = "Ausführbar (2 Dateien)"), "zwei markiert: gilt für beide")
+      KontextEreignis(#K_Ausfuehrbar) : ClearMap(Seite(0)\Korb())
+    Case 9
+      Pruefe(Bool(StaModus(v + "/skript.sh") & $49 = $49 And StaModus(v + "/text.txt") & $49 = $49), "beide sind jetzt ausführbar")      ; je nach umask 755 oder 775
+      Gehe(0, d + "/vorschau/pack.zip/unter")
+    Case 10
+      SelbsttestCursor("drin.txt") : DoppelklickOeffnen(0)
+    Case 11
+      Pruefe(Bool(StaLetzte = #Sta_Zeigen And VsName = "drin.txt" And VsText = "x"), "Doppelklick im Archiv zeigt die Datei")
+      VsSchliessen() : Einst\DoppelklickZeigen = #False : StaLetzte = -1 : Gehe(0, v)
+    Case 12
+      SelbsttestCursor("seite.md") : DoppelklickOeffnen(0)
+      Pruefe(Bool(StaLaufend = 0 And StaLetzte = -1 And Not VsOffen()), "abgeschaltet: Doppelklick wie früher ans Standardprogramm")
+      Einst\DoppelklickZeigen = #True : Gehe(0, d)
+  EndSelect
+EndProcedure
+
 Procedure SelbsttestWeiter()
   Protected *l.Liste = @Seite(0), i, n, *a.Auftrag, d.s = SelbsttestOrdner
   Protected NewList q.s()
   ; Jeder Schritt wartet, bis beide Seiten gelesen und alle Aufträge fertig sind
   If Seite(0)\Laedt Or Seite(1)\Laedt Or Seite(2)\Laedt Or AuftraegeAktiv() > 0 : ProcedureReturn : EndIf
   If Seite(0)\SucheLaeuft Or Seite(1)\SucheLaeuft Or SuchePruefend() Or WzPrueft : ProcedureReturn : EndIf
-  If OpLaeuft Or OpZaehlt Or VsKopien Or DsLaeuft Or GitWartet(0) Or GitWartet(1) Or GitWartet(2) Or GitAktion : ProcedureReturn : EndIf
+  If OpLaeuft Or OpZaehlt Or VsKopien Or StaLaufend Or DsLaeuft Or GitWartet(0) Or GitWartet(1) Or GitWartet(2) Or GitAktion : ProcedureReturn : EndIf
   If GroeWarten > ElapsedMilliseconds() And (GroeFehlt(d + "/unter") Or GroeFehlt(d + "/Probe.app")) : ProcedureReturn : EndIf
   If VsOffen() And VsPfad <> "" And (Not VsFertig Or VsWunsch Or VsLaufend) : ProcedureReturn : EndIf
   SelbsttestSchritt + 1
@@ -3962,8 +4048,10 @@ Procedure SelbsttestWeiter()
       If ProgramParameter(2) <> "--zeigen" And ProgramParameter(3) <> "--dialoge" : SelbsttestInternet(SelbsttestSchritt - 306, d) : EndIf
     Case 367 To 373
       If ProgramParameter(2) <> "--zeigen" And ProgramParameter(3) <> "--dialoge" : SelbsttestOptimierer(SelbsttestSchritt - 366, d) : EndIf
+    Case 374 To 385
+      If ProgramParameter(2) <> "--zeigen" And ProgramParameter(3) <> "--dialoge" : SelbsttestDoppelklick(SelbsttestSchritt - 373, d) : EndIf
     Default
-      If SelbsttestSchritt >= IIfI(Bool(ProgramParameter(2) = "--zeigen"), 400, 374)
+      If SelbsttestSchritt >= IIfI(Bool(ProgramParameter(2) = "--zeigen"), 400, 386)
         PrintN(IIfS(Bool(SelbsttestFehler = 0), "SELBSTTEST BESTANDEN", "SELBSTTEST: " + Str(SelbsttestFehler) + " Fehler"))
         Beenden = #True
       EndIf
@@ -4386,6 +4474,8 @@ Procedure Verarbeite(ev.i)
       If *ad\Fehler <> "" : MeldungZeigen("„" + PfadName(*ad\Pfad) + "“: " + ReplaceString(*ad\Fehler, #LF$, " "), 6000) : ProtokollFehler("Archiv", *ad\Pfad + " – " + *ad\Fehler)
       ElseIf Not Selbsttest : MitStandardprogrammOeffnen(*ad\Echt) : EndIf
       FreeStructure(*ad)
+    Case #Ereignis_Doppelklick : StaFertig(EventData())
+    Case #Ereignis_Ausfuehrbar : StaRechteFertig(EventData())
     Case #Ereignis_Git : GitErgebnis(EventData())
     Case #Ereignis_Groesse
       If GroeFertig(EventData()) : ListenZeichnen() : OpGroesseDa() : EndIf
