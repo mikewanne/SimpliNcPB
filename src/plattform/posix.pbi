@@ -302,17 +302,26 @@ EndProcedure
 
 CompilerIf #PB_Compiler_OS = #PB_OS_MacOS       ; Linux: posix_linux.pbi
 ; macOS-Papierkorb (NSFileManager), threadfest mit eigenem Autorelease-Pool. Rückgabe #True bei Erfolg.
-Procedure.i SysInDenPapierkorb(pfad.s)
-  Protected pool, fm, url, ok
+; *ort (kann 0 sein) bekommt den Platz im Papierkorb, "" = unbekannt. Den Papierkorb auflisten darf die App nicht, die eigene Datei
+; über diesen Pfad ansehen und zurückholen schon (geprüft 24.12.2026 mit einer App ohne Festplattenvollzugriff).
+Procedure.i SysInKorb(pfad.s, *ort.String)
+  Protected pool, fm, url, ok, neu.i, *u
+  If *ort : *ort\s = "" : EndIf
   pool = CocoaMessage(0, 0, "NSAutoreleasePool new")
   fm = CocoaMessage(0, 0, "NSFileManager defaultManager")
   url = CocoaMessage(0, 0, "NSURL fileURLWithPath:$", @pfad)
   If fm And url
-    ok = CocoaMessage(0, fm, "trashItemAtURL:", url, "resultingItemURL:", 0, "error:", 0)
+    ok = CocoaMessage(0, fm, "trashItemAtURL:", url, "resultingItemURL:", @neu, "error:", 0)
+    If ok And neu And *ort
+      neu = CocoaMessage(0, neu, "path") : If neu : *u = CocoaMessage(0, neu, "UTF8String") : EndIf
+      If *u : *ort\s = PeekS(*u, -1, #PB_UTF8) : EndIf
+    EndIf
   EndIf
   CocoaMessage(0, pool, "drain")
   ProcedureReturn Bool(ok <> 0)
 EndProcedure
+
+Procedure SysKorbZettelWeg(ort.s) : EndProcedure              ; nur Linux führt neben der Datei einen Zettel
 
 ; Unicode-Normalform NFC (macOS liefert Dateinamen oft zerlegt als NFD: „a“ + „¨“). Nur zum VERGLEICHEN verwenden
 ; (Filter), nie für Dateipfade – der echte Name bleibt unverändert. Geprüft 20.12.2026.
@@ -334,6 +343,17 @@ Procedure.s SysNFC(text.s)
   ProcedureReturn ergebnis
 EndProcedure
 CompilerEndIf
+
+Procedure.i SysInDenPapierkorb(pfad.s)
+  ProcedureReturn SysInKorb(pfad, 0)
+EndProcedure
+
+; Aus dem Papierkorb zurück an den alten Platz, überschreibt nie. Rückgabe 0 ok, sonst errno.
+Procedure.i SysAusKorb(ort.s, nach.s)
+  Protected e = SysUmbenennenOhneUeberschreiben(ort, nach)
+  If e = 0 : SysKorbZettelWeg(ort) : EndIf
+  ProcedureReturn e
+EndProcedure
 
 ; Stand eines Programmbündels (.app): ändert sich mit jedem Update und mit einem eigenen Symbol. "" = kein Bündel. Nur im Thread rufen.
 Procedure.s SysBuendelMarke(pfad.s)

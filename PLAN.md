@@ -206,9 +206,15 @@ Alles systemunabhängig (macOS und Linux). Die erste Linux-Fassung wurde als 0.5
 ## Offene Punkte
 
 - [x] **Tasten, Tippen, KI-Menü, kurzes Datum** (Mike, 24.12.2026, in 1.4.3): F1 bis F8 mit Übersicht, Tippen springt zur Datei, Rechtsklick öffnet Codex, Claude, Antigravity, OpenCode oder Pi mit den markierten Dateien, Datum kürzt sich in schmalen Spalten.
-- [ ] **Danach, einzeln:** Rückgängig beim Löschen (`auftraege.pbi`, mit Tests und Review); ganz zuletzt ein kleiner MCP-Server nur zum Lesen und Zeigen. Kein Chat und keine Schlüssel in der App.
-- [ ] **Eingebautes Terminal, genau eins** (Mike, 24.12.2026; beauftragt als 1.5.0, nach dem Rückgängig beim Löschen): kein Terminal-Ersatz, sondern schnell eine KI oder eine Shell im aktuellen Ordner, um ein Skript zu erstellen oder etwas im System nachzusehen. Andockbar und lösbar wie der Brief. In den Einstellungen wählbar, was startet: Terminal, Codex oder Claude, nur was installiert ist.
+- [x] **Rückgängig beim Löschen** (Mike, 24.12.2026, in 1.4.4): Cmd+Z / Strg+Z, Knopf in der Fußzeile, Rechtsklick; bis zu 20 Schritte, Löschen und Verschieben.
+- [ ] **Nur vorgeschlagen:** Dateien mit der Maus ins Terminal ziehen (fügt den Pfad ein).
+- [ ] **Ganz zuletzt:** ein kleiner MCP-Server nur zum Lesen und Zeigen. Kein Chat und keine Schlüssel in der App.
+- [x] **Eingebautes Terminal, genau eins** (Mike, 24.12.2026, in 1.5.0): kein Terminal-Ersatz, sondern schnell eine KI oder eine Shell im aktuellen Ordner, um ein Skript zu erstellen oder etwas im System nachzusehen. Andockbar und lösbar wie der Brief. In den Einstellungen wählbar, was startet: Terminal, Codex oder Claude, nur was installiert ist.
   - So gebaut wird: Nicht installiert = grau. Installiert, aber nicht angemeldet = wählbar mit Hinweis, weil man sich genau in diesem Fenster anmeldet. Endet die KI, bleibt die Shell offen. Läuft beim Schließen noch etwas, fragt NC.
+  - **Aufbau:** Mac mit eigenem Kern `src/plattform/termkern.c` (PTY, libvterm 0.3.3 als Quelltext in `src/fremd/`, MIT) und eigener Zeichnung im Canvas; Linux bettet das VTE des Systems ein, geladen zur Laufzeit wie WebKitGTK. Entscheidungen ohne Oberfläche in `src/kern/terminalwahl.pbi`. Andocken und Kopfzeile in `src/ui/terminal.pbi`.
+  - **Verstecken statt beenden:** Nur „X“ und das Ende der App schließen das Terminal. Brief, Internetseite oder ein Klick auf ein Laufwerk verstecken es, das Programm darin läuft weiter und der Knopf zeigt einen Punkt.
+  - **Ein Befehl bekommt immer eine frische Shell** und ist dort die erste Eingabe. So vermischt er sich nie mit halb Getipptem, und nach Strg+Z holt `fg` das Programm zurück. Läuft schon ein Programm: abbrechen, externes Terminal oder beenden und neu starten.
+  - **Sicherheit:** Vor dem Abspalten ist alles vorbereitet, geerbte Dateien werden geschlossen, Senden verliert nichts und blockiert nicht, Eingefügtes verliert Steuerzeichen, mehrere Zeilen fragen nach, Programme dürfen nicht in die Zwischenablage schreiben. Tests nur mit Attrappen, nie mit einer echten KI.
   - Geprüft auf dem Mac: `codex login status` und `claude auth status` liefern 0 = angemeldet, 1 = nicht, in rund 0,1 bis 0,2 s. Ob das Abo noch Guthaben hat, sagen sie nicht.
   - Bausteine: Mac PTY + `libvterm` (C-Brücke aus einem eigenen Nebenprojekt), Linux `libvte-2.91`.
 - [x] **Reiter der Einstellungen in zwei Reihen** (Mike, 23.12.2026, in 1.4.1): vier von neun Namen waren abgeschnitten.
@@ -244,7 +250,7 @@ Alles systemunabhängig (macOS und Linux). Die erste Linux-Fassung wurde als 0.5
        **Entschieden:** zwei Schritte. Erst abschalten (umkehrbar), „Entfernen“ nur bei abgeschalteten Diensten, die Datei geht in den Papierkorb.
      - Vorschlag dazu: größte Verbraucher (RAM, CPU, je Programm zusammengefasst, mit normalem Beenden), Transparenz verringern, Dateiindex, unter Linux „was bremst den Start“, Messung vorher/nachher.
        Kein „RAM frei machen“. Für den Gewinn durch weniger Transparenz gibt es viele Empfehlungen, aber keine belastbare Messung: nicht versprechen.
-     - **Etappen:** ✅ 1.4.0 Aufräumen und Deinstallieren (gebaut 23.12.2026, wartet auf Mikes Probe) · 1.5.0 Duplikate und Foto-Ordner · 1.6.0 System optimieren und Dienste. Nach jeder probiert Mike aus.
+     - **Etappen:** ✅ 1.4.0 Aufräumen und Deinstallieren (gebaut 23.12.2026, wartet auf Mikes Probe) · 1.6.0 Duplikate und Foto-Ordner · 1.7.0 System optimieren und Dienste (1.5.0 ist das Terminal). Nach jeder probiert Mike aus.
      - **In 1.4.0 bewusst weggelassen, später möglich:** Einstellungsreste von apt-Paketen (Zustand „rc“), nicht mehr gebrauchte Abhängigkeiten (`autoremove`), ungenutzte
        Flatpak-Laufzeiten, AppImage, alte Installationsdateien in Downloads, letzte Benutzung eines Programms.
      - Für die Duplikate merken: Kopien auf demselben APFS-Laufwerk sind oft Klone (auch die von NC selbst) und belegen kaum Platz; Löschen bringt dort fast nichts. Nicht als „frei werdend“ versprechen.

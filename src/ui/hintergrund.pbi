@@ -98,7 +98,7 @@ Procedure GitMenueEreignis(m.i)
   If *g\Wurzel = "" : ProcedureReturn : EndIf
   Select m
     Case #MP_GitTerminal
-      If Not Selbsttest : SysTerminal(*g\Wurzel) : EndIf
+      If Not Selbsttest And Not (Einst\TerminalInnen And TeOeffnen("cd " + ShellQuote(*g\Wurzel), *g\Wurzel)) : SysTerminal(*g\Wurzel) : EndIf
       ProcedureReturn
     Case #MP_GitHolen : was = #Git_Holen
     Case #MP_GitUebernehmen : was = #Git_Uebernehmen

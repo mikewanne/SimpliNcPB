@@ -2,7 +2,7 @@
 
 **Für die nächste Instanz:** Diese Datei ist die vollständige Übergabe. Danach lesen: `FUNKTIONSLISTE.md` (Soll),
 `git log --oneline | head -20` (Ist) und das Wiki `~/Projects/Wissen/programmieren/purebasic/README.md`
-(Werkzeug `pb`, Fallen). Stand: **24.12.2026, Version 1.4.3**, letzter Bearbeiter Claude. Kurzfassung: `HANDOFF.md`.
+(Werkzeug `pb`, Fallen). Stand: **24.12.2026, Version 1.5.0**, letzter Bearbeiter Claude. Kurzfassung: `HANDOFF.md`.
 
 ## Auftrag (Mike, wörtlich)
 - 20.12.2026: „erstelle dafür ein Verzeichnis … und ich würde gerne diesen Dateimanager umgesetzt haben mit allen
@@ -43,11 +43,11 @@ und `STUFE2_ENTWURF.md`.
 ## Start, Bauen, Prüfen
 - **Versionsnummer:** Vor jedem Bau, den Mike bekommt, `#VERSION$` erhöhen (Mike, 20.12.2026: „damit ich sehe, ob neue Version oder nicht“). Kleine Korrekturen erhöhen die letzte Stelle.
 - **Bauen & Starten (Mike, 21.12.2026: „baue immer neue app … und starte auch zum ausprobieren“):** `./build.sh` baut `build/SimpliNC PB.app` (mit `-da`, Bundle-ID, Version, Erlaubnistexte aus `simplinc_pb.info.plist`, App-Icon `assets/SimpliNC-PB.icns`, ad-hoc signiert) und kopiert das fertige Bundle direkt nach `./SimpliNC PB.app`. Danach laufende Alt-Instanz beenden und `open "./SimpliNC PB.app"` starten. Läuft schon eine Instanz, auch eine aus der IDE als `/tmp/PureBasic.0.app`, meldet die App zu Recht „läuft bereits“ (Sperre `~/Library/Application Support/SimpliNC PB/instanz.lock`).
-- **Unit-Tests:** `for f in tests/test_*.pb; do pb test $f; done`. Das sind **528 Tests in 43 Dateien** (1.4.3; einige gibt es nur auf dem Mac), unter anderem: Motor 48, Leistenordnung 15, Archive 20, Einträge 18, Anordnung 15, Fehlerprotokoll 9, Fensterlage 9, Filterverlauf 8, Format 13, Tempo 13,
+- **Unit-Tests:** `for f in tests/test_*.pb; do pb test $f; done`. Das sind **553 Tests in 45 Dateien** (1.5.0; einige gibt es nur auf dem Mac), unter anderem: Motor 48, Leistenordnung 15, Archive 20, Einträge 18, Anordnung 15, Fehlerprotokoll 9, Fensterlage 9, Filterverlauf 8, Format 13, Tempo 13,
   Vorschau 13, Härtung 11, Einstellungen 9, Pfade 9, posix 9, Git 8, git-Aufruf 8, Ordnergrößen 8, Orte 6, Rauch 1. Alle laufen in
   Wegwerf-Ordnern; die Motor-Tests hängen kurz eine RAM-Disk ein.
 - **Linux vom Mac aus:** `./tests/linux_pruefen.sh alles` (Unit-Tests, Selbsttest, simulierte Maus; Näheres in `CLAUDE.md`).
-- **GUI-Selbsttest:** `./tests/selbsttest.sh`, 310 Prüfungen (Linux 284). Er baut die App und bedient sie selbst in einem Wegwerf-Ordner
+- **GUI-Selbsttest:** `./tests/selbsttest.sh`, 467 Prüfungen (Linux 429). Er baut die App und bedient sie selbst in einem Wegwerf-Ordner
   mit Wegwerf-Einstellungen: Navigation, Sortieren, Filter, Korb, Anordnung, Einstellungen, Cache, Kopieren, Konflikt,
   Verschieben, Papierkorb, Packen, Auspacken, automatisches Aktualisieren, keine Reste, Vorschau, Knöpfe, Symbole, Archive,
   Ziehen, Git-Stand, Ordnergrößen.
@@ -88,6 +88,10 @@ src/plattform/mac.pbi       Cocoa: erster Klick wirkt, Drag-Session, Rückruf be
 src/plattform/dateisymbole.pbi  echte Datei-/Programmsymbole (macOS)
 src/plattform/posix_linux.pbi, linux.pbi  Linux-Gegenstücke, seit 0.5.5 unter Linux übersetzt und getestet
 src/ui/knoepfe.pbi, symbole.pbi  selbst gezeichnete Knöpfe und Vektorsymbole
+src/plattform/terminal.pbi  ein Terminal: Mac zeichnet selbst (termkern.c + libvterm), Linux bettet libvte ein; gleiche Schnittstelle (Tm…)
+src/plattform/termkern.c    PTY, Tasten, Rücklauf, Beenden (nur macOS); termkern_bauen.sh → build/libtermkern.a
+src/kern/terminalwahl.pbi   Entscheidungen dazu ohne Oberfläche (Tw…); src/ui/terminal.pbi  Kopfzeile, Andocken, Fragen (Te…)
+src/fremd/libvterm-0.3.3/   fremder Quelltext, MIT, unverändert
 src/ui/reiter.pbi           Reiterleiste der Einstellungen in zwei Reihen
 src/kern/markdown.pbi       Markdown zerlegen (ohne Oberfläche), Ziele von Links einordnen
 src/ui/markdown.pbi         Markdown setzen und zeichnen, Links und Sprungmarken
@@ -100,7 +104,7 @@ src/ui/liste.pbi            selbst gezeichnete Dateiliste (Pixel mit -da, Korb, 
 src/ui/seitenleiste.pbi     Seitenleiste (Canvas)      src/ui/dialoge.pbi  modale Dialoge mit Weiterreichen
 src/ui/einstellungen_dialog.pbi  Einstellungsdialog wie Original (Sonnet)
 src/ui/aktionen.pbi         Knöpfe, Auftragsfenster, Titel-Fortschritt, Fragen der Aufträge, Meldung
-src/ui/kontext.pbi          Kontextmenü wie Original, Agenten-Terminal, Rückgängig-Merker
+src/ui/kontext.pbi          Kontextmenü wie Original, Agenten-Terminal, Rückgängig-Schritte
 tests/                      PureUnit-Tests + selbsttest.sh
 FUNKTIONSLISTE.md           Soll: 475 Funktionen des Originals mit Fundstellen + Abgleich (Stand 0.3.0!)
 ```
@@ -115,6 +119,20 @@ FUNKTIONSLISTE.md           Soll: 475 Funktionen des Originals mit Fundstellen +
 - 1.1.0: Briefliste im Hauptfenster anstelle der Laufwerke (`BrPlatz(…, leisteB, leisteH)`, Überschrift `BrListeK`), der Werkzeuge-Knopf bleibt darunter. „Eigenes Fenster“/„Einrasten“ fest neben ✕ bei Briefen, auch im Taschenrechner-Fenster (`#WzA_EigenesFenster` in beiden Flächen). Auswurf-Symbol in der Seitenleiste (`Ort\Auswerfbar`, `#LSA_Auswerfen`): `OrtAuswerfbare` fragt nur `getfsstat(MNT_NOWAIT)`, nie das Laufwerk; `OrtDarfRaus` schließt die Startplatte und Verstecktes aus. Linux: nur `/media` und `/run/media`, nicht `/mnt`.
 - 1.0.0: Ordner vergleichen (`src/kern/vergleich.pbi`, `src/ui/vergleich.pbi`): Thread liest beide Bäume, `VglEinordnen` ordnet ein, `VglErlaubt` sperrt gefährliche Taten, `AbgleichAuftrag` prüft jede Datei direkt vorher noch einmal (`VglNochSo`: Inode, Zeiten samt `ctime`, Größe; Ordner mit Prüfsumme über den Baum). Ersetztes geht über `AuftragErsetzenMitKorb` in den Papierkorb. Kopiermotor allgemein: Eine Antwort gilt nur für die Fassung, die beim Fragen da war (`AuftragNochDa`), überall dort, wo eine Rückfrage offen stehen kann. `SysOrtszeit` rechnet mit der Sommerzeit des jeweiligen Tages.
 - 0.9.0: Umwandeln (`src/kern/umwandeln.pbi`, `src/plattform/bildwandel.pbi`, `src/ui/umwandeln.pbi`): Auftragsart `#Art_Umwandeln`, höchstens eine gleichzeitig, läuft neben dem Kopieren. Fehlt ffmpeg, bietet das Fenster die Installation im Terminal an. Behoben: Bei offenem Auftragsfenster wurden Dateien mehrfach bearbeitet (gemeinsamer Lesezeiger der Quellenliste, auch in 0.5.7) – die Anzeige liest jetzt nur `Quelle1`/`QuellenZahl`.
+- 1.5.0 (24.12.2026), ein eingebautes Terminal (`TeOeffnen(befehl, ordner)`; `#False` = außerhalb öffnen):
+  - **Ein Befehl bekommt immer eine frische Shell** und ist ihre erste Eingabe. Er wartet, bis die Eingabezeile da ist (Einzelzeichen ohne Echo, `lage()` bzw. `TmLage()`). Fragt die Startdatei der Shell vorher etwas, bekommt nur Getipptes diese Frage. Läuft schon ein Programm: abbrechen, nach draußen oder beenden und neu.
+  - **Beenden:** erst HUP, höchstens rund 1 s warten, dann KILL. Vor dem KILL wird geprüft, ob die Gruppe noch zur Sitzung dieses Terminals gehört, sonst könnte eine neu vergebene Nummer ein fremdes Programm treffen. Was HUP bewusst überhört und dessen Shell schon weg ist (`nohup`), läuft weiter, wie in jedem Terminal.
+  - **Tasten (Mac):** Der Canvas verschluckt Tottasten und Tab. Darum bekommt nur dieses eine Gadget zur Laufzeit eine eigene Klasse (`keyDown:`, `performKeyEquivalent:`, `copy:`, `paste:`). F1 bis F8 ruhen als Fensterkürzel, solange das Terminal die Tasten hat (`FKuerzel` in `src/ui/tasten.pbi`). Linux: Handler am Fenster gibt sie zuerst an VTE.
+  - **Programmname:** aus der Startzeile (`TwProgrammName`), weil Claude als Prozess wie seine Version heißt. `tk_startzeile` liest nie über `argc` hinaus, dahinter liegt die Umgebung.
+  - **Einfügen:** Steuerzeichen raus, mehrere Zeilen fragen nach. Mac kennt den Zustand des Programms, Linux geht nach dem Namen (`TwKlammerBekannt`), weil libvte ihn nicht verrät.
+  - **Maus:** Rad und einfacher Klick gehen an Programme, die die Maus wollen; Ziehen markiert immer. Der erste Klick holt nur die Tasten her.
+  - **Prüfläufe** nutzen `TmProbeAblage` (eigene Zwischenablage) und `TeProbeShell`.
+- 1.4.4 (24.12.2026), Rückgängig beim Löschen:
+  - **Motor:** `SysInKorb` nennt den Platz im Papierkorb. Mac: `resultingItemURL:`. Linux: GIO sagt ihn nicht, darum sucht `SysKorbOrt` nach Laufwerk und Inode in den drei möglichen Papierkörben (zweiter gleicher Name heißt `Brief.2.tar.gz`). `AuftragKorbMerken` legt `KorbStueck` an (`Ort`, `Kennung`, `Von`), `#Art_AusKorb` holt in umgekehrter Reihenfolge zurück.
+  - **Sicherheit:** Zurück kommt nur, was noch dieselbe `KorbKennung` hat (Laufwerk, Inode, Typ, Erstellungszeit, bei Dateien auch Größe und Änderungszeit). Überschrieben wird nie, fehlende Ordner werden nicht neu angelegt; dann bleibt der Eintrag im Papierkorb und die Meldung sagt es. Kann ein Laufwerk nicht „umbenennen, nur wenn frei“ (manche exFAT- und Netzlaufwerke), bleibt wie bei jedem Verschieben eine winzige Lücke zwischen Prüfen und Umbenennen.
+  - **Oberfläche:** `RueckSchritte` (`src/ui/kontext.pbi`) merkt bis zu 20 Schritte, Löschen und Verschieben, nur im Speicher. `MeldungZeigen` hat einen dritten Wert für einen Knopf in der Fußzeile (`ListeAufMeldung`, wirkt beim Loslassen).
+  - **Cmd+Z auf dem Mac** läuft über „Widerrufen“ im Menü. Früher ging es von der Liste ans Fenster und änderte den Text im Filterfeld. Jetzt beantwortet die Canvas-Klasse `undo:` selbst (`MacWiderrufEinhaengen`); im Brief und in Textfeldern bleibt alles wie gewohnt.
+  - **Prüfen:** `tests/test_rueckgaengig.pb` (16, zwei davon mit dem echten Papierkorb), Selbsttest-Schritte 396 bis 401, `maus5` mit Strg+Z und Klick auf den Knopf. Der Selbsttest bleibt im Hintergrund, und dort hat „Widerrufen“ kein Ziel; er löst den Befehl deshalb direkt am Dateifenster aus.
 - 1.4.3 (24.12.2026), Tasten, Tippen, KI-Menü, kurzes Datum:
   - **Tasten** (`src/ui/tasten.pbi`): F1 bis F8 sind Menüpunkte. Auf dem Mac gelten Menütasten in jedem Fenster der App, darum prüft `TastenSperre` in der Ereignisschleife: richtiges Fenster, keine Ansicht über den Listen, keine gehaltene Taste (700 ms). Löschen per Taste fragt (`TasteLoeschen`), der Knopf mit der Maus wie bisher nicht. Die Übersicht ist eine Markdown-Datei im Cache-Ordner, gezeigt von der eigenen Ansicht.
   - **Tippen** (`src/kern/tippen.pbi`): Pause 1,2 s. Die Leertaste gehört zum Namen, solange getippt wird, sonst öffnet sie die Ansicht. Cmd/Strg liest `ListeBefehlstaste` auf dem Mac aus dem Ereignis: `#PB_Canvas_Modifiers` meldet, was jetzt gedrückt ist, nicht was beim Tastendruck galt.
@@ -298,6 +316,7 @@ Abschnitt 11 aktualisieren). Bekannt offen sind:
   `mikewanne/Wissen`, privat).
 
 ## Verlauf
+- 24.12.2026 · Claude (Opus) + DeepSeek Flash (15 Tests, Review) · 1.4.4 · Rückgängig beim Löschen: Cmd+Z / Strg+Z, Knopf in der Fußzeile, bis zu 20 Schritte.
 - 24.12.2026 · Claude (Opus) + DeepSeek Flash (19 Tests) · 1.4.3 · Tasten F1 bis F8, Tippen springt zur Datei, KI-Menü mit fünf Programmen, kurzes Datum; Fokus nach Dialogen unter Linux behoben.
 - 23.12.2026 · Claude (Opus) + DeepSeek Flash (26 Tests, Review) · 1.4.2 · Doppelklick zeigt Dateien, Markdown formatiert mit Links, Ausführrecht und „Im Terminal ausführen“.
 - 23.12.2026 · Claude (Opus) · 1.4.1 · Reiter der Einstellungen in zwei Reihen, kein Name mehr abgeschnitten.
@@ -349,3 +368,4 @@ Abschnitt 11 aktualisieren). Bekannt offen sind:
 - 22.12.2026 · Claude (Tests teils Sonnet, Review DeepSeek Flash) · 0.6.0–1.0.0 · Suche, Werkzeugleiste, Ampel, Briefe, Umwandeln, Ordner vergleichen.
 - 22.12.2026 · Claude (Tests teils DeepSeek Flash, Bildprüfung DeepSeek Flash) · 1.1.0 · Briefliste in der Seitenleiste, Einrasten, Auswurf-Symbol.
 - 22.12.2026 · Claude (Tests DeepSeek Flash, Code-Review DeepSeek Flash) · 1.2.0 · Ordner sichern, Brief als A4-Blatt, Reste auf abgezogenen Laufwerken, ZIP mit Umlauten von Windows/Python auch auf dem Mac.
+- 24.12.2026 · Claude (Plan- und Code-Review DeepSeek Flash) · 1.4.4, 1.5.0 · Rückgängig beim Löschen; ein eingebautes Terminal für Shell, Codex oder Claude.

@@ -33,6 +33,25 @@ Procedure MacErsterKlickZulassen(gadget.i)
   EndIf
 EndProcedure
 
+; --- Cmd+Z in der Dateiliste (24.12.2026) ------------------------------------------------------------------------------
+; „Widerrufen“ im Bearbeiten-Menü geht an das, was gerade die Tasten hat, und sonst ans Fenster. Dort steht noch, was man zuletzt ins
+; Filterfeld getippt hat: Cmd+Z in der Liste änderte dann den Filter. Darum beantwortet die Canvas-Klasse undo: selbst.
+; handler(view) → #True = erledigt; sonst geht der Befehl wie bisher ans Fenster (Brief). Textfelder betrifft das nicht.
+Prototype.i MacWiderrufProto(view.i)
+Global MacWiderrufHandler.MacWiderrufProto
+ProcedureC MacWiderrufEreignis(self.i, cmd.i, sender.i)
+  Protected w
+  If MacWiderrufHandler : If MacWiderrufHandler(self) : ProcedureReturn : EndIf : EndIf
+  w = CocoaMessage(0, self, "window")
+  If w : CocoaMessage(0, w, "tryToPerform:", cmd, "with:", sender) : EndIf
+EndProcedure
+
+Procedure MacWiderrufEinhaengen(gadget.i, handler.i)
+  Protected cls = MacObjectGetClass(GadgetID(gadget))
+  MacWiderrufHandler = handler
+  If cls : MacClassAddMethod(cls, MacSelRegister("undo:"), @MacWiderrufEreignis(), "v@:@") : EndIf
+EndProcedure
+
 ; --- Pixelgenaues Rollen (22.12.2026) --------------------------------------------------------------------------------
 ; PureBasic meldet am CanvasGadget nur ganze Rad-Schritte (#PB_Canvas_WheelDelta). Das Trackpad liefert Bruchteile von
 ; Punkten: dafür wird scrollWheel: der Canvas-Klasse ersetzt. handler(view, delta, genau) → #True = erledigt; sonst läuft

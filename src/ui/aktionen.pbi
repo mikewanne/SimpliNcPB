@@ -27,6 +27,7 @@ Global Dim AnkunftName.s(2), Dim AnkunftOrdner.s(2)
 Global NewMap AnkunftVorher.s()           ; Auftrag → Cursorzeile des aktiven Fensters beim Einreihen
 Global NewMap AnkunftUnklar.i()           ; Auftrag → Konfliktfrage gestellt, der Name am Ziel kann anders sein
 Global Meldung.s, MeldungBis.q      ; kurze Meldung im Titel (Original: Statuszeile)
+Global MeldungKnopf.s               ; Knopf dazu, nur in der Fußzeile
 Global AuftragFensterAusgeblendet.i
 Global AuftragAufUm.q, AuftragZuUm.q                          ; wann das Auftragsfenster aufging / durch einen Klick daneben zuging
 Global AuftragBleibt.i                                        ; wegen Problemen von selbst aufgegangen: bleibt, bis man es schließt
@@ -44,7 +45,7 @@ Declare AuftraegeFensterSchliessen()
 Declare TitelPilleZeichnen(sofort.i = #False)
 Declare AktionStopp(*nur.Auftrag = 0)
 
-Declare MeldungZeigen(text.s, ms.i = 4000)
+Declare MeldungZeigen(text.s, ms.i = 4000, knopf.s = "")
 Declare AktionTitel()
 ; Markierte Einträge, die gerade nicht zu sehen sind (anderer Ordner, Filter), nie stillschweigend mitnehmen. #True = weiter
 Procedure.i KorbErlaubt(*l.Liste)
@@ -109,7 +110,7 @@ Procedure AnkunftMerken(*a.Auftrag)
   Protected i, name.s, id.s = Str(*a\Id), vorher.s, unklar
   If FindMapElement(AnkunftVorher(), id) : vorher = AnkunftVorher() : DeleteMapElement(AnkunftVorher()) : EndIf
   If FindMapElement(AnkunftUnklar(), id) : unklar = #True : DeleteMapElement(AnkunftUnklar()) : EndIf
-  If *a\Status <> #St_Fertig Or *a\Uebersprungen Or (*a\Art <> #Art_Kopieren And *a\Art <> #Art_Verschieben) : ProcedureReturn : EndIf
+  If *a\Status <> #St_Fertig Or *a\Uebersprungen Or (*a\Art <> #Art_Kopieren And *a\Art <> #Art_Verschieben And *a\Art <> #Art_AusKorb) : ProcedureReturn : EndIf
   If FirstElement(*a\Rueck()) : name = PfadName(StringField(*a\Rueck(), 1, Chr(9)))          ; wirklicher Name am Ziel
   ElseIf Not unklar : name = PfadName(*a\Quelle1) : EndIf
   If name = "" : ProcedureReturn : EndIf
@@ -175,6 +176,7 @@ Procedure.s AktionArtText(art.i)
     Case #Art_Abgleich : ProcedureReturn "Angleichen"
     Case #Art_Sichern : ProcedureReturn "Sichern"
     Case #Art_Rueckgaengig : ProcedureReturn "Rückgängig"
+    Case #Art_AusKorb : ProcedureReturn "Zurückholen"
   EndSelect
 EndProcedure
 
@@ -362,7 +364,7 @@ Procedure AktionTitel()
   Titel(lauf)
   Protected neu.s
   If Meldung <> "" And ElapsedMilliseconds() < MeldungBis And LFusszeile And Not VsAlle() And SeiteSichtbar(Aktiv) : neu = Meldung : EndIf
-  If neu <> LMeldung : LMeldung = neu : ListeZeichnen(@Seite(Aktiv)) : EndIf
+  If neu <> LMeldung Or (neu <> "" And LMeldungKnopf <> MeldungKnopf) : LMeldung = neu : LMeldungKnopf = MeldungKnopf : ListeZeichnen(@Seite(Aktiv)) : EndIf
   If neu = "" And Meldung <> "" And ElapsedMilliseconds() < MeldungBis        ; keine Fußzeile zu sehen: im Titel
     SetWindowTitle(#Fenster, #APPNAME$ + " " + #VERSION$ + "  —  " + Meldung)
   EndIf
@@ -577,6 +579,8 @@ Procedure AuftraegeFuellen(sofort.i = #False)
       DrawingFont(SchriftKlein\Id)
       If *a\Art = #Art_Papierkorb
         zeile1 = "Quelle: " + AuftragQuelleKurz(*a) + "  →  Papierkorb"
+      ElseIf *a\Art = #Art_AusKorb
+        zeile1 = "Papierkorb: " + AuftragQuelleKurz(*a) + "  →  zurück an den alten Platz"
       Else
         zeile1 = "Quelle: " + AuftragQuelleKurz(*a) + "  →  Ziel: " + PfadAnzeige(*a\ZielOrdner, GetHomeDirectory())
       EndIf
@@ -1159,8 +1163,8 @@ Procedure AktionAuspacken()
 EndProcedure
 
 ; Ein Auftrag ist fertig: nächste starten, betroffene Listen sofort aktualisieren, Probleme zeigen
-Procedure MeldungZeigen(text.s, ms.i = 4000)
-  Meldung = text : MeldungBis = ElapsedMilliseconds() + ms
+Procedure MeldungZeigen(text.s, ms.i = 4000, knopf.s = "")
+  Meldung = text : MeldungKnopf = knopf : MeldungBis = ElapsedMilliseconds() + ms
   AddWindowTimer(#Fenster, 3, ms)
   AktionTitel()
 EndProcedure

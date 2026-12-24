@@ -158,6 +158,7 @@ ImportC ""
   SysFlock.l(fd.l, op.l) As "flock"
   SysErrnoZeiger.i() As "__errno_location"
   SysGetpid.l() As "getpid"
+  SysGetuid.l() As "getuid"
   SysKill.l(pid.l, signal.l) As "kill"
   SysTime.q(*t) As "time"
   SysRealpath.i(pfad.p-utf8, *aus) As "realpath"
@@ -173,16 +174,64 @@ EndImport
 ImportC "-lglib-2.0"
   SysGNormal.i(text.p-utf8, laenge.i, art.l) As "g_utf8_normalize"
   SysGSpeicherFrei(*p) As "g_free"
+  SysGDatenOrdner.i() As "g_get_user_data_dir"
 EndImport
 
 Procedure.l SysCopyfile(von.s, nach.s, state.i, flags.l)
   ProcedureReturn SysMetadaten(von, nach)
 EndProcedure
 
-Procedure.i SysInDenPapierkorb(pfad.s)
-  Protected *d = SysGDatei(pfad), ok
+; Wohin hat g_file_trash gelegt? Es sagt es nicht. Möglich sind der eigene Papierkorb und die beiden auf dem Laufwerk der Datei
+; (.Trash/<uid>, .Trash-<uid>). Gleiche Namen zählt GIO vor dem ersten Punkt hoch: Brief.tar.gz, Brief.2.tar.gz, .rc, .2.rc.
+; Gefunden ist es erst, wenn Laufwerk und Inode stimmen. "" = nicht gefunden.
+Procedure.s SysKorbOrt(pfad.s, *vorher.SysStat)
+  Protected Dim korb.s(2), k, i, name.s = GetFilePart(RTrim(pfad, "/")), kandidat.s, punkt, st.SysStat, *o, oben.s, hoch.s
+  *o = SysGDatenOrdner() : If *o : korb(0) = PeekS(*o, -1, #PB_UTF8) + "/Trash" : EndIf
+  *o = AllocateMemory(4097)
+  If *o
+    If SysRealpath(GetPathPart(RTrim(pfad, "/")), *o) : oben = PeekS(*o, -1, #PB_UTF8) : EndIf
+    FreeMemory(*o)
+  EndIf
+  While oben <> "" And oben <> "/"                             ; oberster Ordner desselben Laufwerks
+    hoch = RTrim(GetPathPart(oben), "/") : If hoch = "" : hoch = "/" : EndIf
+    If SysLstat(hoch, @st) <> 0 Or st\Dev <> *vorher\Dev : Break : EndIf
+    oben = hoch
+  Wend
+  If oben <> ""
+    oben = RTrim(oben, "/")
+    korb(1) = oben + "/.Trash/" + Str(SysGetuid()) : korb(2) = oben + "/.Trash-" + Str(SysGetuid())
+  EndIf
+  punkt = FindString(name, ".")
+  For k = 0 To 2
+    If korb(k) = "" : Continue : EndIf
+    For i = 1 To 9999
+      kandidat = name
+      If i > 1
+        If punkt : kandidat = Left(name, punkt - 1) + "." + Str(i) + Mid(name, punkt) : Else : kandidat = name + "." + Str(i) : EndIf
+      EndIf
+      If SysLstat(korb(k) + "/files/" + kandidat, @st) = 0 And st\Ino = *vorher\Ino And st\Dev = *vorher\Dev
+        ProcedureReturn korb(k) + "/files/" + kandidat
+      EndIf
+      If SysLstat(korb(k) + "/info/" + kandidat + ".trashinfo", @st) <> 0 : Break : EndIf      ; weiter hat GIO nicht gezählt
+    Next
+  Next
+  ProcedureReturn ""
+EndProcedure
+
+; Rückgabe #True bei Erfolg. *ort (kann 0 sein) bekommt den Platz im Papierkorb, "" = unbekannt.
+Procedure.i SysInKorb(pfad.s, *ort.String)
+  Protected *d, ok, vorher.SysStat, da
+  If *ort : *ort\s = "" : da = Bool(SysLstat(pfad, @vorher) = 0) : EndIf
+  *d = SysGDatei(pfad)
   If *d : ok = SysGPapierkorb(*d, 0, 0) : SysGFrei(*d) : EndIf
+  If ok And da : *ort\s = SysKorbOrt(pfad, @vorher) : EndIf
   ProcedureReturn Bool(ok <> 0)
+EndProcedure
+
+; Zu jeder Datei in files/ gehört ein Zettel in info/. Bleibt er liegen, zeigt der Papierkorb einen Eintrag, den es nicht gibt.
+Procedure SysKorbZettelWeg(ort.s)
+  Protected ordner.s = RTrim(GetPathPart(ort), "/")
+  If GetFilePart(ordner) = "files" : SysUnlink(GetPathPart(ordner) + "info/" + GetFilePart(ort) + ".trashinfo") : EndIf
 EndProcedure
 
 Procedure.s SysNFC(text.s)

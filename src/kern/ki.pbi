@@ -3,6 +3,7 @@
 ;   KiNummer(schluessel.s)                         "claude" → Nummer, -1 = kein KI-Programm
 ;   KiNachricht(pfade(), ordner.s)                 erste Nachricht mit den Namen, "" = nichts mitzugeben oder Namen mit Steuerzeichen
 ;   KiZeile(nr, exe.s, ordner.s, argumente.s, textdatei.s)   Befehl für das Terminal
+;   AgentPfad(programm.s)                          wo es installiert ist, "" = gar nicht
 EnableExplicit
 
 #Ki_Anzahl = 5
@@ -53,4 +54,23 @@ Procedure.s KiZeile(nr.i, exe.s, ordner.s, argumente.s, textdatei.s = "")
     Default : b + " --"
   EndSelect
   ProcedureReturn b + ~" \"$(cat " + ShellQuote(textdatei) + "; rm -f " + ShellQuote(textdatei) + ~")\""
+EndProcedure
+
+; Suchwege wie im Original (core/platformpaths.py): Aus dem Dock gestartet, kennt die App den Suchpfad der Shell nicht
+Procedure.s AgentPfad(befehl.s)
+  Protected suchpfad.s = GetEnvironmentVariable("PATH"), heim.s = GetHomeDirectory(), i, n, d.s, verz, name.s
+  suchpfad + ":" + heim + ".local/bin:" + heim + "bin:" + heim + ".opencode/bin:/opt/homebrew/bin:/usr/local/bin:/opt/local/bin"
+  If ExamineDirectory(0, heim + ".nvm/versions/node", "*")
+    While NextDirectoryEntry(0)
+      name = DirectoryEntryName(0)
+      If name <> "." And name <> ".." : suchpfad + ":" + heim + ".nvm/versions/node/" + name + "/bin" : EndIf
+    Wend
+    FinishDirectory(0)
+  EndIf
+  n = CountString(suchpfad, ":") + 1
+  For i = 1 To n
+    d = StringField(suchpfad, i, ":")
+    If d <> "" And FileSize(PfadVerbinden(d, befehl)) > 0 : ProcedureReturn PfadVerbinden(d, befehl) : EndIf
+  Next
+  ProcedureReturn ""
 EndProcedure

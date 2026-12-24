@@ -18,6 +18,7 @@ Enumeration AuftragArt
   #Art_Abgleich         ; Ergebnis eines Ordnervergleichs ausführen (vergleich.pbi), Schritte in Daten
   #Art_Sichern          ; Ordner als ZIP sichern (sichern.pbi), Angaben in Daten
   #Art_Rueckgaengig     ; letzte Verschiebung zurück (Original UndoMoveTask): Quellen = "ziel<TAB>dev:ino<TAB>ursprung"
+  #Art_AusKorb          ; zuletzt Gelöschtes zurück an seinen Platz: Stücke in Korb
 EndEnumeration
 
 Enumeration AuftragStatus
@@ -70,6 +71,13 @@ Structure Frage
   FuerAlle.i
 EndStructure
 
+; Ein in den Papierkorb gelegter Eintrag, der sich zurückholen lässt
+Structure KorbStueck
+  Ort.s                  ; wo er im Papierkorb liegt
+  Kennung.s              ; KorbKennung dort: nur genau dieser Eintrag kommt zurück
+  Von.s                  ; sein alter Platz
+EndStructure
+
 Structure Auftrag
   Id.i
   Art.i
@@ -108,6 +116,7 @@ Structure Auftrag
   StueckLang.q
   Gemeldet.i                 ; der Hauptthread hat das Ende verarbeitet: Erst jetzt darf der Auftrag freigegeben werden
   List Rueck.s()             ; erfolgreich verschobene Einträge für „Rückgängig“ (ziel, dev:ino, ursprung)
+  List Korb.KorbStueck()     ; #Art_Papierkorb: was wohin gelegt wurde · #Art_AusKorb: was zurück soll. Wie Quellen: während des Laufs nur der Thread
 EndStructure
 
 Prototype.i AuftragFrageProto(*a.Auftrag, *f.Frage)
@@ -129,6 +138,7 @@ Prototype AuftragLaufProto(*a.Auftrag)
 Global AuftragAbgleich.AuftragLaufProto      ; von vergleich.pbi eingehängt
 Prototype.i AuftragKorbProto(pfad.s)
 Global AuftragTestKorb.AuftragKorbProto      ; nur Tests: ersetzt den echten Papierkorb
+Global AuftragTestOrt.s                      ; nur Tests: dorthin hat AuftragTestKorb gelegt
 Global AuftragSichern.AuftragLaufProto      ; von sichern.pbi eingehängt
 Global AuftragUmwandeln.AuftragLaufProto    ; von umwandeln.pbi eingehängt
 Prototype AuftragHakenProto(pfad.s)
@@ -434,9 +444,54 @@ Procedure.i AuftragFehlt(pfad.s)
   ProcedureReturn Bool(SysErrno() = #SYS_ENOENT)
 EndProcedure
 
-Procedure.i AuftragInKorb(pfad.s)
-  If AuftragTestKorb : ProcedureReturn AuftragTestKorb(pfad) : EndIf
-  ProcedureReturn SysInDenPapierkorb(pfad)
+Procedure.i AuftragInKorb(pfad.s, *ort.String = 0)
+  Protected ok
+  If AuftragTestKorb
+    AuftragTestOrt = "" : ok = AuftragTestKorb(pfad) : If *ort : *ort\s = AuftragTestOrt : EndIf
+    ProcedureReturn ok
+  EndIf
+  ProcedureReturn SysInKorb(pfad, *ort)
+EndProcedure
+
+; Woran ein Eintrag im Papierkorb wiedererkannt wird. Die Nummer allein genügt nicht: Linux vergibt die einer endgültig gelöschten Datei
+; sofort wieder. Darum zählt die Erstellungszeit mit, bei Dateien auch Größe und Änderungszeit.
+Procedure.s KorbKennung(*st.SysStat)
+  Protected t.s = Str(*st\Dev) + ":" + Str(*st\Ino) + ":" + Str(SysTyp(*st)) + ":" + Str(*st\BSek)
+  If SysTyp(*st) = #SYS_S_IFREG : t + ":" + Str(*st\Groesse) + ":" + Str(*st\MSek) + ":" + Str(*st\MNano) : EndIf
+  ProcedureReturn t
+EndProcedure
+
+; Für „Rückgängig“ merken, wenn sicher ist, wo der Eintrag liegt. Sonst fehlt er dort nur; gelöscht ist er wie gewünscht.
+Procedure AuftragKorbMerken(*a.Auftrag, von.s, ort.s, *vorher.SysStat)
+  Protected st.SysStat
+  If ort = "" Or Not SysInfo(ort, @st) Or SysTyp(@st) <> SysTyp(*vorher) : ProcedureReturn : EndIf
+  If SysTyp(@st) = #SYS_S_IFREG And (st\Groesse <> *vorher\Groesse Or st\MSek <> *vorher\MSek) : ProcedureReturn : EndIf
+  LastElement(*a\Korb()) : AddElement(*a\Korb())
+  *a\Korb()\Ort = ort : *a\Korb()\Kennung = KorbKennung(@st) : *a\Korb()\Von = von
+EndProcedure
+
+; Rückwärts: Was zuletzt gelöscht wurde, kommt zuerst zurück (erst der Ordner, dann die vorher einzeln daraus gelöschte Datei).
+; Überschreibt nie; was nicht geht, bleibt im Papierkorb.
+Procedure AuftragAusKorb(*a.Auftrag)
+  Protected st.SysStat, e, da, grund.s
+  *a\DateienGesamt = ListSize(*a\Korb())
+  da = LastElement(*a\Korb())
+  While da
+    If *a\Abbrechen : Break : EndIf
+    AuftragAktuell(*a, *a\Korb()\Von) : grund = ""
+    If Not SysInfo(*a\Korb()\Ort, @st) Or KorbKennung(@st) <> *a\Korb()\Kennung
+      grund = "Nicht mehr im Papierkorb"
+    ElseIf Not SysInfo(PfadEltern(*a\Korb()\Von), @st)
+      grund = "Den Ordner gibt es nicht mehr, bleibt im Papierkorb"
+    Else
+      e = SysAusKorb(*a\Korb()\Ort, *a\Korb()\Von)
+      If e = #SYS_EEXIST : grund = "Dort liegt schon etwas mit diesem Namen, bleibt im Papierkorb"
+      ElseIf e : grund = SysFehlerText(e) + ", bleibt im Papierkorb" : EndIf
+    EndIf
+    If grund = "" : *a\DateienFertig + 1 : Else : AuftragProblem(*a, grund + ": " + *a\Korb()\Von) : EndIf
+    AuftragMelden(*a)
+    da = PreviousElement(*a\Korb())
+  Wend
 EndProcedure
 
 ; Abgleich: ziel ist noch das freigegebene. Alte Fassung in den Papierkorb, dann die fertige neue an ihren Platz. Rückgabe: Fehlernummer, 0 = gut, -1 = gelassen
@@ -1240,12 +1295,14 @@ Procedure AuftragThread(*a.Auftrag)
       Next
     Case #Art_Papierkorb
       *a\DateienGesamt = ListSize(*a\Quellen())
-      Protected NewList fehlgeschlagen.s(), NewMap fehlStand.SysStat(), jetzt.SysStat
+      Protected NewList fehlgeschlagen.s(), NewMap fehlStand.SysStat(), jetzt.SysStat, korbOrt.String, korbVorher.SysStat, korbDa
       ForEach *a\Quellen()
         If *a\Abbrechen : Break : EndIf
         AuftragAktuell(*a, *a\Quellen())
-        If AuftragInKorb(*a\Quellen())
+        korbDa = SysInfo(*a\Quellen(), @korbVorher)
+        If AuftragInKorb(*a\Quellen(), @korbOrt)
           *a\DateienFertig + 1
+          If korbDa : AuftragKorbMerken(*a, *a\Quellen(), korbOrt\s, @korbVorher) : EndIf
         Else
           AddElement(fehlgeschlagen()) : fehlgeschlagen() = *a\Quellen() : SysInfo(*a\Quellen(), @fehlStand(*a\Quellen()))
         EndIf
@@ -1304,6 +1361,8 @@ Procedure AuftragThread(*a.Auftrag)
           AuftragProblem(*a, SysFehlerText(e) + ": " + AuftragVerbinden(ursprung, PfadName(ziel)))
         EndIf
       Next
+    Case #Art_AusKorb
+      AuftragAusKorb(*a)
   EndSelect
   JournalAbschliessen()
   *a\EndeMs = ElapsedMilliseconds()

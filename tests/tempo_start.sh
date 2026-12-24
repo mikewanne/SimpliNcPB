@@ -34,8 +34,8 @@ while DispatchTime.now().uptimeNanoseconds - t < 15_000_000_000 {
 }
 print(p.processIdentifier, -1)
 E
-(cd "$T/alt" && PB_FLAGS=-da pb build simplinc_pb.pb "$T/alt.app" >"$T/alt.log" 2>&1) & A=$!
-(cd "$T/neu" && PB_FLAGS=-da pb build simplinc_pb.pb "$T/neu.app" >"$T/neu.log" 2>&1) & N=$!
+(cd "$T/alt" && { [ ! -f src/plattform/termkern_bauen.sh ] || ./src/plattform/termkern_bauen.sh; } && PB_FLAGS=-da pb build simplinc_pb.pb "$T/alt.app" >"$T/alt.log" 2>&1) & A=$!
+(cd "$T/neu" && ./src/plattform/termkern_bauen.sh && PB_FLAGS=-da pb build simplinc_pb.pb "$T/neu.app" >"$T/neu.log" 2>&1) & N=$!
 swiftc -O "$T/start.swift" -o "$T/start" & W=$!
 wait $A || { cat "$T/alt.log"; exit 2; }; wait $N || { cat "$T/neu.log"; exit 2; }; wait $W
 for a in alt neu; do mkdir -p "$T/$a.app/Contents/Resources"; cp "$T/$a/assets/SimpliNC-PB.icns" "$T/$a.app/Contents/Resources/"; codesign --force --deep -s - "$T/$a.app" 2>/dev/null; done

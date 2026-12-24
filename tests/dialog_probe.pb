@@ -22,6 +22,10 @@ XIncludeFile "../src/kern/leser.pbi"
 XIncludeFile "../src/kern/cache.pbi"
 XIncludeFile "../src/plattform/posix.pbi"
 XIncludeFile "../src/kern/auftraege.pbi"
+XIncludeFile "../src/kern/vorschau.pbi"
+XIncludeFile "../src/kern/starten.pbi"
+XIncludeFile "../src/kern/ki.pbi"
+XIncludeFile "../src/kern/terminalwahl.pbi"
 XIncludeFile "../src/plattform/mac.pbi"
 XIncludeFile "../src/plattform/webansicht.pbi"
 XIncludeFile "../src/ui/thema.pbi"
@@ -134,7 +138,7 @@ Procedure Neben(ev.i)
           SetGadgetState(#EI_Schonend, 1) : SetGadgetState(#EI_Ablegen, 1) : SetGadgetState(#EI_Protokoll, 1)
           SetGadgetText(#EI_Editor, "  /Applications/Zed.app  ")
           SetGadgetText(#EI_Absender, "Erika Muster" + #LF$ + "Weg 1" + #LF$ + "12345 Ort" + #LF$) : SetGadgetText(#EI_BriefOrdner, "/tmp/briefe")
-          SetGadgetText(#EI_ArgsCodex, " --a ") : SetGadgetText(#EI_ArgsClaude, "--verbose  ") : SetGadgetText(#EI_ArgsPi, " --p ") : SetGadgetState(#EI_KiDateien, 0)
+          SetGadgetState(#EI_TermTerminal, #True) : SetGadgetText(#EI_ArgsCodex, " --a ") : SetGadgetText(#EI_ArgsClaude, "--verbose  ") : SetGadgetText(#EI_ArgsPi, " --p ") : SetGadgetState(#EI_KiDateien, 0)
           Protected gut.s, ohne.s, falsch.s
           SetGadgetText(#EI_Web2Name, "Nur ein Name") : ohne = EinstSeitenFehler() : SetGadgetText(#EI_Web2Name, "")
           SetGadgetText(#EI_Web2Adresse, "file:///etc/hosts") : falsch = EinstSeitenFehler() : SetGadgetText(#EI_Web2Adresse, "")
@@ -267,7 +271,7 @@ Pruefe(Bool(E\GitAnzeige = #False And E\OrdnerGroessen), "Git-Anzeige aus, Ordne
 Pruefe(Bool(E\EchteSymbole = #False), "echte Symbole ausgeschaltet gespeichert")
 Pruefe(Bool(E\FensterDeutlich = #False), "Fenster abheben ausgeschaltet gespeichert")
 Pruefe(Bool(E\VorschauFenster = 2), "Vorschau an der Stelle eines Dateifensters gespeichert")
-Pruefe(Bool(E\Terminal = "terminal"), "Terminal = terminal")
+Pruefe(Bool(E\Terminal = "terminal" And Not E\TerminalInnen), "Terminal des Systems gewählt")
 Pruefe(Bool(E\FensterB = 777 And E\PfadLinks = "/tmp/links" And E\FensterX = 12 And E\FensterH = 555 And E\SortLinksSpalte = 2 And ListSize(E\FilterVerlauf()) = 1), "Felder außerhalb des Dialogs unberührt (auch während des Dialogs geänderte)")
 
 ; 3) Altwerte

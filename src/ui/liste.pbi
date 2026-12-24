@@ -24,6 +24,7 @@ Enumeration ListeAktion
   #LA_PfadKontext        ; Rechtsklick auf die Pfadzeile
   #LA_Loeschen           ; Entf, auf dem Mac auch Cmd+Rückschritt
   #LA_TippNichts         ; getippt, aber keine Datei fängt so an
+  #LA_Rueckgaengig       ; Cmd+Z bzw. Strg+Z oder der Knopf neben der Meldung
 EndEnumeration
 
 Structure PfadSegment
@@ -114,6 +115,7 @@ Global LBequem.i = #False
 Global LKompakt.i, LOrdnerHervorheben.i = #True, LOrdnerFett.i = #True, LDateienFett.i
 Global LKoepfe.i = #True, LPfadzeile.i = #True, LFusszeile.i = #True
 Global LMeldung.s                       ; kurze Meldung in der Fußzeile des aktiven Fensters
+Global LMeldungKnopf.s, LMeldungX1.i, LMeldungX2.i      ; Knopf rechts daneben („Rückgängig“), "" = keiner
 Global LOrdnerGroessen.i                 ; gezählte Ordnergrößen zeigen (groessen.pbi)
 Global LEchteSymbole.i                    ; Dateien und Programme mit dem Symbol des Systems
 Global LNummern.i                         ; drei Fenster: Nummer 1–3 vorn in der Pfadzeile
@@ -806,7 +808,13 @@ Procedure ListeZeichnen(*l.Liste, nurRollen.i = #False)
       DrawText(Int(8 * S), y + (*l\FussH - TextHeight(fuss)) / 2, *l\AblText, Farbe\CursorText)
     ElseIf *l\Aktiv And LMeldung <> ""
       Box(0, y, *l\Breite, *l\FussH, Farbe\Cursor)
-      ListeTextKurz(LMeldung, *l\Breite - Int(16 * S), @k)
+      LMeldungX1 = 0 : LMeldungX2 = 0 : maxB = *l\Breite - Int(16 * S)
+      If LMeldungKnopf <> "" And TextWidth(LMeldungKnopf) + Int(110 * S) < *l\Breite
+        LMeldungX2 = *l\Breite - Int(6 * S) : LMeldungX1 = LMeldungX2 - TextWidth(LMeldungKnopf) - Int(20 * S) : maxB = LMeldungX1 - Int(16 * S)
+        RoundBox(LMeldungX1, y + Int(2 * S), LMeldungX2 - LMeldungX1, *l\FussH - Int(4 * S), Int(4 * S), Int(4 * S), Farbe\CursorText)
+        DrawText(LMeldungX1 + Int(10 * S), y + (*l\FussH - TextHeight(fuss)) / 2, LMeldungKnopf, Farbe\Cursor)
+      EndIf
+      ListeTextKurz(LMeldung, maxB, @k)
       DrawText(Int(8 * S), y + (*l\FussH - TextHeight(fuss)) / 2, k\s, Farbe\CursorText)
       *l\GitX1 = 0 : *l\GitX2 = 0
     Else
@@ -990,9 +998,14 @@ Procedure.i ListeAufGit(*l.Liste, mx.i, my.i)
   ProcedureReturn Bool(*l\GitText <> "" And *l\FussH > 0 And my >= *l\Hoehe - *l\FussH And my < *l\Hoehe And mx >= *l\GitX1 And mx < *l\GitX2 And *l\GitX2 > 0)
 EndProcedure
 
+Procedure.i ListeAufMeldung(*l.Liste, mx.i, my.i)              ; auf dem Knopf neben der Meldung
+  If Not *l\Aktiv Or LMeldung = "" Or LMeldungKnopf = "" Or LMeldungX2 <= 0 Or *l\FussH <= 0 : ProcedureReturn #False : EndIf
+  ProcedureReturn Bool(my >= *l\Hoehe - *l\FussH And my < *l\Hoehe And mx >= LMeldungX1 And mx < LMeldungX2)
+EndProcedure
+
 Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
   Protected mx, my, zeile, grenze, umschalt, d, sicht, spalte, a, b, hit, S.d = *l\S
-  Static gitDruck
+  Static gitDruck, meldungDruck
   If S <= 0 : S = 1 : EndIf
   sicht = ListeSichtZeilen(*l)
   Select typ
@@ -1042,6 +1055,7 @@ Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
         EndIf
         ProcedureReturn IIfI(*l\Aktiv, #LA_Nichts, #LA_Aktivieren)
       EndIf
+      If ListeAufMeldung(*l, mx, my) : meldungDruck = #True : ProcedureReturn #LA_Nichts : EndIf
       If ListeAufGit(*l, mx, my)
         CompilerIf #PB_Compiler_OS = #PB_OS_Linux               ; siehe #MenueKlick
           gitDruck = #True : ProcedureReturn IIfI(*l\Aktiv, #LA_Nichts, #LA_Aktivieren)
@@ -1078,7 +1092,7 @@ Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
         EndIf
         If my >= *l\PfadH And my < *l\PfadH + *l\KopfH And ListeGrenzeBei(*l, mx)
           SetGadgetAttribute(*l\Gadget, #PB_Canvas_Cursor, #PB_Cursor_LeftRight)
-        ElseIf ListeAufGit(*l, mx, my)
+        ElseIf ListeAufGit(*l, mx, my) Or ListeAufMeldung(*l, mx, my)
           SetGadgetAttribute(*l\Gadget, #PB_Canvas_Cursor, #PB_Cursor_Hand)
         Else
           SetGadgetAttribute(*l\Gadget, #PB_Canvas_Cursor, #PB_Cursor_Default)
@@ -1102,6 +1116,10 @@ Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
       ProcedureReturn #LA_Nichts
 
     Case #PB_EventType_LeftButtonUp
+      If meldungDruck                                        ; erst beim Loslassen auf dem Knopf, wie jeder andere Knopf
+        meldungDruck = #False : ListeMaus(*l, fenster, @mx, @my)
+        ProcedureReturn IIfI(ListeAufMeldung(*l, mx, my), #LA_Rueckgaengig, #LA_Nichts)
+      EndIf
       If gitDruck
         gitDruck = #False : ListeMaus(*l, fenster, @mx, @my)
         If ListeAufGit(*l, mx, my) : ProcedureReturn #LA_GitMenue : EndIf
@@ -1154,7 +1172,9 @@ Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
       ProcedureReturn ListeTippen(*l, GetGadgetAttribute(*l\Gadget, #PB_Canvas_Input), ElapsedMilliseconds())
 
     Case #PB_EventType_KeyDown
-      Select GetGadgetAttribute(*l\Gadget, #PB_Canvas_Key)
+      d = GetGadgetAttribute(*l\Gadget, #PB_Canvas_Key)
+      If (d = 'z' Or d = 'Z') And ListeBefehlstaste(*l\Gadget) : ProcedureReturn #LA_Rueckgaengig : EndIf
+      Select d
         Case #PB_Shortcut_Up : *l\Cursor = MaxI(0, *l\Cursor - 1)
         Case #PB_Shortcut_Down : *l\Cursor = MinI(*l\Anzahl - 1, *l\Cursor + 1)
         Case #PB_Shortcut_PageUp : *l\Cursor = MaxI(0, *l\Cursor - sicht + 1)

@@ -16,7 +16,7 @@ CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
   EndStructure
 
   ; „Bearbeiten“ im Hauptmenü: ohne dieses Menü kennen Textfelder auf dem Mac kein Cmd+C/V/X/A/Z. Ziel nil = was gerade die Tasten hat;
-  ; kann es den Befehl nicht (Dateiliste), bleibt der Punkt grau und die Taste geht wie bisher ans Programm.
+  ; kann es den Befehl nicht, bleibt der Punkt grau. „Widerrufen“ in der Dateiliste: MacWiderrufEinhaengen.
   Procedure TfBearbeitenMenue()
     Protected haupt = CocoaMessage(0, CocoaMessage(0, 0, "NSApplication sharedApplication"), "mainMenu"), menue, punkt, i, z.s, name.s, taste.s, leer.s = ""
     If haupt = 0 : ProcedureReturn : EndIf

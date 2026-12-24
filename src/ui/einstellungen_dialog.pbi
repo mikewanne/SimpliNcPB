@@ -43,8 +43,13 @@ Enumeration EinstDialogGadgets 700
   #EI_Editor
   #EI_EditorWahl
   #EI_EditorAuto
+  #EI_TermInnen
   #EI_TermTerminal
   #EI_TermITerm
+  #EI_TeShell
+  #EI_TeCodex
+  #EI_TeClaude
+  #EI_TeHinweis
   #EI_ArgsCodex
   #EI_ArgsClaude
   #EI_ArgsAgy
@@ -740,6 +745,32 @@ Procedure EinstSeiteLeistung(*k.Einstellungen)
   EinstGruppeEnde()
 EndProcedure
 
+; Ist die KI installiert, und ist man angemeldet? Fragt die Programme selbst („codex login status“, „claude auth status“), nebenher und
+; höchstens 6 Sekunden lang. Prüfläufe mit eigenem Einstellungsordner starten hier nichts.
+Global Dim EinstTeDa.i(1), Dim EinstTeStand.i(1), EinstTeWunsch.i, EinstTeFaden.i
+Procedure.s EinstTeText()
+  Protected i, h.s, t.s
+  For i = 0 To 1 : h = TwHinweis(EinstTeDa(i), EinstTeStand(i)) : If h <> "" : t + IIfS(Bool(t <> ""), " · ", "") + StringField("Codex|Claude", i + 1, "|") + ": " + h : EndIf : Next
+  ProcedureReturn IIfS(Bool(t <> ""), t + ".", "Öffnet im Ordner des aktiven Dateifensters.")
+EndProcedure
+Procedure EinstAnmeldungFaden(nichts.i)
+  Protected i, p, bis.q
+  For i = 0 To 1
+    If Not EinstTeDa(i) : Continue : EndIf
+    p = RunProgram(AgentPfad(StringField("codex|claude", i + 1, "|")), StringField("login status|auth status", i + 1, "|"), GetTemporaryDirectory(), #PB_Program_Open | #PB_Program_Hide)
+    If p = 0 : Continue : EndIf
+    bis = ElapsedMilliseconds() + 6000
+    While ProgramRunning(p) And ElapsedMilliseconds() < bis : Delay(40) : Wend
+    If ProgramRunning(p) : KillProgram(p) : Else : EinstTeStand(i) = TwAnmeldung(ProgramExitCode(p)) : EndIf
+    CloseProgram(p)
+  Next
+  PostEvent(#PB_Event_Gadget, #D_Fenster, #EI_TeHinweis)
+EndProcedure
+Procedure EinstAnmeldungPruefen()
+  If GetEnvironmentVariable("SIMPLINC_PB_CONFIG_DIR") <> "" Or (EinstTeFaden And IsThread(EinstTeFaden)) : ProcedureReturn : EndIf
+  EinstTeFaden = CreateThread(@EinstAnmeldungFaden(), 0)
+EndProcedure
+
 Procedure EinstSeiteProgramme(*k.Einstellungen)
   Protected da.i
   EinstGruppe("Texteditor")
@@ -749,28 +780,31 @@ Procedure EinstSeiteProgramme(*k.Einstellungen)
   ED_Y + 38
   EinstGruppeEnde()
 
+  Protected x = ED_x + 14 + #ED_LabelB
+  EinstGruppe("Terminal")
+  EinstBeschriftung("Öffnen in", 22)
+  OptionGadget(#EI_TermInnen, x, ED_Y, 90, 22, "SimpliNC")
+  GadgetToolTip(#EI_TermInnen, EinstUmbruch("KI-Programme, Skripte und „Terminal“ öffnen im eingebauten Terminal, über den Dateifenstern oder im eigenen Fenster."))
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
-    EinstGruppe("Terminal für KI-Programme und Skripte")
-    EinstBeschriftung("Terminal", 22)
-    OptionGadget(#EI_TermTerminal, ED_x + 14 + #ED_LabelB, ED_Y, 100, 22, "Terminal")
     da = EinstITermDa()
-    If da
-      OptionGadget(#EI_TermITerm, ED_x + 14 + #ED_LabelB + 110, ED_Y, 200, 22, "iTerm2")
-      GadgetToolTip(#EI_TermITerm, EinstUmbruch("KI-Programme und Skripte in iTerm2 öffnen."))
-    Else
-      OptionGadget(#EI_TermITerm, ED_x + 14 + #ED_LabelB + 110, ED_Y, 200, 22, "iTerm2 (nicht installiert)")
-      DisableGadget(#EI_TermITerm, #True)
-      GadgetToolTip(#EI_TermITerm, EinstUmbruch("iTerm2 wurde in /Applications und ~/Applications nicht gefunden. Nach der Installation hier auswählbar."))
-    EndIf
-    If da And *k\Terminal = "iterm2"
-      SetGadgetState(#EI_TermITerm, #True)
-    Else
-      SetGadgetState(#EI_TermTerminal, #True)
-    EndIf
-    ED_Y + 32
-    EinstHinweis("Öffnet im Ordner des aktiven Dateifensters.", #ED_LabelB)
-    EinstGruppeEnde()
+    OptionGadget(#EI_TermTerminal, x + 95, ED_Y, 90, 22, "Terminal") : OptionGadget(#EI_TermITerm, x + 190, ED_Y, 180, 22, IIfS(da, "iTerm2", "iTerm2 (nicht installiert)"))
+    DisableGadget(#EI_TermITerm, Bool(Not da))
+    SetGadgetState(IIfI(Bool(*k\TerminalInnen <> 0), #EI_TermInnen, IIfI(Bool(da And *k\Terminal = "iterm2"), #EI_TermITerm, #EI_TermTerminal)), #True)
+  CompilerElse
+    OptionGadget(#EI_TermTerminal, x + 95, ED_Y, 200, 22, "Terminal des Systems") : SetGadgetState(IIfI(Bool(*k\TerminalInnen <> 0), #EI_TermInnen, #EI_TermTerminal), #True)
   CompilerEndIf
+  ED_Y + 32
+  EinstBeschriftung("Beginnt mit", 22)
+  EinstTeDa(0) = Bool(AgentPfad("codex") <> "") : EinstTeDa(1) = Bool(AgentPfad("claude") <> "")
+  OptionGadget(#EI_TeShell, x, ED_Y, 90, 22, "Terminal") : OptionGadget(#EI_TeCodex, x + 95, ED_Y, 90, 22, "Codex") : OptionGadget(#EI_TeClaude, x + 190, ED_Y, 90, 22, "Claude")
+  GadgetToolTip(#EI_TeShell, EinstUmbruch("Nur die Eingabezeile, ohne KI."))
+  DisableGadget(#EI_TeCodex, Bool(Not EinstTeDa(0))) : DisableGadget(#EI_TeClaude, Bool(Not EinstTeDa(1)))
+  SetGadgetState(#EI_TeShell + TwStart(*k\TerminalStart, EinstTeDa(0), EinstTeDa(1)), #True)
+  EinstTeWunsch = ClampI(*k\TerminalStart, #Tw_Shell, #Tw_Claude)      ; steht in der Datei Unsinn, sonst ein Griff neben EinstTeDa()
+  ED_Y + 32
+  TextGadget(#EI_TeHinweis, x, ED_Y, ED_b - 28 - #ED_LabelB, 36, EinstTeText()) : ED_Y + 44
+  EinstAnmeldungPruefen()
+  EinstGruppeEnde()
 
   EinstGruppe("KI-Programme (Rechtsklick)")
   EinstKasten(#EI_KiDateien, "Markierte Dateien mitgeben", *k\KiDateien, "Die KI erfährt beim Öffnen die Namen der markierten Einträge und fragt dich, was damit geschehen soll. Aus oder ohne Markierung: Sie öffnet sich nur im Ordner.")
@@ -869,9 +903,12 @@ Procedure EinstDialogLesen(*k.Einstellungen)
   *k\Editor = Trim(GetGadgetText(#EI_Editor))
   *k\Absender = Trim(ReplaceString(ReplaceString(GetGadgetText(#EI_Absender), #CRLF$, #LF$), #CR$, #LF$), #LF$)
   *k\BriefOrdner = GetGadgetText(#EI_BriefOrdner)
+  *k\TerminalInnen = Bool(GetGadgetState(#EI_TermInnen) <> 0)
   CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
-    *k\Terminal = IIfS(Bool(GetGadgetState(#EI_TermITerm) <> 0), "iterm2", "terminal")
-  CompilerEndIf                              ; Linux: Wahl gibt es nicht, gespeicherter Wert bleibt
+    If Not *k\TerminalInnen : *k\Terminal = IIfS(Bool(GetGadgetState(#EI_TermITerm) <> 0), "iterm2", "terminal") : EndIf
+  CompilerEndIf
+  *k\TerminalStart = Bool(GetGadgetState(#EI_TeCodex) <> 0) * #Tw_Codex + Bool(GetGadgetState(#EI_TeClaude) <> 0) * #Tw_Claude
+  If *k\TerminalStart = #Tw_Shell And EinstTeWunsch <> #Tw_Shell And Not EinstTeDa(EinstTeWunsch - 1) : *k\TerminalStart = EinstTeWunsch : EndIf      ; gerade nicht installiert: Wunsch behalten
   *k\ArgsCodex = Trim(GetGadgetText(#EI_ArgsCodex))
   *k\ArgsClaude = Trim(GetGadgetText(#EI_ArgsClaude))
   *k\ArgsAgy = Trim(GetGadgetText(#EI_ArgsAgy))
@@ -940,7 +977,7 @@ Procedure EinstDialogUebernehmen(*von.Einstellungen, *nach.Einstellungen)
   *nach\Fehlerprotokoll = *von\Fehlerprotokoll
   *nach\Editor = *von\Editor
   *nach\Absender = *von\Absender : *nach\BriefOrdner = *von\BriefOrdner
-  *nach\Terminal = *von\Terminal
+  *nach\Terminal = *von\Terminal : *nach\TerminalInnen = *von\TerminalInnen : *nach\TerminalStart = *von\TerminalStart
   *nach\ArgsCodex = *von\ArgsCodex
   *nach\ArgsClaude = *von\ArgsClaude
   *nach\ArgsAgy = *von\ArgsAgy : *nach\ArgsOpencode = *von\ArgsOpencode : *nach\ArgsPi = *von\ArgsPi
@@ -989,7 +1026,7 @@ Procedure.i EinstDialogGeaendert(*a.Einstellungen, *b.Einstellungen)
   If Bool(*a\AufOrdnerAblegen <> 0) <> Bool(*b\AufOrdnerAblegen <> 0) : ProcedureReturn #True : EndIf
   If Bool(*a\Fehlerprotokoll <> 0) <> Bool(*b\Fehlerprotokoll <> 0) : ProcedureReturn #True : EndIf
   If *a\Editor <> *b\Editor Or *a\Absender <> *b\Absender Or *a\BriefOrdner <> *b\BriefOrdner : ProcedureReturn #True : EndIf
-  If *a\Terminal <> *b\Terminal : ProcedureReturn #True : EndIf
+  If *a\Terminal <> *b\Terminal Or Bool(*a\TerminalInnen <> 0) <> Bool(*b\TerminalInnen <> 0) Or *a\TerminalStart <> *b\TerminalStart : ProcedureReturn #True : EndIf
   If *a\ArgsCodex <> *b\ArgsCodex : ProcedureReturn #True : EndIf
   If *a\ArgsClaude <> *b\ArgsClaude : ProcedureReturn #True : EndIf
   If *a\ArgsAgy <> *b\ArgsAgy Or *a\ArgsOpencode <> *b\ArgsOpencode Or *a\ArgsPi <> *b\ArgsPi : ProcedureReturn #True : EndIf
@@ -1201,6 +1238,7 @@ Procedure.i EinstDialog(*e.Einstellungen)
       Case #EI_EditorWahl
         datei = OpenFileRequester("Texteditor auswählen", IIfS(Bool(#PB_Compiler_OS = #PB_OS_MacOS), "/Applications/", "/usr/bin/"), "", 0)
         If datei <> "" : SetGadgetText(#EI_Editor, datei) : EndIf
+      Case #EI_TeHinweis : SetGadgetText(#EI_TeHinweis, EinstTeText())      ; Antwort von EinstAnmeldungFaden()
       Case #EI_EditorAuto
         SetGadgetText(#EI_Editor, "")
       Case #EI_Absender                                     ; Return macht hier eine neue Zeile, sonst speichert es den Dialog
@@ -1224,7 +1262,7 @@ Procedure.i EinstDialog(*e.Einstellungen)
       If EinstDialogGeaendert(@letzteVorschau, @k)
         CopyStructure(@k, @letzteVorschau, Einstellungen)
         Select g                                                  ; Texte ändern am Hauptfenster nichts: nicht bei jedem Buchstaben alles neu aufbauen
-          Case #EI_Absender, #EI_Editor, #EI_EditorWahl, #EI_EditorAuto, #EI_ArgsCodex, #EI_ArgsClaude, #EI_ArgsAgy, #EI_ArgsOpencode, #EI_ArgsPi, #EI_KiDateien, #EI_BriefOrdner, #EI_BriefWahl, #EI_BriefStandard, #EI_Web1Name To #EI_KoWerk
+          Case #EI_Absender, #EI_Editor, #EI_EditorWahl, #EI_EditorAuto, #EI_TeHinweis, #EI_ArgsCodex, #EI_ArgsClaude, #EI_ArgsAgy, #EI_ArgsOpencode, #EI_ArgsPi, #EI_KiDateien, #EI_BriefOrdner, #EI_BriefWahl, #EI_BriefStandard, #EI_Web1Name To #EI_KoWerk
           Default : If EinstLiveHandler : EinstLiveHandler(@k) : RlMalen() : EndIf              ; Farbschema kann gewechselt haben
         EndSelect
         SetWindowTitle(#D_Fenster, IIfS(Bool(EinstDialogGeaendert(@startStand, @k)), "SimpliNC PB — Einstellungen (ungespeichert)", "SimpliNC PB — Einstellungen"))

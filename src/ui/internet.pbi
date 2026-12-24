@@ -36,6 +36,7 @@ Global InX.i, InY.i, InB.i, InH.i
 Global InNurMerken.i, InGemerkt.s                             ; Selbsttest: Adresse merken statt den Browser zu öffnen
 
 Declare OpAktualisieren()
+Declare.i TeFenster()
 Declare InZeichnen()
 Declare InTakt()
 
@@ -269,6 +270,7 @@ EndProcedure
 Procedure.i InHauptFrei()                                     ; Platz im Hauptfenster schaffen, #False = Brief soll offen bleiben
   If BrImHaupt() And Not BrSchliessen() : ProcedureReturn #False : EndIf
   If VsOffen() And VsAlle() : VsSchliessen() : EndIf
+  TeVerstecken()                                              ; läuft darin weiter
   ProcedureReturn OpSchliessen()
 EndProcedure
 
@@ -431,22 +433,25 @@ EndProcedure
 ; Solange eine Seite oder ein Brief die Dateifenster verdeckt, darf kein Menüpunkt und kein Kürzel auf die unsichtbare Auswahl wirken.
 ; Erlaubt ist nur, was hier steht. #True = gesperrt
 Procedure.i VerdecktSperre(m.i)
-  Protected netz = Bool(InArt = 2 And GetActiveWindow() = #Fenster_Internet)
-  If Not BrImHaupt() And Not InImHaupt() And Not OpOffen() And Not netz : ProcedureReturn #False : EndIf
+  Protected netz = Bool(InArt = 2 And GetActiveWindow() = #Fenster_Internet), term = Bool(TeFenster() <> #Fenster And GetActiveWindow() = TeFenster())
+  If Not BrImHaupt() And Not InImHaupt() And Not OpOffen() And Not TeImHaupt() And Not netz And Not term : ProcedureReturn #False : EndIf
   Select m
     Case #PB_Menu_Preferences, #PB_Menu_About, #PB_Menu_Quit, #MP_Einstellungen, #MP_Ueber, #MP_Auftraege, #MP_ServerVerbinden, #MP_FilterEsc : ProcedureReturn #False
     Case #MP_Aktualisieren                                      ; gilt dem, was man gerade sieht
       If OpOffen() And Not netz : OpAktualisieren() : ProcedureReturn #True : EndIf
       If InOffen() : InKnopfDruecken(#In_Neu) : ProcedureReturn #True : Else : ProcedureReturn #False : EndIf
-    Case #MP_Werkzeuge To #MP_WzWeg, #MP_Briefe To #MP_BrPapierkorb, #MP_BrSchrift To #MP_BrTab + 40, #MP_SiNeu, #MP_SiStarten, #MP_SiAendern, #MP_SiWeg, #MP_InOeffnen To #MP_OpTage3 : ProcedureReturn #False
+    Case #MP_Werkzeuge To #MP_WzWeg, #MP_Briefe To #MP_BrPapierkorb, #MP_BrSchrift To #MP_BrTab + 40, #MP_SiNeu, #MP_SiStarten, #MP_SiAendern, #MP_SiWeg, #MP_InOeffnen To #MP_TeNeu : ProcedureReturn #False
     Case #MP_LeisteFinder To #MP_LeisteAutoBreite, #MP_OrtHaken To #MP_OrtHaken + 899 : ProcedureReturn #False
     Case #MP_LeisteAktiv, #MP_LeisteAndere, #MP_LeisteFenster0 To #MP_LeisteFenster2, #MP_SiZeigen      ; einen Ordner zeigen: dafür macht die Seite Platz
       If InImHaupt() : InSchliessen() : EndIf
       If Not OpSchliessen() : ProcedureReturn #True : EndIf
+      TeVerstecken()
       If Not BrImHaupt() : ProcedureReturn #False : EndIf
   EndSelect
   If netz : InMelden("Das gilt den Dateifenstern. Klicke zuerst ins Hauptfenster.")
   ElseIf InImHaupt() : InMelden("Erst die Internetseite schließen (✕).")
+  ElseIf term : MeldungZeigen("Das gilt den Dateifenstern. Klicke zuerst ins Hauptfenster.")
+  ElseIf TeImHaupt() : MeldungZeigen("Erst das Terminal schließen (✕).")
   ElseIf OpOffen() : MeldungZeigen("Erst den Optimierer schließen (✕).")
   Else : MeldungZeigen("Erst die Briefe schließen (✕).") : EndIf
   ProcedureReturn #True

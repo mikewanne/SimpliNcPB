@@ -86,7 +86,15 @@ Structure Einstellungen
   AufOrdnerAblegen.i        ; drop_into_folders_between_panels (false)
   Fehlerprotokoll.i         ; error_logging (false)
   Editor.s                  ; editor_application ("" = automatisch)
-  Terminal.s                ; terminal_application ("terminal" | "iterm2")
+  Terminal.s                ; Terminal außerhalb, terminal_application ("terminal" | "iterm2")
+  TerminalInnen.i           ; KI-Programme und Skripte laufen im eingebauten Terminal statt außerhalb
+  TerminalStart.i           ; womit das eingebaute Terminal beginnt, siehe TwProgramm: 0 Shell, 1 Codex, 2 Claude
+  TerminalSchrift.i         ; Schriftgröße darin
+  TerminalFenster.i         ; im eigenen Fenster statt über den Dateifenstern
+  TerminalX.i
+  TerminalY.i
+  TerminalB.i
+  TerminalH.i
   ArgsCodex.s               ; agent_args_codex
   ArgsClaude.s              ; agent_args_claude
   ArgsAgy.s
@@ -194,7 +202,7 @@ Procedure EinstStandard(*e.Einstellungen)
   *e\KnopfGroesse = "large"
   *e\UwKnopf = #True
   *e\ZeigePfadzeilen = #True
-  *e\Terminal = "terminal"
+  *e\Terminal = "terminal" : *e\TerminalInnen = #True : *e\TerminalSchrift = 14
   *e\PfadMitte = GetHomeDirectory()
   *e\SortMitteAuf = #True
   *e\TeilungDreiOben = 1.0 / 3
@@ -250,6 +258,7 @@ Procedure.i EinstLaden(*e.Einstellungen)
   json = LoadJSON(#PB_Any, datei)
   If json And JSONType(JSONValue(json)) = #PB_JSON_Object
     ExtractJSONStructure(JSONValue(json), *e, Einstellungen, #PB_JSON_NoClear)
+    If *e\Terminal = "iterm2" And GetJSONMember(JSONValue(json), "TerminalInnen") = 0 : *e\TerminalInnen = #False : EndIf      ; vor 1.5.0 bewusst gewählt: bleibt so
     ok = #True
   Else
     RenameFile(datei, datei + ".kaputt-" + FormatDate("%yyyy%mm%dd-%hh%ii%ss", Date()))
@@ -359,6 +368,7 @@ Procedure.i EinstAllesUebernehmen(*e.Einstellungen)
   _Wahr("comfortable_rows", *e\Bequem) : _Wahr("compact_rows", *e\Kompakt) : _Wahr("show_path_headers", *e\ZeigePfadzeilen)
   _Wahr("gentle_operations", *e\Schonend) : _Wahr("drop_into_folders_between_panels", *e\AufOrdnerAblegen)
   _Wahr("error_logging", *e\Fehlerprotokoll) : _Text("editor_application", *e\Editor) : _Text("terminal_application", *e\Terminal)
+  If *e\Terminal = "iterm2" : *e\TerminalInnen = #False : EndIf      ; wie beim Laden: eine bewusste Wahl bleibt
   _Text("agent_args_codex", *e\ArgsCodex) : _Text("agent_args_claude", *e\ArgsClaude)
   ; Sortierung ["name"|"art"|"size"|"date", aufsteigend]
   Restore SortSchluessel

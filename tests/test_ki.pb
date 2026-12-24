@@ -1,6 +1,7 @@
 ﻿; Tests für src/kern/ki.pbi (KI-Programme, Nachricht, Befehlszeile) – pb test tests/test_ki.pb
 ; Alle Dateien liegen in einem Wegwerf-Ordner unter GetTemporaryDirectory() (Präfix simplinc-pb-ki-).
 XIncludeFile "../src/werkzeugkasten.pbi"
+XIncludeFile "../src/kern/pfade.pbi"
 XIncludeFile "../src/kern/format.pbi"
 XIncludeFile "../src/plattform/posix.pbi"
 XIncludeFile "../src/kern/vorschau.pbi"

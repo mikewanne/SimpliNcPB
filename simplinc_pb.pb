@@ -3,7 +3,7 @@
 ; Ziel: genauer Ersatz für SimpliNC (nur macOS). Dateiaktionen laufen im Hintergrund (src/kern/auftraege.pbi).
 EnableExplicit
 
-#VERSION$ = "1.4.3"
+#VERSION$ = "1.5.0"
 #APPNAME$ = "SimpliNC PB"
 
 XIncludeFile "src/werkzeugkasten.pbi"
@@ -29,6 +29,7 @@ XIncludeFile "src/kern/beobachter.pbi"
 XIncludeFile "src/kern/vorschau.pbi"
 XIncludeFile "src/kern/starten.pbi"
 XIncludeFile "src/kern/ki.pbi"
+XIncludeFile "src/kern/terminalwahl.pbi"
 XIncludeFile "src/kern/tippen.pbi"
 XIncludeFile "src/kern/markdown.pbi"
 XIncludeFile "src/kern/archiv.pbi"
@@ -53,6 +54,7 @@ XIncludeFile "src/kern/entfernen.pbi"
 XIncludeFile "src/kern/protokoll.pbi"
 XIncludeFile "src/kern/filterverlauf.pbi"
 XIncludeFile "src/ui/thema.pbi"
+XIncludeFile "src/plattform/terminal.pbi"
 XIncludeFile "src/ui/symbole.pbi"
 XIncludeFile "src/ui/knoepfe.pbi"
 XIncludeFile "src/ui/liste.pbi"
@@ -130,6 +132,8 @@ Enumeration Gadgets
   #G_InKopf
   #G_InLeer                    ; Hinweis an der Stelle der Internetseite
   #G_OpSeite                   ; Optimierer
+  #G_TeKopf                    ; Terminal
+  #G_TeFlaeche
   #G_FilterRahmen              ; Rahmen, Lupe und ✕ um das Filterfeld
 EndEnumeration
 
@@ -168,6 +172,7 @@ Enumeration MenuePunkte 100
   #MP_Bearbeiten
   #MP_NeuerOrdner
   #MP_Tasten
+  #MP_Rueckgaengig
   #MP_PfadEingabeOeffnen
   #MP_PfadDirektKopieren
   #MP_PfadEingabeOk
@@ -195,6 +200,7 @@ Enumeration MenuePunkte 100
   #MP_WzTeil2
   #MP_WzTeil3
   #MP_WzTeil4
+  #MP_WzTeil5
   #MP_WzTeilAlle
   #MP_WzWeg
   #MP_Briefe
@@ -217,6 +223,12 @@ Enumeration MenuePunkte 100
   #MP_OpTage1
   #MP_OpTage2
   #MP_OpTage3
+  #MP_TeOeffnen
+  #MP_TeKopieren
+  #MP_TeEinfuegen
+  #MP_TeGroesser
+  #MP_TeKleiner
+  #MP_TeNeu
   #MP_ZielFenster0            ; Zielwahl: + Seite
   #MP_ZielFenster1
   #MP_ZielFenster2
@@ -443,7 +455,7 @@ Procedure EinstAusListe()
   EndIf
 EndProcedure
 
-Declare MeldungZeigen(text.s, ms.i = 4000)
+Declare MeldungZeigen(text.s, ms.i = 4000, knopf.s = "")
 Procedure Speichern()
   Static gemeldet.q
   EinstAusListe()
@@ -696,7 +708,7 @@ Procedure ArchivDateiThread(*d.ArchivDatei)
   LeserZaehlen(-1)
 EndProcedure
 
-Declare MeldungZeigen(text.s, ms.i = 4000)
+Declare MeldungZeigen(text.s, ms.i = 4000, knopf.s = "")
 Procedure ArchivDateiOeffnen(pfad.s)
   Protected *d.ArchivDatei
   If ArcEndung(pfad) : MeldungZeigen("Archiv im Archiv: bitte erst herauskopieren.") : ProcedureReturn : EndIf
@@ -752,6 +764,9 @@ Declare LastZeigen()
 Declare LastWeichen()
 Declare SichHinweisZeigen()
 Declare EinstFensterOeffnen()
+Declare TePlatz(x.i, y.i, b.i, h.i)
+Declare TeThema()
+Declare FKuerzel(an.i)
 Global InWahl.i                   ; Seite unter dem Rechtsklick in der Werkzeugleiste
 XIncludeFile "src/ui/aktionen.pbi"
 XIncludeFile "src/ui/markdown.pbi"
@@ -764,7 +779,7 @@ XIncludeFile "src/ui/werkzeuge.pbi"
 XIncludeFile "src/ui/briefe.pbi"
 XIncludeFile "src/ui/internet.pbi"
 XIncludeFile "src/ui/optimierer.pbi"
-Procedure.i HauptBelegt() : ProcedureReturn Bool(VsAlle() Or BrImHaupt() Or InImHaupt() Or OpOffen()) : EndProcedure      ; steht etwas über den Dateifenstern?
+Procedure.i HauptBelegt() : ProcedureReturn Bool(VsAlle() Or BrImHaupt() Or InImHaupt() Or TeImHaupt() Or OpOffen()) : EndProcedure      ; steht etwas über den Dateifenstern?
 
 ; --- Anordnung -------------------------------------------------------------------------------------------------------
 Global GrenzSchrift.i, GrenzName.i, GrenzM.i          ; Textbreiten je Schrift gemerkt (nicht bei jedem Ziehen messen)
@@ -1075,6 +1090,8 @@ Procedure AnordnenInnen()
     BrPlatz(x0, 4, w, MaxI(1, fh - 8), lb, fh - lz - wk - 4)
   ElseIf InImHaupt()
     InPlatz(x0, 4, w, MaxI(1, fh - 8))
+  ElseIf TeImHaupt()
+    TePlatz(x0, 4, w, MaxI(1, fh - 8))
   ElseIf OpOffen()
     OpPlatz(x0, 4, w, MaxI(1, fh - 8))
   ElseIf VsAlle()
@@ -1217,6 +1234,7 @@ Procedure ThemaAnwenden()
   WzThema()
   BrThema()
   InThema()
+  TeThema()
   OpThema()
   TitelPilleZeichnen(#True)
   LastTakt()
@@ -1442,6 +1460,7 @@ XIncludeFile "src/ui/umwandeln.pbi"
 XIncludeFile "src/ui/vergleich.pbi"
 XIncludeFile "src/ui/sichern.pbi"
 XIncludeFile "src/ui/kontext.pbi"
+XIncludeFile "src/ui/terminal.pbi"
 
 Procedure MenueEreignis(m.i)
   Protected *l.Liste = @Seite(Aktiv), p.s, i
@@ -1490,13 +1509,14 @@ Procedure MenueEreignis(m.i)
     Case #MP_Bearbeiten : TasteBearbeiten()
     Case #MP_NeuerOrdner : AktionNeuerOrdner()
     Case #MP_Tasten : TastenZeigen()
+    Case #MP_Rueckgaengig : KontextRueckgaengig()
     Case #MP_Info : AktionInfo()
     Case #MP_Kopieren : AktionAuftrag(#Art_Kopieren)
     Case #MP_Verschieben : AktionAuftrag(#Art_Verschieben)
     Case #MP_Packen : AktionPacken()
     Case #MP_Auspacken : AktionAuspacken()
     Case #MP_Auftraege : AuftraegeFensterOeffnen()
-    Case #MP_Terminal : SysTerminal(ArcEchterOrdner(*l\Pfad))
+    Case #MP_Terminal : If Not TeOeffnen("", TeHier()) : SysTerminal(ArcEchterOrdner(*l\Pfad)) : EndIf
     Case #MP_PfadEingabeOeffnen : PfadEingabeOeffnen(Aktiv)
     Case #MP_PfadDirektKopieren
       SetClipboardText(Seite(PfadKontextSeite)\Pfad)
@@ -1584,11 +1604,12 @@ Procedure MenueEreignis(m.i)
     Case #MP_SiNeu To #MP_SiWeg : SiMenue(m)
     Case #MP_InOeffnen To #MP_InEinstellen : InMenue(m)
     Case #MP_Optimierer To #MP_OpTage3 : OpMenue(m)
+    Case #MP_TeOeffnen To #MP_TeNeu : TeMenue(m)
     Case #MP_Briefe To #MP_BrPapierkorb, #MP_BrSchrift To #MP_BrTab + 40 : BrMenue(m)
     Case #PB_Menu_Preferences, #MP_Einstellungen : EinstFensterOeffnen()
     Case #PB_Menu_About
       MessageRequester(#APPNAME$, #APPNAME$ + " " + #VERSION$ + #LF$ + "Zweispalten-Dateimanager in PureBasic" + #LF$ + "Schwester von SimpliNC")
-    Case #PB_Menu_Quit : Beenden = #True
+    Case #PB_Menu_Quit : If TeDarfEnden() : Beenden = #True : EndIf
     Default
       If KontextEreignis(m) : ProcedureReturn : EndIf
       If m >= #MP_OrtHaken And m < #MP_OrtHaken + 900
@@ -1954,6 +1975,14 @@ Procedure AblegenGebunden()
 EndProcedure
 
 ; --- Ereignisse der Listen -------------------------------------------------------------------------------------------
+Procedure.i WiderrufInListe(view.i)                          ; Mac: „Widerrufen“, während eine Dateiliste die Tasten hat
+  Protected i
+  For i = 0 To 2
+    If GadgetID(Seite(i)\Gadget) = view : PostEvent(#PB_Event_Menu, #Fenster, #MP_Rueckgaengig) : ProcedureReturn #True : EndIf
+  Next
+  ProcedureReturn #False
+EndProcedure
+
 Procedure ListenEreignis(s.i, typ.i)
   Protected a, c
   If typ = #PB_EventType_KeyDown And Not VsOffen() And GetGadgetAttribute(Seite(s)\Gadget, #PB_Canvas_Key) = #PB_Shortcut_Space
@@ -1990,6 +2019,7 @@ Procedure ListenEreignis(s.i, typ.i)
     Case #LA_GitMenue : SeiteAktivieren(s) : GitMenue(s)
     Case #LA_PfadEingabe : PfadEingabeOeffnen(s)
     Case #LA_PfadKontext : SeiteAktivieren(s) : PfadKontextMenue(s)
+    Case #LA_Rueckgaengig : If Not TastenSperre(#MP_Rueckgaengig, ElapsedMilliseconds()) : KontextRueckgaengig() : EndIf
     Case #LA_Loeschen : If Not TastenSperre(#MP_Papierkorb, ElapsedMilliseconds()) : TasteLoeschen() : EndIf
     Case #LA_TippNichts : MeldungZeigen("Nichts fängt mit „" + LTipp\Text + "“ an.", 2000) : AktionTitel()
   EndSelect
@@ -2158,6 +2188,10 @@ Procedure.i RadGerollt(view.i, delta.d, genau.i)
   Protected s, px.d
   If OpOffen() And view = GadgetID(#G_OpSeite)
     If Not DialogOffen : OpRollen(IIfD(genau, -delta, -Sign(delta) * MaxD(1.0, Abs(delta)) * 48)) : EndIf
+    ProcedureReturn #True
+  EndIf
+  If TeOffen() And view = GadgetID(#G_TeFlaeche)
+    If Not DialogOffen : TmRad(delta, genau, WindowMouseX(TeFenster()) - GadgetX(#G_TeFlaeche, #PB_Gadget_WindowCoordinate), WindowMouseY(TeFenster()) - GadgetY(#G_TeFlaeche, #PB_Gadget_WindowCoordinate)) : EndIf
     ProcedureReturn #True
   EndIf
   If VsOffen()
@@ -2353,6 +2387,10 @@ Procedure SelbsttestTaste(code.i, zeichen.s, zusatz.i = 0)
     CocoaMessage(@zeit, CocoaMessage(0, 0, "NSProcessInfo processInfo"), "systemUptime")
     For typ = 10 To 11
       ereignis = SelbsttestTasteNeu(klasse, MacSelRegister("keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:"), typ, 0, 0, zusatz, zeit, CocoaMessage(0, WindowID(#Fenster), "windowNumber"), 0, t, t, #NO, code)
+      If zusatz & $100000 And TmHatFokus()                   ; Cmd-Kürzel gibt macOS nur dem vorderen Programm: hier denselben Weg selbst gehen
+        If typ = 10 : CocoaMessage(0, WindowID(#Fenster), "performKeyEquivalent:", ereignis) : EndIf
+        Continue
+      EndIf
       CocoaMessage(0, app, "postEvent:", ereignis, "atStart:", #NO)
     Next
   CompilerElse                                             ; xdotool, landet beim Fenster unter dem Mauszeiger bzw. mit Fokus
@@ -2363,8 +2401,32 @@ Procedure SelbsttestTaste(code.i, zeichen.s, zusatz.i = 0)
       Case 51 : zeichen = "Delete"
       Case 96 : zeichen = "F5"
       Case 122 : zeichen = "F1"
+      Case 6 : If zusatz : zeichen = "ctrl+z" : EndIf
+      Case 8 : If zusatz : zeichen = "ctrl+c" : EndIf
     EndSelect
-    RunProgram("xdotool", "key " + zeichen, "", #PB_Program_Wait) : SelbsttestTasteUm = ElapsedMilliseconds()
+    ; Mit Zusatztaste nicht warten: Bis xdotool fertig ist, ist Strg schon wieder oben, und das Canvas meldet nur den jetzigen Stand
+    RunProgram("xdotool", "key " + zeichen, "", IIfI(Bool(zusatz), 0, #PB_Program_Wait)) : SelbsttestTasteUm = ElapsedMilliseconds()
+  CompilerEndIf
+EndProcedure
+
+CompilerIf #PB_Compiler_OS = #PB_OS_Linux
+  ImportC ""
+    SelbsttestFensterNr.i(gdkFenster.i) As "gdk_x11_window_get_xid"
+    SelbsttestGdkFenster.i(widget.i) As "gtk_widget_get_window"
+  EndImport
+CompilerEndIf
+; Cmd+Z bzw. Strg+Z. Auf dem Mac geht die Taste über „Widerrufen“ im Menü, und das hat nur im vorderen Programm ein Ziel. Der Selbsttest
+; bleibt im Hintergrund, darum bekommt das Dateifenster den Befehl direkt (mit echter Taste im Vordergrund geprüft am 24.12.2026).
+Procedure SelbsttestWiderrufen()
+  CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+    Protected sel = MacSelRegister("undo:"), z.s = "Widerrufen", menue, punkt
+    menue = CocoaMessage(0, CocoaMessage(0, CocoaMessage(0, CocoaMessage(0, 0, "NSApplication sharedApplication"), "mainMenu"), "itemWithTitle:$", @"Bearbeiten"), "submenu")
+    If menue : punkt = CocoaMessage(0, menue, "itemWithTitle:$", @z) : EndIf
+    Pruefe(Bool(punkt And CocoaMessage(0, punkt, "action") = sel), "Cmd+Z: „Widerrufen“ steht im Menü")
+    Pruefe(Bool(CocoaMessage(0, CocoaMessage(0, WindowID(#Fenster), "firstResponder"), "tryToPerform:", sel, "with:", 0) & $FF), "Cmd+Z: das Dateifenster nimmt den Befehl an")
+  CompilerElse                                             ; ohne Fensterverwaltung verliert das Hauptfenster nach einem Dialog die Tasten
+    RunProgram("xdotool", "windowfocus --sync " + Str(SelbsttestFensterNr(SelbsttestGdkFenster(WindowID(#Fenster)))), "", #PB_Program_Wait) : FokusListe()
+    SelbsttestTaste(6, "z", $100000)
   CompilerEndIf
 EndProcedure
 
@@ -3858,9 +3920,102 @@ Procedure.s SelbsttestBei(s.i)
   If Seite(s)\Cursor < 0 Or Seite(s)\Cursor >= Seite(s)\Anzahl : ProcedureReturn "" : EndIf
   ProcedureReturn Seite(s)\Zeile(Seite(s)\Cursor)\Name
 EndProcedure
+; Terminal mit echter Shell (bash ohne eigene Startdateien, persönlicher Ordner im Prüfordner). wieder = noch nicht so weit, denselben Schritt noch einmal
+Procedure.i SelbsttestTeWarten(fertig.i)
+  Static n
+  If fertig Or n >= 40 : n = 0 : ProcedureReturn #False : EndIf
+  n + 1 : SelbsttestSchritt - 1 : ProcedureReturn #True
+EndProcedure
+Procedure SelbsttestTeKlick() : WzOeffnen(#Wz_Liste) : SelbsttestWzKlick(@WzHaupt, #WzA_Terminal) : EndProcedure
+Procedure SelbsttestTerminal(schritt.i, d.s)
+  Protected v.s = d + "/Term Größe", f, t.s = TmText(), i, m
+  Static fertig, breite
+  If fertig : ProcedureReturn : EndIf
+  Select schritt
+    Case 1
+      CreateDirectory(v) : CreateDirectory(d + "/heim") : f = CreateFile(#PB_Any, d + "/shell.sh")
+      If f : WriteString(f, ~"#!/bin/bash\nexport HOME='" + d + ~"/heim' HISTFILE=/dev/null PS1='> '; unset PROMPT_COMMAND\nexec /bin/bash --norc --noprofile -i\n") : CloseFile(f) : EndIf
+      SetFileAttributes(d + "/shell.sh", #PB_FileSystem_ReadUser | #PB_FileSystem_WriteUser | #PB_FileSystem_ExecUser)
+      If Not TmBereit() : PrintN("  übersprungen: Terminal (" + TmGrund + ")") : fertig = #True : ProcedureReturn : EndIf
+      TeProbeShell = d + "/shell.sh" : TmProbeAblage = #True : Einst\TerminalStart = #Tw_Shell : Einst\TerminalFenster = #False : SeiteAktivieren(0) : Gehe(0, v)
+    Case 2 : SelbsttestTeKlick()
+    Case 3 : If SelbsttestTeWarten(Bool(FindString(t, ">") > 0 And TeOrt <> "")) : ProcedureReturn : EndIf
+      Pruefe(Bool(TeImHaupt() And HauptBelegt() And GadgetWidth(#G_TeFlaeche) > 300 And TmHatFokus()), "Terminal: Klick öffnet es über den Dateifenstern, die Tasten sind dort")
+      Pruefe(Bool(PfadName(TmOrdner()) = "Term Größe" And FindString(TeOrt, "Term Größe")), "im aktuellen Ordner (" + TeOrt + ")")
+      Pruefe(Bool(VerdecktSperre(#MP_Papierkorb) And VerdecktSperre(#MP_Kopieren) And Not VerdecktSperre(#MP_TeNeu)), "Dateiaktionen sind solange gesperrt")
+      SelbsttestTaste(14, "e") : SelbsttestTaste(8, "c") : SelbsttestTaste(4, "h") : SelbsttestTaste(31, "o") : SelbsttestTaste(49, " ") : SelbsttestTaste(4, "h") : SelbsttestTaste(31, "o") : SelbsttestTaste(36, #CR$)
+    Case 4 : If SelbsttestTeWarten(Bool(FindString(t, #LF$ + "ho") > 0)) : ProcedureReturn : EndIf
+      Pruefe(Bool(FindString(t, "echo ho" + #LF$ + "ho") > 0), "getippt und mit Return ausgeführt")
+      TmEinfuegen("cat") : SelbsttestTaste(36, #CR$)
+    Case 5 : If SelbsttestTeWarten(Bool(TmLaeuft() = "cat")) : ProcedureReturn : EndIf
+      Meldung = "" : SelbsttestTaste(96, "") : SelbsttestTaste(122, "")
+    Case 6 : If SelbsttestTeWarten(Bool(FindString(t, "^[OP") > 0)) : ProcedureReturn : EndIf
+      Pruefe(Bool(FindString(t, "^[[15~^[OP") > 0 And Not DialogOffen And Meldung = ""), "F5 und F1 kommen im Terminal an, nicht bei der Dateiliste") : SelbsttestTaste(8, "c", $40000)
+    Case 7 : If SelbsttestTeWarten(Bool(TmLaeuft() = "")) : ProcedureReturn : EndIf
+      Pruefe(Bool(TmLaeuft() = ""), "Strg+C beendet das Programm") : TmEinfuegen("x") : TmEinfuegen("y")
+    Case 8 : If SelbsttestTeWarten(Bool(FindString(t, "xy") > 0)) : ProcedureReturn : EndIf
+      Pruefe(Bool(FindString(t, "xy") > 0), "Eingefügtes steht in der Eingabezeile") : SelbsttestTaste(8, "c", $40000)
+      CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+        TeAntwort = 1 : TmAblegen("echo eins" + #LF$ + "echo zwei" + #LF$) : SelbsttestTaste(9, "v", $100000)
+      CompilerEndIf
+      WzZeichnen()
+    Case 9 : If SelbsttestTeWarten(Bool(FindString(Mid(t, FindString(t, "xy")), #LF$ + ">") > 0)) : ProcedureReturn : EndIf
+      Pruefe(Bool(FindString(Mid(t, FindString(t, "xy")), #LF$ + ">") > 0 And FindString(t, "not found") = 0), "Strg+C verwirft sie")
+      Pruefe(Bool(FindString(t, "echo eins") = 0), "mehrere Zeilen: ohne Zustimmung wird nichts eingefügt")
+      TeOeffnen("sleep 291", v)
+    Case 10 : If SelbsttestTeWarten(Bool(TeName = "sleep")) : ProcedureReturn : EndIf
+      Pruefe(Bool(TeName = "sleep" And FindString(t, "sleep 291") > 0), "Befehl aus dem Rechtsklick-Menü läuft im selben Terminal (" + TeName + ")")
+      TeAntwort = 1 : TeKnopfDruecken(#Te_Zu) : Pruefe(Bool(TeImHaupt() And TmLebt()), "✕ fragt, solange etwas läuft: Abbrechen lässt es offen")
+      Pruefe(Bool(Not TeDarfEnden()), "auch das Beenden der App fragt")
+      TeAntwort = 3 : TeKnopfDruecken(#Te_Zu) : Pruefe(Bool(TeOffen() And Not TeImHaupt() And Not HauptBelegt() And TeName = "sleep"), "Im Hintergrund lassen: Dateien sichtbar, das Programm läuft weiter")
+      Pruefe(Bool(TeStandText() = "sleep läuft"), "die Werkzeugleiste sagt es")
+      TeAntwort = 3 : TeOeffnen("echo nein", v) : Pruefe(Bool(TmLaeuft() = "sleep"), "zweiter Befehl: Abbrechen lässt das laufende Programm in Ruhe")
+      TeAntwort = 1 : Pruefe(Bool(TeOeffnen("echo nein", v) = #False And TmLaeuft() = "sleep"), "oder er geht nach draußen, ins Terminal des Systems")
+    Case 11
+      SelbsttestTeKlick() : Pruefe(Bool(TeImHaupt() And TmLaeuft() = "sleep"), "der Knopf zeigt dasselbe Terminal wieder") : breite = GadgetWidth(#G_TeFlaeche)
+      TeKnopfDruecken(#Te_Fenster)
+    Case 12
+      Pruefe(Bool(TeArt = 2 And IsWindow(#Fenster_Terminal) And Not HauptBelegt() And TmLaeuft() = "sleep" And FindString(t, "sleep 291") > 0), "eigenes Fenster: Inhalt und Programm ziehen mit um")
+      Pruefe(Bool(Einst\TerminalFenster), "gemerkt für das nächste Mal")
+    Case 13 : TeKnopfDruecken(#Te_Fenster)
+    Case 14
+      Pruefe(Bool(TeImHaupt() And Not IsWindow(#Fenster_Terminal) And TmLaeuft() = "sleep" And GadgetWidth(#G_TeFlaeche) = breite), "Einrasten: zurück über den Dateifenstern")
+      BrOeffnen()
+    Case 15
+      Pruefe(Bool(BrImHaupt() And TeOffen() And Not TeImHaupt() And TmLaeuft() = "sleep"), "Briefe öffnen versteckt es nur")
+      BrSchliessen() : TeAntwort = 2 : TeOeffnen("echo fertig-$((40+2)); pwd", v)
+    Case 16 : If SelbsttestTeWarten(Bool(FindString(t, #LF$ + "fertig-42") > 0)) : ProcedureReturn : EndIf
+      Pruefe(Bool(TeImHaupt() And FindString(t, #LF$ + "fertig-42") > 0 And FindString(t, "sleep") = 0 And CountString(t, "echo fertig") = 1 And TmLaeuft() = ""), "beenden und neu: frische Shell, der Befehl ist ihre erste Eingabe und steht nur einmal da")
+      i = TmPunkte : TeMenue(#MP_TeGroesser) : Pruefe(Bool(TmPunkte = i + 1 And Einst\TerminalSchrift = i + 1), "Schrift größer, gemerkt") : TeMenue(#MP_TeKleiner)
+      CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+        i = #Tm_Rand + (CountString(Left(t, FindString(t, #LF$ + "fertig-42")), #LF$) + 0.5) * TmZH / TmS      ; mit der Maus über die ersten sechs Zeichen dieser Zeile
+        TmAblegen("") : TmMaus(#PB_EventType_LeftButtonDown, #Tm_Rand + 1, i) : TmMaus(#PB_EventType_MouseMove, #Tm_Rand + Int(5.5 * TmZB / TmS), i) : TmMaus(#PB_EventType_LeftButtonUp, 0, 0) : SelbsttestTaste(8, "c", $100000)
+      CompilerEndIf
+    Case 17
+      CompilerIf #PB_Compiler_OS = #PB_OS_MacOS : Pruefe(Bool(TmAblage() = "fertig"), "mit der Maus markiert, Cmd+C kopiert („" + TmAblage() + "“)") : CompilerEndIf
+      TmEinfuegen("seq 1 300" + #CR$)
+      CompilerIf #PB_Compiler_OS = #PB_OS_Linux : Tm_eingeben(TmSicht, @"\r", 1) : CompilerEndIf
+    Case 18 : If SelbsttestTeWarten(Bool(FindString(t, #LF$ + "300") > 0)) : ProcedureReturn : EndIf
+      CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+        TmRad(10, #False, 50, 50) : i = TmVersatz : SelbsttestTaste(116, "", $20000) : Pruefe(Bool(i > 0 And tk_rueck(TmTerm) > 200), "das Mausrad blättert zurück (" + Str(i) + " Zeilen von " + Str(tk_rueck(TmTerm)) + ")")
+      CompilerEndIf
+      TeStartZeit - 5000 : TeAntwort = 0
+    Case 19
+      CompilerIf #PB_Compiler_OS = #PB_OS_MacOS : Pruefe(Bool(TmVersatz > 30), "Umschalt+Bild auf blättert weiter (" + Str(TmVersatz) + ")") : CompilerEndIf
+      SelbsttestTaste(14, "e") : SelbsttestTaste(7, "x") : SelbsttestTaste(34, "i") : SelbsttestTaste(17, "t") : SelbsttestTaste(36, #CR$)
+    Case 20 : If SelbsttestTeWarten(Bool(Not TeOffen())) : ProcedureReturn : EndIf
+      Pruefe(Bool(Not TeOffen() And Not HauptBelegt() And Not IsGadget(#G_TeFlaeche) And TmLaeuft() = "" And Not TmLebt()), "„exit“ schließt das Terminal, die Dateien sind wieder da")
+      Pruefe(Bool(TeTaktMs = 0), "danach läuft kein Zeitgeber mehr")
+      WzSchliessen() : FokusListe() : Gehe(0, d)
+    Case 21 : SelbsttestTaste(122, "")
+    Case 22 : If SelbsttestTeWarten(VsOffen()) : ProcedureReturn : EndIf
+      Pruefe(VsOffen(), "F1 gehört wieder den Dateifenstern") : VsSchliessen() : TmProbeAblage = #False : TeProbeShell = ""
+  EndSelect
+EndProcedure
+
 Procedure SelbsttestTasten(schritt.i, d.s)
   Protected v.s = d + "/tasten", i, f, t.s, x.s, NewList q.s()
-  Static aus.s
+  Static aus.s, vorher
   Select schritt
     Case 1
       CreateDirectory(v) : CreateDirectory(v + "/ziel")
@@ -3923,6 +4078,27 @@ Procedure SelbsttestTasten(schritt.i, d.s)
       Einst\KiDateien = #False : KontextMenueBauen(0, 2)
       Pruefe(Bool(GetMenuItemText(#M_Kontext, #K_Ki) = "Codex in diesem Ordner öffnen"), "abgeschaltet: nur der Ordner")
       ClearMap(Seite(0)\Korb()) : Einst\KiDateien = #True : SetEnvironmentVariable("PATH", aus) : RemoveEnvironmentVariable("SIMPLINC_PB_STARTPROBE") : DeleteFile(d + "/ki-start")
+      Gehe(0, d)
+    Case 11                                                ; Rückgängig beim Löschen, mit dem echten Papierkorb (nur eigene Wegwerfdateien, kommen zurück)
+      For i = 1 To 2 : f = CreateFile(#PB_Any, v + "/rueck " + StringField("eins|zwei", i, "|") + ".txt") : If f : WriteString(f, "Inhalt " + Str(i)) : CloseFile(f) : EndIf : Next
+      vorher = ListSize(RueckSchritte()) : SeiteAktivieren(0) : Gehe(0, v)
+    Case 12
+      SelbsttestCursor("rueck eins.txt") : AktionAuftrag(#Art_Papierkorb)
+    Case 13
+      Pruefe(Bool(FileSize(v + "/rueck eins.txt") = -1 And FindString(LMeldung, "„rueck eins.txt“ liegt im Papierkorb") And LMeldungKnopf = "Rückgängig" And LMeldungX2 > LMeldungX1), "gelöscht: Meldung mit Knopf „Rückgängig“ (" + LMeldung + ")")
+      Pruefe(Bool(ListeAufMeldung(@Seite(0), LMeldungX1 + 3, Seite(0)\Hoehe - 4) And Not ListeAufMeldung(@Seite(0), 4, Seite(0)\Hoehe - 4) And Not ListeAufMeldung(@Seite(1), LMeldungX1 + 3, Seite(1)\Hoehe - 4)), "der Knopf ist nur dort anklickbar, wo er steht")
+      KontextMenueBauen(0, 1)
+      Pruefe(Bool(GetMenuItemText(#M_Kontext, #K_Rueckgaengig) = "Rückgängig: „rueck eins.txt“ zurückholen"), "Rechtsklick-Menü nennt die Datei (" + GetMenuItemText(#M_Kontext, #K_Rueckgaengig) + ")")
+      SelbsttestCursor("rueck zwei.txt") : AktionAuftrag(#Art_Papierkorb)
+    Case 14
+      Pruefe(Bool(FileSize(v + "/rueck zwei.txt") = -1 And ListSize(RueckSchritte()) = MinI(#Rueck_Hoechstens, vorher + 2)), "zwei Löschungen, zwei Schritte zurück")
+      Seite(0)\Cursor = 0 : TasteUm = 0 : FokusListe() : SelbsttestWiderrufen()
+    Case 15
+      Pruefe(Bool(FileSize(v + "/rueck zwei.txt") = 8 And FileSize(v + "/rueck eins.txt") = -1), IIfS(Bool(#PB_Compiler_OS = #PB_OS_MacOS), "Cmd", "Strg") + "+Z holt die zuletzt gelöschte Datei zurück")
+      Pruefe(Bool(SelbsttestBei(0) = "rueck zwei.txt" And FindString(LMeldung, "ist wieder da") And LMeldungKnopf = ""), "der Cursor steht darauf (" + SelbsttestBei(0) + ", " + LMeldung + ")")
+      KontextEreignis(#K_Rueckgaengig)
+    Case 16
+      Pruefe(Bool(FileSize(v + "/rueck eins.txt") = 8 And ListSize(RueckSchritte()) = MinI(#Rueck_Hoechstens, vorher + 2) - 2), "noch einmal: auch die erste ist wieder da")
       Gehe(0, d)
   EndSelect
 EndProcedure
@@ -4149,11 +4325,11 @@ Procedure SelbsttestWeiter()
       If ProgramParameter(2) <> "--zeigen" And ProgramParameter(3) <> "--dialoge" : SelbsttestOptimierer(SelbsttestSchritt - 366, d) : EndIf
     Case 374 To 385
       If ProgramParameter(2) <> "--zeigen" And ProgramParameter(3) <> "--dialoge" : SelbsttestDoppelklick(SelbsttestSchritt - 373, d) : EndIf
-    Case 386 To 395                                          ; Linux: Tasten von xdotool brauchen einen Moment, bis sie ankommen
+    Case 386 To 423                                          ; Linux: Tasten von xdotool brauchen einen Moment, bis sie ankommen
       If ElapsedMilliseconds() - SelbsttestTasteUm < 600 And SelbsttestTasteUm : SelbsttestSchritt - 1 : ProcedureReturn : EndIf
-      If ProgramParameter(2) <> "--zeigen" And ProgramParameter(3) <> "--dialoge" : SelbsttestTasten(SelbsttestSchritt - 385, d) : EndIf
+      If ProgramParameter(2) <> "--zeigen" And ProgramParameter(3) <> "--dialoge" : SelbsttestTasten(SelbsttestSchritt - 385, d) : SelbsttestTerminal(SelbsttestSchritt - 401, d) : EndIf
     Default
-      If SelbsttestSchritt >= IIfI(Bool(ProgramParameter(2) = "--zeigen"), 400, 396)
+      If SelbsttestSchritt >= IIfI(Bool(ProgramParameter(2) = "--zeigen"), 400, 424)
         If IsWindow(#D_Fenster) : Pruefe(#False, "ein Dialog blieb offen") : PostEvent(#PB_Event_CloseWindow, #D_Fenster, 0) : ProcedureReturn : EndIf      ; sonst hängt der Test darin fest
         PrintN(IIfS(Bool(SelbsttestFehler = 0), "SELBSTTEST BESTANDEN", "SELBSTTEST: " + Str(SelbsttestFehler) + " Fehler"))
         Beenden = #True
@@ -4287,6 +4463,7 @@ Procedure Starten()
     MenuItem(#MP_Verschieben, "Verschieben" + #TAB$ + "F6")
     MenuItem(#MP_NeuerOrdner, "Neuer Ordner …" + #TAB$ + "F7")
     MenuItem(#MP_Papierkorb, "In den Papierkorb …" + #TAB$ + "F8")
+    MenuItem(#MP_Rueckgaengig, "Löschen oder Verschieben rückgängig")
     MenuBar()
     MenuItem(#MP_Aktualisieren, "Aktualisieren")
     MenuItem(#MP_PfadEingabeOeffnen, "Pfad eingeben …" + #TAB$ + IIfS(Bool(#PB_Compiler_OS = #PB_OS_MacOS), "Cmd+L", "Ctrl+L"))
@@ -4299,6 +4476,7 @@ Procedure Starten()
     MenuItem(#MP_Briefe, "Briefe und Notizen")
     MenuItem(#MP_InOeffnen, "Internetseiten")
     MenuItem(#MP_Optimierer, "Optimierer")
+    MenuItem(#MP_TeOeffnen, "Terminal")
     MenuItem(#MP_Umwandeln, "Bilder und Videos umwandeln …")
     MenuItem(#MP_Vergleichen, "Ordner vergleichen …")
     MenuItem(#MP_SiNeu, "Ordner sichern: neuer Job …")
@@ -4325,10 +4503,7 @@ Procedure Starten()
     AddKeyboardShortcut(#Fenster, #PB_Shortcut_Control | #PB_Shortcut_P, #MP_VorDrucken)
   CompilerEndIf
 
-  AddKeyboardShortcut(#Fenster, #PB_Shortcut_F1, #MP_Tasten) : AddKeyboardShortcut(#Fenster, #PB_Shortcut_F2, #MP_Umbenennen)
-  AddKeyboardShortcut(#Fenster, #PB_Shortcut_F4, #MP_Bearbeiten) : AddKeyboardShortcut(#Fenster, #PB_Shortcut_F5, #MP_Kopieren)
-  AddKeyboardShortcut(#Fenster, #PB_Shortcut_F6, #MP_Verschieben) : AddKeyboardShortcut(#Fenster, #PB_Shortcut_F7, #MP_NeuerOrdner)
-  AddKeyboardShortcut(#Fenster, #PB_Shortcut_F8, #MP_Papierkorb)
+  FKuerzel(#True)
 
   BindGadgetEvent(#G_ListeL, @ListeDragStartGebunden(), #PB_EventType_DragStart)
   BindGadgetEvent(#G_ListeR, @ListeDragStartGebunden(), #PB_EventType_DragStart)
@@ -4360,7 +4535,9 @@ Procedure Starten()
   LeserArchiv = @ArcLesen() : SigArchiv = @ArcSignatur()
   LeserCacheText = @CacheTextFuerLeser() : LeserCacheSchreiben = @CacheSchreiben()
   MacLupeEinhaengen(#G_ListeL, @VsLupe())      ; Vorschau: zwei Finger spreizen vergrößert
+  TmFenster(#Fenster)                          ; Tasten zuerst ans Terminal, wenn es sie hat
   MacRadEinhaengen(#G_ListeL, @RadGerollt())   ; pixelgenaues Rollen für Listen und Seitenleiste
+  MacWiderrufEinhaengen(#G_ListeL, @WiderrufInListe())      ; Cmd+Z in der Dateiliste holt Gelöschtes zurück
   MacErsterKlickZulassen(#G_ListeL)            ; erster Klick ins inaktive Fenster wirkt sofort (Original P-54)
   AddWindowTimer(#Fenster, 4, 2000)            ; Ordner-Abgleich alle 2 s (Original H-01)
   ListeNeu(@Seite(0), #G_ListeL, 0)
@@ -4395,7 +4572,7 @@ EndProcedure
 
 Procedure Ende()
   VsMerken()
-  BrEnde() : InEnde() : OpEnde()
+  BrEnde() : InEnde() : OpEnde() : TeEnde()
   Speichern()
   LeserAnhalten(2000)
   ArcAufraeumen()
@@ -4443,7 +4620,8 @@ Procedure Verarbeite(ev.i)
         Case #Fenster_Rechner : WzRechnerSchliessen()
         Case #Fenster_Briefe : If Not DialogOffen : BrSchliessen() : EndIf
         Case #Fenster_Internet : If Not DialogOffen : InSchliessen() : EndIf
-        Case #Fenster : If Not DialogOffen : Beenden = #True : EndIf
+        Case #Fenster_Terminal : If Not DialogOffen : TeSchliessen() : EndIf
+        Case #Fenster : If Not DialogOffen And TeDarfEnden() : Beenden = #True : EndIf
       EndSelect
     Case #PB_Event_SizeWindow
       If EventWindow() = #Fenster_Auftraege : AuftraegeFensterGroesse() : EndIf
@@ -4471,6 +4649,8 @@ Procedure Verarbeite(ev.i)
         BrEntwurfSichern()
       ElseIf EventTimer() = #In_Zeitgeber
         InTakt()
+      ElseIf EventTimer() = #Te_Zeitgeber
+        TeTakt()
       ElseIf EventTimer() = #Op_Zeitgeber
         OpMalen()
       ElseIf EventTimer() = 12
@@ -4650,6 +4830,8 @@ Procedure Verarbeite(ev.i)
           BrEreignis(g, typ)
         Case #Fenster_Internet
           InEreignis(g, typ)
+        Case #Fenster_Terminal
+          TeEreignis(g, typ)
         Case #Fenster_Vorschau
           If g = #G_VCanvas : VsEreignis(typ) : EndIf
         Default
@@ -4663,6 +4845,7 @@ Procedure Verarbeite(ev.i)
             Case #G_VCanvas : VsEreignis(typ)
             Case #G_BrKopf To #G_BrBlatt : BrEreignis(g, typ)
             Case #G_InKopf : InEreignis(g, typ)
+            Case #G_TeKopf, #G_TeFlaeche : TeEreignis(g, typ)
             Case #G_OpSeite : OpEreignis(typ)
             Case #G_Griff, #G_Griff2
               If Not GriffZiehen : GriffNr = Bool(g = #G_Griff2) : EndIf
@@ -4673,6 +4856,7 @@ Procedure Verarbeite(ev.i)
                 Case #LSA_Oeffnen
                   If Leiste\KlickPfad <> "" And BrImHaupt() And Not BrSchliessen() : ProcedureReturn : EndIf
                   If Leiste\KlickPfad <> "" And InImHaupt() : InSchliessen() : EndIf
+                  If Leiste\KlickPfad <> "" : TeVerstecken() : EndIf
                   If Leiste\KlickPfad <> "" And Not OpSchliessen() : ProcedureReturn : EndIf
                   If Leiste\KlickPfad <> "" And VsAlle() : VsSchliessen() : EndIf
                   If Leiste\KlickPfad <> "" : Gehe(Aktiv, Leiste\KlickPfad) : FokusListe() : EndIf

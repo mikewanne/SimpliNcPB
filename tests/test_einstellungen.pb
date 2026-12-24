@@ -112,6 +112,18 @@ ProcedureUnit Alles_aus_SimpliNC_uebernehmen()
   Assert(e\Thema = "dark" And e\ZeigeGroesse = #False And e\SchriftGroesse = 15, "Darstellung")
   Assert(e\SortRechtsSpalte = 2 And e\SortRechtsAuf = #False And e\SortLinksAuf = #True, "Sortierung")
   Assert(e\BreiteArt = 60 And e\BreiteGroesse = 100 And e\BreiteDatum = 160, "Spaltenbreiten")
-  Assert(e\Terminal = "iterm2" And ListSize(e\FilterVerlauf()) = 2, "Programme/Filter")
+  Assert(e\Terminal = "iterm2" And Not e\TerminalInnen And ListSize(e\FilterVerlauf()) = 2, "Programme/Filter")
   Assert(Not EinstAllesUebernehmen(@e), "nur einmal")
+EndProcedureUnit
+
+ProcedureUnit Terminal_alte_Wahl_bleibt_sonst_eingebaut()
+  Protected e.Einstellungen, konf.s = EinstOrdner() + "settings.json"
+  EinstStandard(@e) : Assert(e\TerminalInnen And e\TerminalStart = 0 And e\TerminalSchrift = 14, "Vorgabe: eingebaut, Shell")
+  SchreibeDatei(konf, ~"{\"Terminal\": \"terminal\"}")
+  Assert(EinstLaden(@e) And e\TerminalInnen, "nie etwas gewählt: eingebaut")
+  SchreibeDatei(konf, ~"{\"Terminal\": \"iterm2\"}")
+  Assert(EinstLaden(@e) And Not e\TerminalInnen, "iTerm2 vor 1.5.0 gewählt: bleibt außerhalb")
+  e\TerminalInnen = #True : e\TerminalStart = 2 : e\TerminalSchrift = 18
+  Assert(EinstSpeichern(@e) And EinstLaden(@e))
+  Assert(e\Terminal = "iterm2" And e\TerminalInnen And e\TerminalStart = 2 And e\TerminalSchrift = 18, "danach neu gewählt: gilt")
 EndProcedureUnit

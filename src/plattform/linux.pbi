@@ -81,6 +81,7 @@ Procedure.i MacMausGedrueckt()
 EndProcedure
 
 Procedure MacErsterKlickZulassen(gadget.i) : EndProcedure
+Procedure MacWiderrufEinhaengen(gadget.i, handler.i) : EndProcedure     ; Strg+Z kommt hier als Taste bei der Liste an
 Procedure MacRadEinhaengen(gadget.i, handler.i) : EndProcedure     ; Mausrad läuft über #PB_EventType_MouseWheel
 Procedure MacLupeEinhaengen(gadget.i, handler.i) : EndProcedure
 Procedure MacEbeneFaerben(view.i, farbe.i) : EndProcedure

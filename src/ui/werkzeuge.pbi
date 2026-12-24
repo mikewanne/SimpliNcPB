@@ -29,6 +29,7 @@ Enumeration WzAktion 1
   #WzA_Klappen
   #WzA_Seite
   #WzA_Seiten
+  #WzA_Terminal
 EndEnumeration
 
 Enumeration WzGruppe
@@ -39,8 +40,8 @@ Enumeration WzGruppe
 EndEnumeration
 #WzSym_Offen = -1            ; Klappdreieck, im Vektor-Durchgang
 #WzSym_Zu = -2
-#WzEingebaut$ = "Taschenrechner|Briefe|Ordner vergleichen|Optimierer"
-#WzEingebaute = 4
+#WzEingebaut$ = "Taschenrechner|Briefe|Ordner vergleichen|Optimierer|Terminal"
+#WzEingebaute = 5
 
 Structure WzFeld
   X.i
@@ -77,6 +78,9 @@ Global NewMap WzFehlt.i(), WzPrueft.i, WzKontext.s
 Global SchriftRechner.Schrift
 
 Declare OpOeffnen()
+Declare.i TeOeffnen(befehl.s, ordner.s)
+Declare.s TeHier()
+Declare.s TeStandText()
 Declare Anordnen()
 Declare BrOeffnen()
 Declare InOeffnen(nr.i)
@@ -254,6 +258,7 @@ Procedure WzMalen(*f.WzFlaeche, nochmal.i = #False)
           Case 1 : WzZeile(*f, y, b, zh, S, "Briefe", #WzA_Briefe, "", #Sym_Brief, 0)
           Case 2 : WzZeile(*f, y, b, zh, S, "Ordner vergleichen", #WzA_Vergleichen, "", #Sym_Vergleich, 0)
           Case 3 : WzZeile(*f, y, b, zh, S, "Optimierer", #WzA_Optimierer, "", #Sym_Besen, 0)
+          Case 4 : WzZeile(*f, y, b, zh, S, "Terminal", #WzA_Terminal, "", #Sym_Terminal, 0, TeStandText())
         EndSelect
       Next
     EndIf
@@ -432,6 +437,7 @@ Procedure WzAktionAusfuehren(*f.WzFlaeche, aktion.i, wert.s)
     Case #WzA_Briefe : WzSchliessen() : BrOeffnen()
     Case #WzA_Seite : InOeffnen(Val(wert))
     Case #WzA_Optimierer : OpOeffnen()
+    Case #WzA_Terminal : TeOeffnen("", TeHier())
     Case #WzA_Seiten : InEinstellen()
     Case #WzA_Sichern : SiKontextMenue(wert)
     Case #WzA_Klappen : Einst\WerkzeugeZu ! (1 << Val(wert)) : WzHaupt\Oben = 0 : Speichern() : WzZeichnen()
@@ -469,7 +475,7 @@ Procedure WzMenue(punkt.i)
     Case #MP_WzStarten : WzAktionAusfuehren(@WzHaupt, #WzA_Programm, WzKontext)
     Case #MP_WzHoch, #MP_WzRunter
       If VkSchieben(Einst\Programme(), #VK_SYSTEM$, WzKontext, IIfI(Bool(punkt = #MP_WzHoch), -1, 1), WzFehlt()) : Speichern() : EndIf
-    Case #MP_WzTeil1 To #MP_WzTeil4 : Einst\WerkzeugeAus ! (1 << (punkt - #MP_WzTeil1)) : Speichern()
+    Case #MP_WzTeil1 To #MP_WzTeil5 : Einst\WerkzeugeAus ! (1 << (punkt - #MP_WzTeil1)) : Speichern()
     Case #MP_WzTeilAlle : Einst\WerkzeugeAus = 0 : Speichern()
     Case #MP_WzWeg : If VkWeg(Einst\Programme(), #VK_SYSTEM$, WzKontext) : Speichern() : EndIf
   EndSelect

@@ -51,26 +51,14 @@ Global NewList KontextZiele.s()            ; Ziele der Untermenüs (Index = Men�
 Global NewList KontextQuellen.s()          ; Auswahl zum Zeitpunkt des Menüs
 Global KontextGeklickt.s                    ; angeklickter Eintrag (Vollpfad) oder ""
 Global KontextSeite.i
-Global NewList LetzteVerschiebung.s()      ; "ziel" + Chr(9) + "dev:ino" + Chr(9) + "ursprung" (Rückgängig)
-
-; --- Agenten wie Original (core/platformpaths.py AGENT_TERMINALS, _user_bin_dirs) --------------------------------------
-Procedure.s AgentPfad(befehl.s)
-  Protected suchpfad.s = GetEnvironmentVariable("PATH"), heim.s = GetHomeDirectory(), i, n, d.s, verz, name.s
-  suchpfad + ":" + heim + ".local/bin:" + heim + "bin:" + heim + ".opencode/bin:/opt/homebrew/bin:/usr/local/bin:/opt/local/bin"
-  If ExamineDirectory(0, heim + ".nvm/versions/node", "*")
-    While NextDirectoryEntry(0)
-      name = DirectoryEntryName(0)
-      If name <> "." And name <> ".." : suchpfad + ":" + heim + ".nvm/versions/node/" + name + "/bin" : EndIf
-    Wend
-    FinishDirectory(0)
-  EndIf
-  n = CountString(suchpfad, ":") + 1
-  For i = 1 To n
-    d = StringField(suchpfad, i, ":")
-    If d <> "" And FileSize(PfadVerbinden(d, befehl)) > 0 : ProcedureReturn PfadVerbinden(d, befehl) : EndIf
-  Next
-  ProcedureReturn ""
-EndProcedure
+; Was „Rückgängig“ zurücknimmt, das Jüngste zuletzt. Gilt bis zum Beenden der App; im Papierkorb liegt Gelöschtes auch danach noch.
+#Rueck_Hoechstens = 20
+Structure RueckSchritt
+  Art.i                    ; #Art_Verschieben oder #Art_Papierkorb
+  List Zeilen.s()          ; verschoben: "ziel" + Chr(9) + "dev:ino" + Chr(9) + "ursprung"
+  List Korb.KorbStueck()   ; gelöscht
+EndStructure
+Global NewList RueckSchritte.RueckSchritt()
 
 ; Nur für den eigenen Benutzer lesbar, legt nie über etwas Vorhandenes (auch keinen Link)
 Procedure.i KontextTempDatei(pfad.s, text.s)
@@ -81,12 +69,13 @@ Procedure.i KontextTempDatei(pfad.s, text.s)
   ProcedureReturn ok
 EndProcedure
 
-; Führt einen Shell-Befehl in einem neuen Terminalfenster aus; danach bleibt die Shell offen (Skripte wörtlich aus dem Original).
+; Führt einen Shell-Befehl im eingebauten Terminal oder in einem neuen Terminalfenster aus; danach bleibt die Shell offen (Skripte wörtlich aus dem Original).
 ; Der Befehl geht über eine Datei an osascript – nie in den Skripttext eingebettet (wie Original: argv).
 Procedure TerminalMitBefehl(befehl.s, terminal.s)
   Protected skript.s, sDatei.s, f, t.s
   If Not StaTextSicher(befehl) : MeldungZeigen("Nicht ausgeführt: Im Namen der Datei oder des Ordners stehen Steuerzeichen.", 8000) : ProcedureReturn : EndIf
   If PrgProbe("terminal " + befehl) : ProcedureReturn : EndIf
+  If Einst\TerminalInnen And TeOeffnen(befehl, TeHier()) : ProcedureReturn : EndIf      ; #False: gibt es hier nicht, oder es soll nach außen
   If terminal = "iterm2" And FileSize("/Applications/iTerm.app") <> -2 And FileSize(GetHomeDirectory() + "Applications/iTerm.app") <> -2
     MeldungZeigen("iTerm2 nicht gefunden – Terminal wird verwendet.") : terminal = "terminal"
   EndIf
@@ -251,6 +240,18 @@ Procedure KontextFensterPunkte(s.i, basis.i, text.s)
   Next
 EndProcedure
 
+Procedure.s RueckText()                                      ; was „Rückgängig“ gerade zurücknimmt
+  Protected n, name.s
+  If LastElement(RueckSchritte()) = 0 : ProcedureReturn "Rückgängig" : EndIf
+  If RueckSchritte()\Art = #Art_Verschieben
+    n = ListSize(RueckSchritte()\Zeilen())
+    ProcedureReturn "Rückgängig: " + Str(n) + IIfS(Bool(n = 1), " verschobenen Eintrag", " verschobene Einträge") + " zurück"
+  EndIf
+  n = ListSize(RueckSchritte()\Korb()) : FirstElement(RueckSchritte()\Korb()) : name = PfadName(RueckSchritte()\Korb()\Von)
+  If Len(name) > 40 : name = Left(name, 24) + "…" + Right(name, 14) : EndIf
+  ProcedureReturn "Rückgängig: " + IIfS(Bool(n = 1), "„" + name + "“", Str(n) + " gelöschte Einträge") + " zurückholen"
+EndProcedure
+
 ; Baut das Menü nach der eigenen Reihenfolge (Einstellungen → Rechtsklick)
 Procedure KontextMenueBauen(s.i, zeile.i)
   Protected imArchiv, *l.Liste = @Seite(s), kurz.s, mixed, n, anzahl, i, aktive = AuftraegeAktiv(), nichts, keinText, nurKop, nurVer, alleAn, NewList z.MoZeile()
@@ -315,8 +316,7 @@ Procedure KontextMenueBauen(s.i, zeile.i)
       Case "umwandeln" : If KontextUmwandelbar() : KontextPunkt(#K_Umwandeln, "Umwandeln …") : EndIf
       Case "auswahlordner" : KontextPunkt(#K_NeuerOrdnerAuswahl, "Neuer Ordner mit Auswahl …", Bool(nichts Or imArchiv))
       Case "rueckgaengig"
-        n = ListSize(LetzteVerschiebung())
-        If n : KontextPunkt(#K_Rueckgaengig, "Rückgängig: " + Str(n) + IIfS(Bool(n = 1), " verschobenen Eintrag", " verschobene Einträge") + " zurück", Bool(aktive > 0)) : EndIf
+        If ListSize(RueckSchritte()) : KontextPunkt(#K_Rueckgaengig, RueckText(), Bool(aktive > 0)) : EndIf
       Case "loeschen"
         If mixed : KontextPunkt(#K_NurLoeschen, "Nur „" + kurz + "“ löschen") : EndIf
         KontextPunkt(#K_Loeschen, IIfS(Bool(anzahl > 0), Str(anzahl) + " markierte Einträge löschen", "Löschen"), nichts)
@@ -406,19 +406,41 @@ EndProcedure
 
 Procedure KontextRueckgaengig()
   Protected NewList q.s(), *a.Auftrag
-  If ListSize(LetzteVerschiebung()) = 0 : MeldungZeigen("Nichts zum Rückgängigmachen.", 3000) : ProcedureReturn : EndIf
+  If LastElement(RueckSchritte()) = 0 : MeldungZeigen("Nichts zum Rückgängigmachen.", 3000) : ProcedureReturn : EndIf
   If AuftraegeAktiv() : MeldungZeigen("Rückgängig geht erst, wenn alle Aufträge fertig sind.") : ProcedureReturn : EndIf
-  ForEach LetzteVerschiebung() : AddElement(q()) : q() = LetzteVerschiebung() : Next
-  ClearList(LetzteVerschiebung())
-  *a = AuftragNeu(#Art_Rueckgaengig, "", q())
+  If RueckSchritte()\Art = #Art_Papierkorb
+    ForEach RueckSchritte()\Korb() : AddElement(q()) : q() = RueckSchritte()\Korb()\Von : Next
+    FirstElement(q())
+    *a = AuftragNeu(#Art_AusKorb, PfadEltern(q()), q())
+    CopyList(RueckSchritte()\Korb(), *a\Korb()) : AnkunftVorher(Str(*a\Id)) = AnkunftStand()      ; danach steht der Cursor auf dem Zurückgeholten
+  Else
+    *a = AuftragNeu(#Art_Rueckgaengig, "", RueckSchritte()\Zeilen())
+  EndIf
+  DeleteElement(RueckSchritte())
+  Meldung = "" : AktionTitel()
   AuftraegeStarten(#True)
 EndProcedure
 
-; Nach einem Verschiebe-Auftrag: dessen Einträge werden die neue „letzte Verschiebung“ (Original A-11)
+; Nach einem Auftrag: Verschobenes und Gelöschtes lässt sich zurücknehmen (Original A-11 kannte nur die letzte Verschiebung)
 Procedure KontextLetzteMerken(*a.Auftrag)
-  If *a\Art <> #Art_Verschieben Or ListSize(*a\Rueck()) = 0 : ProcedureReturn : EndIf
-  ClearList(LetzteVerschiebung())
-  ForEach *a\Rueck() : AddElement(LetzteVerschiebung()) : LetzteVerschiebung() = *a\Rueck() : Next
+  Protected n, t.s
+  Select *a\Art
+    Case #Art_Verschieben : n = ListSize(*a\Rueck())
+    Case #Art_Papierkorb : n = ListSize(*a\Korb())
+    Case #Art_AusKorb
+      LockMutex(AuftragMutex) : If FirstElement(*a\Probleme()) : t = *a\Probleme() : EndIf : UnlockMutex(AuftragMutex)
+      If t <> "" : MeldungZeigen(t, 12000)
+      ElseIf *a\DateienFertig : MeldungZeigen(IIfS(Bool(*a\QuellenZahl = 1), "„" + PfadName(*a\Quelle1) + "“ ist wieder da.", Str(*a\DateienFertig) + " Einträge sind wieder da."), 5000) : EndIf
+      ProcedureReturn
+  EndSelect
+  If n = 0 : ProcedureReturn : EndIf
+  LastElement(RueckSchritte()) : AddElement(RueckSchritte()) : RueckSchritte()\Art = *a\Art
+  If *a\Art = #Art_Verschieben : CopyList(*a\Rueck(), RueckSchritte()\Zeilen()) : Else : CopyList(*a\Korb(), RueckSchritte()\Korb()) : EndIf
+  If *a\Art = #Art_Papierkorb
+    FirstElement(*a\Korb())
+    MeldungZeigen(IIfS(Bool(n = 1), "„" + PfadName(*a\Korb()\Von) + "“ liegt", Str(n) + " Einträge liegen") + " im Papierkorb.", 10000, "Rückgängig")
+  EndIf
+  While ListSize(RueckSchritte()) > #Rueck_Hoechstens : FirstElement(RueckSchritte()) : DeleteElement(RueckSchritte()) : Wend
 EndProcedure
 
 ; Rückgabe #True, wenn der Menüpunkt zum Kontextmenü gehörte
