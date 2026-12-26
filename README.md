@@ -25,6 +25,7 @@
 - 👀 **Vorschau mit Leertaste oder Doppelklick:** Bilder, PDF, Text, formatiertes Markdown, Hex, Archive und Ordner – mit Zoom, Drucken und auf Wunsch im eigenen Fenster.
 - ▶️ **Videos und Musik abspielen:** mit dem Player, den das System schon hat, samt Zeitleiste, Lautstärke und Vollbild. Es wird nichts installiert.
 - 🌐 **HTML-Dateien ansehen:** als fertige Seite, ab Werk ohne Internet und ohne Skripte. SVG erscheint als Bild.
+- 🧊 **3D-Modelle (STL) ansehen:** mit der Maus drehen und zoomen, die Maße stehen oben. Ohne Zusatzprogramm und ohne besondere Grafikkarte.
 - ⌨️ **Alles mit der Tastatur:** Tippen springt zur Datei, `F2` umbenennen, `F5` kopieren, `F6` verschieben, `F7` neuer Ordner, `F8` in den Papierkorb (mit Rückfrage). `F1` zeigt alle Tasten.
 - 🤖 **KI-Programme per Rechtsklick:** Codex, Claude Code, Antigravity, OpenCode und Pi öffnen im Terminal, auf Wunsch mit den Namen der markierten Dateien. Im Menü steht nur, was installiert ist; die App selbst schickt nichts ins Netz und braucht keine Schlüssel.
 - 💻 **Eingebautes Terminal, genau eins:** öffnet im aktuellen Ordner über den Dateifenstern oder als eigenes Fenster. Es beginnt auf Wunsch gleich mit Codex oder Claude. Für kurze Arbeiten gedacht, kein Ersatz für ein volles Terminal-Programm.
@@ -41,7 +42,7 @@
 - 🚀 **Schneller Start:** Das Fenster ist im Mittel nach 0,25 s da, bei der Python-Version nach 0,49 s.
 - 🪶 **4,8 MB auf der Platte, keine mitgelieferte Laufzeitumgebung.** Einzige fremde Bibliothek ist `libvterm` für das Terminal (nur macOS, fest eingebaut). Der Arbeitsspeicher ist nicht kleiner als bei der Python-Version (siehe unten).
 
-> **Stand 1.6.1:** läuft auf macOS mit Apple Silicon. Unter Linux gibt es eine erste Fassung: Sie übersetzt auf Zorin OS 18.2 (x86_64) und besteht dort alle Tests, ist im Alltag aber noch wenig erprobt. Das fertige Linux-Paket unter [Releases](https://github.com/mikewanne/SimpliNcPB/releases) ist noch **Version 0.5.7**; die Werkzeuge ab 0.6 gibt es bisher nur im Quelltext.
+> **Stand 1.6.2:** läuft auf macOS mit Apple Silicon. Unter Linux gibt es eine erste Fassung: Sie übersetzt auf Zorin OS 18.2 (x86_64) und besteht dort alle Tests, ist im Alltag aber noch wenig erprobt. Das fertige Linux-Paket unter [Releases](https://github.com/mikewanne/SimpliNcPB/releases) ist noch **Version 0.5.7**; die Werkzeuge ab 0.6 gibt es bisher nur im Quelltext.
 
 ---
 
@@ -91,7 +92,7 @@ Die **Leertaste** (oder `F3`) zeigt die Datei unter dem Cursor: Bilder, PDF, Tex
 - **Eigenes Fenster:** ein Klick auf den gleichnamigen Knopf, zurück mit „Einrasten“. Dieselbe Wahl steht unter *Einstellungen → Fenster → Dateivorschau*.
 - **Öffnen, als Kopie speichern, drucken** direkt aus der Vorschau.
 - **Markdown formatiert:** Überschriften, Listen, Tabellen, Code und anklickbare Links; der Knopf „Quelltext“ schaltet um. Bilder in der Datei erscheinen als Link, nicht als Bild.
-- **Doppelklick:** Text, Markdown, Bilder, PDF und HTML öffnen hier, Programme starten, Videos und Musik spielen hier, Word und Ähnliches geht an sein Programm. Skripte werden immer nur angezeigt. Abschaltbar unter *Einstellungen → Fenster*.
+- **Doppelklick:** Text, Markdown, Bilder, PDF, HTML und 3D-Modelle öffnen hier, Programme starten, Videos und Musik spielen hier, Word und Ähnliches geht an sein Programm. Skripte werden immer nur angezeigt. Abschaltbar unter *Einstellungen → Fenster*.
 
 ### Videos, Musik und Bilder
 
@@ -109,6 +110,14 @@ Die **Leertaste** (oder `F3`) zeigt die Datei unter dem Cursor: Bilder, PDF, Tex
 - **SVG** ist ein Bild wie jedes andere: vergrößern ohne Treppen, drehen, drucken. Unter Linux braucht es dafür librsvg, das die meisten Arbeitsumgebungen mitbringen; sonst steht der Text da. Dasselbe gilt für absichtlich aufgeblähte SVG, die den Rechner lahmlegen würden.
 - Fehlt unter Linux WebKitGTK oder darf es seine Seiten nicht abschotten (`bubblewrap`), öffnet der Doppelklick den Browser.
 - Abschaltbar unter *Einstellungen → Fenster → HTML-Dateien hier als Seite anzeigen*.
+
+### 3D-Modelle (STL)
+
+- **Drehen** mit gedrückter Maustaste, **verschieben** mit `Umschalt` oder der rechten Taste, **zoomen** mit dem Mausrad. `←`/`→` drehen in Schritten, „Einpassen“ stellt den Blick zurück.
+- **Oben stehen** Breite × Tiefe × Höhe und die Zahl der Dreiecke. STL kennt keine Einheit; angezeigt wird mm, wie beim 3D-Druck üblich.
+- **Beide Fassungen:** binär und Text. SimpliNC PB rechnet und malt selbst, darum läuft es überall gleich. Während der Bewegung ist das Bild gröber, danach wird es glatt.
+- **Große Modelle:** 1 Million Dreiecke brauchen beim Drehen rund 0,1 Sekunden je Bild. Über 6 Millionen übernimmt das Programm des Systems, ebenso bei beschädigten Dateien. Drucken geht hier nicht.
+- Abschaltbar unter *Einstellungen → Fenster → 3D-Modelle (STL) hier anzeigen*.
 
 ![SimpliNC PB Vorschau eines PDF](docs/screenshots/simplinc-pb-vorschau.png)
 
@@ -161,7 +170,7 @@ Neben **Dunkel** (oben) und **System (hell/dunkel automatisch)** bringt SimpliNC
 
 PureBasic gibt es für macOS, Linux und Windows. Von selbst läuft diese App dort aber nicht: Vieles ist direkt für macOS geschrieben und muss je System ersetzt werden.
 
-**SimpliNC PB** ist dafür in Schichten getrennt. **Stand 1.6.1: erste Linux-Fassung.** Sie übersetzt auf Zorin OS 18.2 (x86_64, GTK 3) und besteht dort alle Tests und den GUI-Selbsttest auf einem unsichtbaren Bildschirm. Im Alltag ist sie noch wenig erprobt; gedruckt wurde unter Linux noch nie, und die Zwei-Finger-Gesten sind nur für den Mac gebaut. Einrichten: fertiges Paket aus den [Releases](https://github.com/mikewanne/SimpliNcPB/releases) entpacken und `./linux_installieren.sh` starten (ab Ubuntu 24.04 / Zorin OS 18). Aus dem Quelltext geht es mit demselben Skript und PureBasic 6.50. Zu Windows gibt es keine Vorbereitung.
+**SimpliNC PB** ist dafür in Schichten getrennt. **Stand 1.6.2: erste Linux-Fassung.** Sie übersetzt auf Zorin OS 18.2 (x86_64, GTK 3) und besteht dort alle Tests und den GUI-Selbsttest auf einem unsichtbaren Bildschirm. Im Alltag ist sie noch wenig erprobt; gedruckt wurde unter Linux noch nie, und die Zwei-Finger-Gesten sind nur für den Mac gebaut. Einrichten: fertiges Paket aus den [Releases](https://github.com/mikewanne/SimpliNcPB/releases) entpacken und `./linux_installieren.sh` starten (ab Ubuntu 24.04 / Zorin OS 18). Aus dem Quelltext geht es mit demselben Skript und PureBasic 6.50. Zu Windows gibt es keine Vorbereitung.
 
 | Schicht | Ordner | Stand |
 |---|---|---|

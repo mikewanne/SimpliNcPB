@@ -94,7 +94,7 @@ EndProcedure
 
 Procedure StaAuf(pfad.s, imArchiv.i, programm.i)
   Protected *a.StaAuftrag = AllocateStructure(StaAuftrag)
-  FilmAn = Bool(Einst\FilmInNC <> 0) : HtmAn = Bool(Einst\HtmlInNC <> 0)
+  FilmAn = Bool(Einst\FilmInNC <> 0) : HtmAn = Bool(Einst\HtmlInNC <> 0) : StlAn = Bool(Einst\ModellInNC <> 0)
   *a\Pfad = pfad : *a\ImArchiv = imArchiv : *a\Programm = programm : *a\NurPruefen = Selbsttest
   StaLaufend + 1 : LeserZaehlen(1)
   If CreateThread(@StaThread(), *a) = 0 : LeserZaehlen(-1) : StaLaufend - 1 : FreeStructure(*a) : EndIf

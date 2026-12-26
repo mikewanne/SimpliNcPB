@@ -5,6 +5,7 @@ XIncludeFile "../src/plattform/posix.pbi"
 XIncludeFile "../src/kern/vorschau.pbi"
 XIncludeFile "../src/kern/film.pbi"
 XIncludeFile "../src/kern/html.pbi"
+XIncludeFile "../src/kern/stl.pbi"
 XIncludeFile "../src/kern/starten.pbi"
 XIncludeFile "../src/kern/terminalwahl.pbi"
 PureUnitOptions(ThreadOnly, MainCode)

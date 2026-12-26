@@ -2,7 +2,7 @@
 # Prüft den Arbeitsstand vom Mac aus auf einem Linux-Rechner mit PureBasic, auf unsichtbaren Bildschirmen (xvfb).
 #   tests/linux_pruefen.sh alles            bauen, dann Unit-Tests, Selbsttest, Webprobe und Mausprobe gleichzeitig
 #   tests/linux_pruefen.sh bau|tests|selbsttest|web|maus     einzeln (maus2 = nur Auswerfen und Einrasten, maus3 = nur Optimierer und Rechtsklick-Menü,
-#                                           maus7 = nur Videos, maus8 = nur Markieren, maus9 = nur HTML, film = nur der Player ohne NC, html = nur die HTML-Ansicht ohne NC)
+#                                           maus7 = nur Videos, maus8 = nur Markieren, maus9 = nur HTML, maus10 = nur 3D-Modelle, film = nur der Player ohne NC, html = nur die HTML-Ansicht ohne NC)
 #   tests/linux_pruefen.sh dialog 3 5       Einstellungsdialog, Reiter 3 und 5 fotografieren
 # Rechner: SSH-Name in $SIMPLINC_LINUX oder in der Datei ~/.config/simplinc-pb-linux (gehört nicht ins Repo).
 # Fotos landen in build/linux/. Auf dem Linux-Rechner nötig: pb, xvfb, xdotool, ffmpeg, bubblewrap.
@@ -10,7 +10,7 @@ cd "$(dirname "$0")/.." || exit 1
 R=${SIMPLINC_LINUX:-$(cat ~/.config/simplinc-pb-linux 2>/dev/null)}
 [ -n "$R" ] || { echo "Kein Linux-Rechner eingetragen (siehe Kopf dieser Datei)"; exit 1; }
 mkdir -p build/linux
-fern() { ssh -o BatchMode=yes "$R" "$@"; }
+fern() { ssh -o BatchMode=yes "$R" "$@"; local r=$?; [ $r = 255 ] && echo "  FEHL Verbindung zum Linux-Rechner abgewiesen: dieser Teil lief nicht"; return $r; }
 
 hin() { rsync -a --delete --exclude .git --exclude build --exclude "*.app" --exclude docs/screenshots --exclude .syncsicherung ./ "$R:Projects/SimpliNcPB/"; }
 
@@ -452,8 +452,57 @@ E
   scp -q "$R:/tmp/spb-maus-ht*.png" build/linux/
 }
 
+# 3D-Modell: ziehen, schieben, zoomen. Gemessen wird der Umriss des Modells im Bildschirmfoto (Breite Höhe Mitte-x Mitte-y)
+maus10() {
+  fern 'command -v bwrap >/dev/null || { echo "bubblewrap fehlt – Mausprobe läuft nicht ungeschützt"; exit 1; }
+    cat > /tmp/spb_maus10.sh; P=$HOME/Projects/SimpliNcPB/build/simplinc-pb
+    timeout 60 xvfb-run -a -s "-screen 0 1400x900x24" bwrap --ro-bind / / --dev-bind /dev /dev --proc /proc --bind /tmp /tmp bash /tmp/spb_maus10.sh $P || echo "  FEHL Mausprobe maus10 brach ab (rc $?, 124 = Zeit um)"; rm -f /tmp/spb_maus10.sh' <<'E'
+touch /usr/spb-schreibprobe 2>/dev/null && { echo "Schutz wirkt nicht – Abbruch"; exit 1; }
+T=$(mktemp -d /tmp/simplinc-pb-maus10.XXXX); export HOME=$T/home; mkdir -p $T/konf $T/a $T/b $T/bin $HOME; unset XDG_CONFIG_HOME XDG_DATA_HOME DBUS_SESSION_BUS_ADDRESS
+printf '#!/bin/sh\necho "$@" >> %s/gestartet\n' "$T" > $T/bin/xdg-open; chmod 755 $T/bin/xdg-open; export PATH=$T/bin:$PATH
+python3 - $T/a <<'PY'
+import struct,sys
+def stab(p,x,y,z):
+    e=[(a*x,b*y,c*z) for c in(0,1) for b in(0,1) for a in(0,1)]; f=((0,2,3,1),(4,5,7,6),(0,1,5,4),(2,6,7,3),(0,4,6,2),(1,3,7,5)); d=b''
+    for q in f:
+        for t in((0,1,2),(0,2,3)): d+=struct.pack('<12fH',0,0,0,*sum((e[q[i]] for i in t),()),0)
+    open(p,'wb').write(b' '*80+struct.pack('<I',12)+d)
+stab(sys.argv[1]+'/a-stab.stl',60,10,10); open(sys.argv[1]+'/b-kaputt.stl','w').write('kein Modell')
+PY
+cat > $T/umriss.py <<'PY'
+import sys
+b,h=860,560; d=sys.stdin.buffer.read(); g=d[:3]; xs=[];ys=[]
+for y in range(0,h):
+    z=d[y*b*3:(y+1)*b*3]
+    tr=[x for x in range(0,b,2) if max(abs(z[x*3+i]-g[i]) for i in(0,1,2))>14]
+    if tr: ys.append(y); xs+= [tr[0],tr[-1]]
+print(max(xs)-min(xs),max(ys)-min(ys),(max(xs)+min(xs))//2,(max(ys)+min(ys))//2) if xs else print("0 0 0 0")
+PY
+export SIMPLINC_PB_CACHE_DIR=$T/cache SIMPLINC_PB_CONFIG_DIR=$T/konf SIMPLINC_PB_ALT_EINSTELLUNGEN=$T/nix.json
+echo "{\"PfadLinks\":\"$T/a\",\"PfadRechts\":\"$T/b\",\"AutoAnordnung\":0}" > $T/konf/settings.json
+"$1" > $T/log 2>&1 & p=$!; sleep 2.5; H=$(xdotool search --name 'SimpliNC PB' | tail -1)
+eval "$(xdotool getwindowgeometry --shell $H)"; m() { xdotool mousemove $((X+$1)) $((Y+$2)); }
+foto() { ffmpeg -loglevel error -y -f x11grab -video_size 1100x700 -i $DISPLAY+$X,$Y -frames:v 1 /tmp/spb-maus-$1.png; }
+mess() { m 1090 690; sleep .5; set -- $(ffmpeg -loglevel error -f x11grab -video_size 860x560 -i $DISPLAY+$((X+225)),$((Y+92)) -frames:v 1 -f rawvideo -pix_fmt rgb24 - | python3 $T/umriss.py); B=$1; HO=$2; MX=$3; MY=$4; }
+zieh() { m $2 $3; sleep .15; xdotool mousedown $1; for i in 1 2 3 4 5 6 7 8 9 10; do m $(($2+$4*i/10)) $(($3+$5*i/10)); sleep .03; done; sleep .1; xdotool mouseup $1; sleep .3; }
+gut() { if [ "$2" -ge "$3" ] && [ "$2" -le "$4" ]; then echo "  ok   $1 ($2)"; else echo "  FEHL $1: $2, erwartet $3 bis $4"; fi; }
+doppel() { m $1 $2; sleep .2; xdotool click --repeat 2 --delay 90 1; sleep 1.5; }
+doppel 300 124; foto dm1; mess; B0=$B; H0=$HO; X0=$MX; Y0=$MY; gut "Doppelklick: Das Modell steht breit in der Ansicht" $B 700 800
+zieh 1 550 400 -150 0; foto dm2; mess; gut "150 Punkte nach links gezogen: Der Stab zeigt nach vorn, schmal" $B 60 $((B0/3))
+zieh 1 550 300 0 162; foto dm3; mess; gut "nach unten gezogen: von oben gesehen länger, als das Fenster hoch ist" $HO 540 560
+m 908 680; sleep .2; xdotool click 1; sleep .6; mess; gut "„Einpassen“: wieder wie am Anfang" $B $((B0-4)) $((B0+4)); gut "… auch die Höhe" $HO $((H0-4)) $((H0+4))
+m 550 370; xdotool click --repeat 5 --delay 60 5; sleep .6; foto dm4; mess; B1=$B; gut "Mausrad: kleiner" $B $((B0*45/100)) $((B0*70/100)); X1=$MX; Y1=$MY
+xdotool keydown shift; zieh 1 550 370 120 60; xdotool keyup shift; mess; foto dm5; gut "Umschalt + Ziehen verschiebt nach rechts" $((MX-X1)) 114 126; gut "… und nach unten" $((MY-Y1)) 54 66; gut "… ohne zu drehen" $B $((B1-4)) $((B1+4)); X1=$MX
+zieh 3 550 370 -80 0; mess; gut "rechte Maustaste schiebt auch" $((X1-MX)) 74 86
+xdotool key Escape; sleep .7; foto dm6; [ -s $T/gestartet ] && echo "  FEHL Es wurde etwas gestartet: $(cat $T/gestartet)" || echo "  ok   nichts ging an ein anderes Programm"
+doppel 300 150; foto dm7; sleep .5; grep -q b-kaputt.stl $T/gestartet 2>/dev/null && echo "  ok   kaputte Datei: das Programm des Systems übernimmt" || echo "  FEHL kaputte Datei wurde nicht übergeben"
+kill $p; wait $p 2>/dev/null; grep -iE 'critical' $T/log | sort | uniq -c | head -5; rm -rf $T
+E
+  scp -q "$R:/tmp/spb-maus-dm*.png" build/linux/
+}
+
 case "$1" in
-  bau) bau ;; tests) unittests ;; web) web ;; film) hin && film ;; html) hin && html ;; selbsttest) selbsttest ;; maus) maus & maus2 & maus3 & maus4 & maus5 & maus6 & maus7 & maus8 & maus9 & wait ;; maus2) maus2 ;; maus3) maus3 ;; maus4) maus4 ;; maus5) maus5 ;; maus6) maus6 ;; maus7) maus7 ;; maus8) maus8 ;; maus9) maus9 ;; dialog) shift; dialog "$@" ;;
-  alles) bau | tee /dev/stderr | grep -q "BAU OK" || exit 1; unittests & selbsttest & web & film & html & maus & maus2 & maus3 & maus4 & maus5 & maus6 & maus7 & maus8 & maus9 & wait ;;
+  bau) bau ;; tests) unittests ;; web) web ;; film) hin && film ;; html) hin && html ;; selbsttest) selbsttest ;; maus) for t in maus maus2 maus3 maus4 maus5 maus6 maus7 maus8 maus9 maus10; do $t & sleep .4; done; wait ;; maus2) maus2 ;; maus3) maus3 ;; maus4) maus4 ;; maus5) maus5 ;; maus6) maus6 ;; maus7) maus7 ;; maus8) maus8 ;; maus9) maus9 ;; maus10) maus10 ;; dialog) shift; dialog "$@" ;;
+  alles) bau | tee /dev/stderr | grep -q "BAU OK" || exit 1; for t in unittests selbsttest web film html maus maus2 maus3 maus4 maus5 maus6 maus7 maus8 maus9 maus10; do $t & sleep .4; done; wait ;;      # gestaffelt: Zu viele Anmeldungen auf einmal weist sshd ab, und der Teil fehlte dann einfach
   *) sed -n 2,8p "$0" ;;
 esac

@@ -3,7 +3,7 @@
 ; Ziel: genauer Ersatz für SimpliNC (nur macOS). Dateiaktionen laufen im Hintergrund (src/kern/auftraege.pbi).
 EnableExplicit
 
-#VERSION$ = "1.6.1"
+#VERSION$ = "1.6.2"
 #APPNAME$ = "SimpliNC PB"
 
 XIncludeFile "src/werkzeugkasten.pbi"
@@ -29,6 +29,7 @@ XIncludeFile "src/kern/beobachter.pbi"
 XIncludeFile "src/kern/vorschau.pbi"
 XIncludeFile "src/kern/film.pbi"
 XIncludeFile "src/kern/html.pbi"
+XIncludeFile "src/kern/stl.pbi"
 XIncludeFile "src/kern/starten.pbi"
 XIncludeFile "src/kern/ki.pbi"
 XIncludeFile "src/kern/terminalwahl.pbi"
@@ -785,6 +786,7 @@ XIncludeFile "src/ui/werkzeuge.pbi"
 XIncludeFile "src/ui/briefe.pbi"
 XIncludeFile "src/ui/internet.pbi"
 XIncludeFile "src/ui/html.pbi"
+XIncludeFile "src/ui/modell.pbi"
 XIncludeFile "src/ui/optimierer.pbi"
 Procedure.i HauptBelegt() : ProcedureReturn Bool(VsAlle() Or BrImHaupt() Or InImHaupt() Or TeImHaupt() Or OpOffen()) : EndProcedure      ; steht etwas über den Dateifenstern?
 
@@ -4317,6 +4319,87 @@ Procedure SelbsttestHtml(schritt.i, d.s)
   EndSelect
 EndProcedure
 
+; STL-Datei mit n mal n Kästen von je bx × by × bz mm, dicht an dicht
+Procedure SelbsttestStl(pfad.s, bx.f, by.f, bz.f, n.i = 1)
+  Protected f = CreateFile(#PB_Any, pfad), i, k, e, x, y, ecke, px, py, pz
+  If f = 0 : ProcedureReturn : EndIf
+  For i = 1 To 80 : WriteByte(f, 32) : Next : WriteLong(f, n * n * 12)
+  For y = 0 To n - 1 : For x = 0 To n - 1 : For i = 0 To 11
+    For k = 1 To 3 : WriteFloat(f, 0) : Next
+    For e = 0 To 2                                              ; Ecken 0–7: Bit 0 = x, 1 = y, 2 = z
+      ecke = Val(Mid("021" + "123" + "456" + "576" + "014" + "154" + "263" + "367" + "042" + "246" + "135" + "375", i * 3 + e + 1, 1))
+      px = x + (ecke & 1) : py = y + ((ecke >> 1) & 1) : pz = ecke >> 2
+      WriteFloat(f, px * bx) : WriteFloat(f, py * by) : WriteFloat(f, pz * bz)
+    Next
+    WriteWord(f, 0)
+  Next : Next : Next
+  CloseFile(f)
+EndProcedure
+Procedure.i SelbsttestDmRuhig() : ProcedureReturn Bool(*Dm And Not *Dm\Laeuft And VsBild And DmGemaltFein And DmGemalt = DmStand()) : EndProcedure
+
+Procedure SelbsttestModell(schritt.i, d.s)
+  Protected v.s = d + "/modell", i, m.d, t.q, x.d
+  Static teil
+  Select schritt
+    Case 1
+      CreateDirectory(v) : SelbsttestStl(v + "/kasten.stl", 40, 20, 10) : SelbsttestStl(v + "/gross.stl", 1, 1, 3, 220) : SelbsttestDatei(v + "/kaputt.stl", "kein Modell, nur Text")
+      SelbsttestDatei(v + "/text.stl", "solid t" + #LF$ + "facet normal 0 0 1" + #LF$ + "outer loop" + #LF$ + "vertex 0 0 0" + #LF$ + "vertex 12.5 0 0" + #LF$ + "vertex 0 8e0 -1.25" + #LF$ + "endloop" + #LF$ + "endfacet" + #LF$ + "endsolid")
+      If VsOffen() : VsSchliessen() : EndIf
+      Einst\VorschauFenster = 0 : Einst\DoppelklickZeigen = #True : Einst\ModellInNC = #True
+      SeiteAktivieren(0) : Gehe(0, v)
+    Case 2 : SelbsttestCursor("kasten.stl") : DoppelklickOeffnen(0)
+    Case 3 : If SelbsttestFiWarten(SelbsttestDmRuhig()) : ProcedureReturn : EndIf
+      Pruefe(Bool(StaLetzte = #Sta_Zeigen And VsAlle() And SelbsttestDmRuhig() And FiRueckfall = ""), "Doppelklick zeigt das 3D-Modell " + VsFehler)
+      Pruefe(Bool(FindString(VsInfo(), "3D-Modell · 40 × 20 × 10 mm · 12 Dreiecke · ") = 1), "Kopf nennt Maße und Dreiecke: " + VsInfo())
+      Pruefe(Bool(Not VsKnopfDa(#VsK_Breite) And VsKnopfDa(#VsK_Drehen) And Not VsKnopfAn(#VsK_Drucken) And Not VsKnopfAn(#VsK_Einpassen) And VsKnopfAn(#VsK_Groesser) And VsKnopfAn(#VsK_Speichern)), "nur Knöpfe, die hier etwas tun")
+      Pruefe(Bool(ImageWidth(VsBild) = VsFlB And ImageHeight(VsBild) = VsFlH And SelbsttestBildPunkt(0, 0) = Farbe\Liste And SelbsttestBildPunkt(1, 1) = Farbe\Liste And SelbsttestBildPunkt(0.5, 0.5) <> Farbe\Liste), "Modell in der Mitte, Rand frei") : SelbsttestVsFoto(53)
+      VsKnopfDruecken(#VsK_Drehen)
+    Case 4 : If SelbsttestFiWarten(SelbsttestDmRuhig()) : ProcedureReturn : EndIf
+      Pruefe(Bool(SelbsttestDmRuhig() And DmDreh = 75 And VsKnopfAn(#VsK_Einpassen)), "Knopf „Drehen“ dreht um 45 Grad")
+      VsTaste(#PB_Shortcut_Left) : Pruefe(Bool(DmDreh = 60 And VsName = "kasten.stl"), "Pfeil links dreht, statt zu blättern")
+      VsZieh = #True : DmSchieben = #False
+      For i = 1 To 30 : DmZiehen(5, 2) : Next                   ; schneller, als gemalt werden kann
+      x = 60 - 30 * 5 * 0.4 : Pruefe(Bool(Abs(DmDreh - x) < 0.01 And Abs(DmKipp - 49) < 0.01 And Not DmGemaltFein), "Ziehen dreht und kippt, gemalt wird dabei grob (" + StrD(DmDreh, 1) + ", " + StrD(DmKipp, 1) + ")")
+      DmZiehen(0, 9999) : Pruefe(Bool(DmKipp = 90), "weiter als senkrecht von oben geht es nicht") : VsZieh = #False
+    Case 5 : If SelbsttestFiWarten(SelbsttestDmRuhig()) : ProcedureReturn : EndIf
+      Pruefe(SelbsttestDmRuhig(), "nach dem Loslassen kommt das feine Bild")
+      VsKnopfDruecken(#VsK_Einpassen) : Pruefe(Bool(Not DmVerstellt() And VsZoom = 1.0), "„Einpassen“ stellt den Blick zurück")
+      m = DmMass(VsFlB, VsFlH) : VsZoomen(2.0, VsFlB / 4, VsFlH / 4)      ; der Punkt unter der Maus bleibt stehen
+      Pruefe(Bool(VsZoom = 2.0 And Abs(DmX * m * 2 - VsFlB / 4) < 3 And Abs(DmY * m * 2 - VsFlH / 4) < 3), "Zoomen hält den Punkt unter der Maus")
+      DmEinpassen() : VsZieh = #True : DmSchieben = #True : DmZiehen(10, -6) : VsZieh = #False : DmSchieben = #False
+      Pruefe(Bool(DmX > 0 And DmY < 0 And DmDreh = #Dm_Dreh), "Umschalt + Ziehen verschiebt, dreht aber nicht")
+      VsFensterWechseln()
+    Case 6 : If SelbsttestFiWarten(SelbsttestDmRuhig()) : ProcedureReturn : EndIf
+      Pruefe(Bool(VsEigen And SelbsttestDmRuhig() And DmX > 0 And ImageWidth(VsBild) = VsFlB), "im eigenen Fenster: neu gemalt in dessen Größe, Blick bleibt") : SelbsttestVsFoto(54) : VsFensterWechseln()
+      SelbsttestStl(v + "/kasten.stl", 40, 20, 12.5) : VsSchluessel = "" : VsFolgen()
+    Case 7 : If SelbsttestFiWarten(SelbsttestDmRuhig()) : ProcedureReturn : EndIf
+      Pruefe(Bool(FindString(VsInfo(), "40 × 20 × 12,5 mm") And DmX > 0), "neu gespeichert: neue Maße, der Blick bleibt (" + VsInfo() + ")")
+      SelbsttestCursor("text.stl")
+    Case 8 : If SelbsttestFiWarten(SelbsttestDmRuhig()) : ProcedureReturn : EndIf
+      Pruefe(Bool(FindString(VsInfo(), "12,5 × 8 × 1,25 mm · 1 Dreieck · ") And Not DmVerstellt()), "Textfassung, und eine andere Datei fängt von vorn an (" + VsInfo() + ")") : SelbsttestCursor("gross.stl")
+    Case 9 : If SelbsttestFiWarten(Bool(*Dm And VsName = "gross.stl" And VsBild)) : ProcedureReturn : EndIf
+      Pruefe(Bool(*Dm And FindString(VsInfo(), "220 × 220 × 3 mm · 580.800 Dreiecke")), "großes Modell (" + VsInfo() + ")")
+      VsZieh = #True : t = ElapsedMilliseconds() : For i = 1 To 20 : DmZiehen(7, 1) : Next : t = ElapsedMilliseconds() - t : VsZieh = #False
+      Pruefe(Bool(t < 20 * (#Dm_Warten + 45)), "Ziehen hält das Fenster nicht an (20 Schritte in " + Str(t) + " ms, Teiler " + Str(DmTeiler) + ")")
+    Case 10 : If SelbsttestFiWarten(SelbsttestDmRuhig()) : ProcedureReturn : EndIf
+      Pruefe(SelbsttestDmRuhig(), "… und wird danach fein") : SelbsttestVsFoto(55)
+      DmBewegt = 0 : DmDreh = 10 : DmFrisch(0) : teil = *Dm\Laeuft : VsSchliessen()
+      Pruefe(Bool(teil And *Dm = 0 And ListSize(DmAlt()) = 1), "Ansicht zu, während noch gemalt wird: Das Modell wartet auf seinen Thread")
+    Case 11 : If SelbsttestFiWarten(Bool(ListSize(DmAlt()) = 0)) : ProcedureReturn : EndIf
+      Pruefe(Bool(ListSize(DmAlt()) = 0), "… und ist danach freigegeben")
+      StaLetzte = -1 : SelbsttestCursor("kaputt.stl") : DoppelklickOeffnen(0)
+    Case 12 : If SelbsttestFiWarten(Bool(StaLetzte = #Sta_Programm)) : ProcedureReturn : EndIf
+      Pruefe(Bool(StaLetzte = #Sta_Programm And Not VsOffen() And FiRueckfall = ""), "kein lesbares Modell: das Programm des Systems übernimmt") : VsOeffnen()
+    Case 13
+      Pruefe(Bool(VsOffen() And VsBild = 0 And FindString(VsFehler, "kein STL-Modell")), "… die Leertaste sagt den Grund: " + StringField(VsFehler, 1, #LF$)) : VsSchliessen()
+      Einst\ModellInNC = #False : StaLetzte = -1 : SelbsttestCursor("kasten.stl") : DoppelklickOeffnen(0)
+    Case 14
+      Pruefe(Bool(StaLetzte = #Sta_Programm And Not VsOffen()), "abgeschaltet: STL geht ans Programm des Systems") : VsOeffnen()
+    Case 15
+      Pruefe(Bool(Not DmAktiv() And FindString(VsFehler, "abgeschaltet")), "… und die Leertaste sagt es") : Einst\ModellInNC = #True : VsSchliessen() : Gehe(0, d)
+  EndSelect
+EndProcedure
+
 Procedure SelbsttestWeiter()
   Protected *l.Liste = @Seite(0), i, n, *a.Auftrag, d.s = SelbsttestOrdner
   Protected NewList q.s()
@@ -4328,9 +4411,9 @@ Procedure SelbsttestWeiter()
   If VsOffen() And VsPfad <> "" And (Not VsFertig Or VsWunsch Or VsLaufend) : ProcedureReturn : EndIf
   SelbsttestSchritt + 1
   If SelbsttestSchritt = 2                                    ; nur ein Teil: beim Entwickeln und für gleichzeitige Läufe
-    Select GetEnvironmentVariable("SIMPLINC_PB_NUR") : Case "film" : SelbsttestSchritt = 424 : Case "html" : SelbsttestSchritt = 450 : Case "terminal" : SelbsttestSchritt = 402 : EndSelect
+    Select GetEnvironmentVariable("SIMPLINC_PB_NUR") : Case "film" : SelbsttestSchritt = 424 : Case "html" : SelbsttestSchritt = 450 : Case "modell" : SelbsttestSchritt = 470 : Case "terminal" : SelbsttestSchritt = 402 : EndSelect
   EndIf
-  If SelbsttestSchritt = 402 And GetEnvironmentVariable("SIMPLINC_PB_NUR") = "rest" : SelbsttestSchritt = 470 : EndIf      ; alles vor Terminal und Filmen
+  If SelbsttestSchritt = 402 And GetEnvironmentVariable("SIMPLINC_PB_NUR") = "rest" : SelbsttestSchritt = 490 : EndIf      ; alles vor Terminal und Filmen
   Select SelbsttestSchritt
     Case 1
       Gehe(0, SelbsttestOrdner) : Gehe(1, SelbsttestOrdner + "/unter")
@@ -4550,8 +4633,10 @@ Procedure SelbsttestWeiter()
       If ProgramParameter(2) <> "--zeigen" And ProgramParameter(3) <> "--dialoge" : SelbsttestFilm(SelbsttestSchritt - 423, d) : EndIf
     Case 450 To 469
       If ProgramParameter(2) <> "--zeigen" And ProgramParameter(3) <> "--dialoge" : SelbsttestHtml(SelbsttestSchritt - 449, d) : EndIf
+    Case 470 To 489
+      If ProgramParameter(2) <> "--zeigen" And ProgramParameter(3) <> "--dialoge" : SelbsttestModell(SelbsttestSchritt - 469, d) : EndIf
     Default
-      If SelbsttestSchritt >= IIfI(Bool(ProgramParameter(2) = "--zeigen"), 400, 470)
+      If SelbsttestSchritt >= IIfI(Bool(ProgramParameter(2) = "--zeigen"), 400, 490)
         If IsWindow(#D_Fenster) : Pruefe(#False, "ein Dialog blieb offen") : PostEvent(#PB_Event_CloseWindow, #D_Fenster, 0) : ProcedureReturn : EndIf      ; sonst hängt der Test darin fest
         PrintN(IIfS(Bool(SelbsttestFehler = 0), "SELBSTTEST BESTANDEN", "SELBSTTEST: " + Str(SelbsttestFehler) + " Fehler"))
         Beenden = #True
@@ -5009,6 +5094,7 @@ Procedure Verarbeite(ev.i)
     Case #Ereignis_Optimierer : OpFertig(EventData())
     Case #Ereignis_Vorschau
       VsErgebnis(EventData())
+    Case #Ereignis_Modell : DmTakt()
     Case #Ereignis_VorschauKopie
       VsKopieFertig(EventData())
     Case #Ereignis_Signatur

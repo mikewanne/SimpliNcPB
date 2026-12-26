@@ -1,5 +1,5 @@
 ﻿; starten.pbi – Was macht ein Doppelklick? Darf eine Datei ausgeführt werden? (Claude, 23.12.2026; ohne Oberfläche)
-; Braucht vorschau.pbi (Art einer Datei), film.pbi, html.pbi (was NC selbst zeigt) und posix.pbi. Alles ohne globalen Zustand, darf im Thread laufen.
+; Braucht vorschau.pbi (Art einer Datei), film.pbi, html.pbi, stl.pbi (was NC selbst zeigt) und posix.pbi. Alles ohne globalen Zustand, darf im Thread laufen.
 ;
 ;   StaWas(pfad, ausArchiv)        #Sta_…: anzeigen, mit dem zugehörigen Programm öffnen oder starten
 ;   StaKennung(pfad)               #StaK_…: Skript, Programm für dieses System, fremdes Programm
@@ -124,6 +124,7 @@ Procedure.i StaWas(pfad.s, ausArchiv.i = #False)
   Select art
     Case #Vor_Bild, #Vor_Pdf, #Vor_Nichts : ProcedureReturn #Sta_Zeigen
     Case #Vor_Medien : If FilmGeht(e) : ProcedureReturn #Sta_Zeigen : EndIf      ; scheitert der Player doch, übernimmt das Programm des Systems (ui/film.pbi)
+    Case #Vor_Modell : If StlAn : ProcedureReturn #Sta_Zeigen : EndIf            ; unlesbar: ebenso (ui/modell.pbi)
     Case #Vor_Text
       CompilerIf #PB_Compiler_OS = #PB_OS_Linux
         If e = "|desktop|" And Not ausArchiv And StaModus(pfad) & $49 : ProcedureReturn #Sta_Verknuepfung : EndIf

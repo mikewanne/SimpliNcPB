@@ -23,6 +23,7 @@ Enumeration
   #Vor_Archiv
   #Vor_Medien
   #Vor_Cloud                       ; liegt nur in der Cloud (iCloud/Dropbox); Lesen würde sie herunterladen
+  #Vor_Modell                      ; STL
 EndEnumeration
 
 #Vor_Probe = 65536                 ; so viele Bytes entscheiden über Text oder Hex
@@ -164,6 +165,7 @@ Procedure.i VorArtErkennen(pfad.s)
   endung = "|" + LCase(GetExtensionPart(pfad)) + "|"
   If FindString(#Vor_EndBild$, endung) : ProcedureReturn #Vor_Bild : EndIf
   If endung = "|pdf|" : ProcedureReturn #Vor_Pdf : EndIf
+  If endung = "|stl|" : ProcedureReturn #Vor_Modell : EndIf
   If FindString(#Vor_EndArchiv$, endung) Or Right(name, 7) = ".tar.gz" Or Right(name, 8) = ".tar.bz2" Or Right(name, 7) = ".tar.xz"
     ProcedureReturn #Vor_Archiv
   EndIf

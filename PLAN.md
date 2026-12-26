@@ -209,7 +209,7 @@ Alles systemunabhängig (macOS und Linux). Die erste Linux-Fassung wurde als 0.5
 Doppelklick oder Leertaste zeigt Bilder, Videos, Musik, HTML und STL in NC, über den Dateifenstern oder als eigenes Fenster wie bisher.
 **Grundregel (Mike):** Was PureBasic oder das System schon mitbringt, macht NC selbst. NC installiert nichts und fragt nicht danach. Was nicht geht, öffnet das Programm des Systems.
 
-- **Etappen, nach jeder probiert Mike aus:** 1.6.0 Videos, Musik, Bilder (gebaut und geprüft am 26.12.2026, Mike: „video geht“) · 1.6.1 HTML und SVG (gebaut und geprüft am 26.12.2026) · 1.6.2 STL · danach 1.7.0 Duplikate und Foto-Ordner · 1.8.0 System optimieren und Dienste.
+- **Etappen, nach jeder probiert Mike aus:** 1.6.0 Videos, Musik, Bilder (gebaut und geprüft am 26.12.2026, Mike: „video geht“) · 1.6.1 HTML und SVG (gebaut und geprüft am 26.12.2026) · 1.6.2 STL (gebaut und geprüft am 26.12.2026) · danach 1.7.0 Duplikate und Foto-Ordner · 1.8.0 System optimieren und Dienste.
 - **Gemessen am 26.12.2026 (PureBasic 6.50, macOS 27, Zorin 18.2):**
   - `LoadMovie`/`PlayMovie` nutzen auf dem Mac `AVPlayerView`. MP4, MOV (H.264, HEVC), MPG laufen; MKV, WebM, AVI, WMV nicht. Bei MP3 und FLAC fehlen Länge, Stand und Springen (alles 0).
   - Die Film-Bibliothek kostet auf dem Mac rund 65 ms bei jedem Programmstart, auch ohne Film (feste Einbindung von AVKit).
@@ -225,7 +225,8 @@ Doppelklick oder Leertaste zeigt Bilder, Videos, Musik, HTML und STL in NC, übe
 - **Vollbild** (Bilder, PDF, Video): randloses Fenster über dem ganzen Monitor, die Tasten bleiben in der Liste wie beim eigenen Fenster. Esc verlässt erst das Vollbild. Kommt ein Dialog, endet das Vollbild von selbst. Leiste verschwindet nach 2,5 s ohne Maus.
 - **Bilder:** „Drehen“ (nur Ansicht und Druck, die Datei bleibt), ← → zum vorigen/nächsten Bild, bewegte GIFs mit PureBasic (`SetImageFrame`, Obergrenze Speicher, darüber Standbild), unter Linux HEIC, WebP, AVIF über gdk-pixbuf, wenn das System sie kennt.
 - **HTML (1.6.1):** eingebaute Internetansicht, getrennt von der Schnellwahl: ohne Netz und ohne Skripte, Knopf zum Erlauben, Zugriff nur auf den Ordner der Datei, Knopf „Quelltext“. Fehlt WebKitGTK, öffnet der Browser. So gebaut; „Netz erlauben“ gilt nur für die gezeigte Datei und wird nie gemerkt.
-- **STL (1.6.2):** selbst gemalt, ohne OpenGL: Drehen mit der Maus, Zoom, Maße in mm. Tempo bei großen Modellen zuerst messen.
+- **STL (1.6.2):** selbst gemalt, ohne OpenGL: Drehen mit der Maus, Zoom, Maße in mm. So gebaut. Gemessen (1800 × 1200 Punkte, je Bild): 100.000 Dreiecke 17 ms, 1 Million 82 ms auf dem Mac.
+  - Offen, erst messen: Der Optimierer des Übersetzers (`-z`) macht das Malen zwei- bis dreimal schneller. Er gälte für die ganze App, darum nur mit allen Prüfungen.
 - **Prüfen:** Unit-Tests für `src/kern/film.pbi` (Zeiten, Formate, Sprungziele), Selbsttest mit winzigen selbst erzeugten Filmen (stumm), Mausprobe `maus7`, Speicher und Prozesse nach dem Schließen, `tempo_start.sh` (kein Aufschlag beim Start).
 
 - [x] **Markieren mit Umschalt** (Mike, 26.12.2026, in 1.6.1): Die angeklickte Datei bekommt beim ersten Umschalt-Klick auch einen Haken.

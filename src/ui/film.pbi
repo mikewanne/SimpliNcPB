@@ -248,8 +248,8 @@ Procedure FiTakt()
     ElseIf FiZieh = 0 And (Not VsVoll Or VsVollLeiste) And FiGemalt <> FiStandText() : FiGemalt = FiStandText() : FiLeisteZeichnen() : EndIf
     If bild : VsVollbild(Bool(Not VsVoll)) : EndIf
   EndIf
-  If FiRueckfall <> "" And (FiRueckfall <> VsPfad Or (VsFertig And VsArt <> #Vor_Medien And Not VsHtml)) : FiRueckfall = "" : EndIf      ; weitergeblättert oder gar kein Film
-  If FiRueckfall <> "" And VsFertig And Not VsHtml And Not DialogOffen And (Not FiAktiv() Or (FiPfad = VsEcht And FpJetzt\Zustand = #Fp_Fehler))
+  If FiRueckfall <> "" And (FiRueckfall <> VsPfad Or (VsFertig And VsArt <> #Vor_Medien And VsArt <> #Vor_Modell And Not VsHtml)) : FiRueckfall = "" : EndIf      ; weitergeblättert oder gar kein Film
+  If FiRueckfall <> "" And VsFertig And VsArt = #Vor_Medien And Not DialogOffen And (Not FiAktiv() Or (FiPfad = VsEcht And FpJetzt\Zustand = #Fp_Fehler))
     FiUebergeben("spielt NC nicht ab")
   EndIf
 EndProcedure

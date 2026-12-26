@@ -56,6 +56,7 @@ Structure VsAuftrag
   Film.i                             ; der Player soll es versuchen
   Roh.i                              ; Quelltext statt Seite oder Bild (HTML, SVG)
   Html.i                             ; als Seite zeigen
+  *Modell                            ; STL (DmModell), geht an die Ansicht über
   Art.i
   Bild.i
   OrigB.i
@@ -144,6 +145,20 @@ Declare HsPlatz(oben.i, unten.i, rand.i)
 Declare HsRohWechseln()
 Declare HsNetzWechseln()
 Declare HsTakt()
+Declare.i DmAktiv()                                       ; 3D-Modelle: ui/modell.pbi
+Declare.i DmLaden(pfad.s, *fehler.String)
+Declare DmFrei(*s)
+Declare DmAuf(*s)
+Declare DmWeg()
+Declare DmTakt()
+Declare DmFrisch(ms.i)
+Declare DmDrehen(um.d, kipp.d)
+Declare DmZiehen(dx.d, dy.d)
+Declare DmZoomen(neu.d, ax.i, ay.i)
+Declare DmEinpassen()
+Declare.i DmVerstellt()
+Declare.s DmInfo()
+Global DmPfad.s, DmSchieben.i
 Procedure.i HsAktiv() : ProcedureReturn Bool(HsPfad <> "") : EndProcedure
 Declare FiTakt()
 Declare FiUmschalten()
@@ -179,8 +194,9 @@ Procedure.i VsKnopfDa(i.i)
     Case #VsK_Zurueck : ProcedureReturn Bool(ListSize(VsVerlauf()) > 0)
     Case #VsK_Roh : ProcedureReturn Bool(*VsMd <> 0 Or VsHtml Or (VsSvg() And (VsArt = #Vor_Bild Or HsRoh)))
     Case #VsK_Netz : ProcedureReturn HsAktiv()
-    Case #VsK_Einpassen, #VsK_Breite, #VsK_Voll : ProcedureReturn Bool(Not HsAktiv())
-    Case #VsK_Drehen : ProcedureReturn Bool(VsArt = #Vor_Bild)
+    Case #VsK_Einpassen, #VsK_Voll : ProcedureReturn Bool(Not HsAktiv())
+    Case #VsK_Breite : ProcedureReturn Bool(Not HsAktiv() And Not DmAktiv())
+    Case #VsK_Drehen : ProcedureReturn Bool(VsArt = #Vor_Bild Or DmAktiv())
   EndSelect
   ProcedureReturn #True
 EndProcedure
@@ -193,10 +209,10 @@ Procedure.i VsKnopfAn(i.i)
   Select i
     Case #VsK_Oeffnen : ProcedureReturn Bool(VsPfad <> "" And VsTyp <> #Typ_Ordner)
     Case #VsK_Speichern : ProcedureReturn Bool(VsPfad <> "" And VsTyp <> #Typ_Ordner And VsFertig And VsArt <> #Vor_Nichts And VsArt <> #Vor_Ordner And VsArt <> #Vor_Cloud)
-    Case #VsK_Drucken : ProcedureReturn Bool(VsPfad <> "" And VsFertig And Not HsAktiv() And (VsBild <> 0 Or VsText <> ""))
+    Case #VsK_Drucken : ProcedureReturn Bool(VsPfad <> "" And VsFertig And Not HsAktiv() And VsArt <> #Vor_Modell And (VsBild <> 0 Or VsText <> ""))
     Case #VsK_Kleiner : ProcedureReturn Bool((VsBild <> 0 Or HsAktiv()) And VsZoom > #Vs_ZoomMin)
     Case #VsK_Groesser : ProcedureReturn Bool((VsBild <> 0 Or HsAktiv()) And VsZoom < #Vs_ZoomMax)
-    Case #VsK_Einpassen : ProcedureReturn Bool(VsBild <> 0 And VsZoom <> 1.0)
+    Case #VsK_Einpassen : ProcedureReturn Bool(VsBild <> 0 And (VsZoom <> 1.0 Or DmVerstellt()))
     Case #VsK_Breite : ProcedureReturn Bool(VsBild <> 0 And Abs(VsInhaltB - VsFlB) > 2)
   EndSelect
   ProcedureReturn #True
@@ -322,6 +338,9 @@ Procedure VsThread(*a.VsAuftrag)
         ElseIf Not FpBereit() : f\s = FpGrund
         Else : *a\Film = #True : EndIf
         If f\s <> "" : f\s + #LF$ + "„Öffnen“ oben startet das Programm dafür." : EndIf
+      Case #Vor_Modell
+        If StlAn : *a\Modell = DmLaden(*a\Pfad, @f) : Else : f\s = "3D-Modelle in NC sind abgeschaltet (Einstellungen → Fenster)." : EndIf
+        If f\s <> "" : f\s + #LF$ + "„Öffnen“ oben startet das Programm dafür." : EndIf
       Case #Vor_Cloud
         f\s = "Die Datei liegt nur in der Cloud." + #LF$ + "„Öffnen“ oben lädt und öffnet sie."
       Default
@@ -336,6 +355,7 @@ Procedure VsThread(*a.VsAuftrag)
     If *a\Bild : FreeImage(*a\Bild) : EndIf
     If *a\Gif : FreeImage(*a\Gif) : EndIf
     If *a\Md : FreeStructure(*a\Md) : EndIf
+    If *a\Modell : DmFrei(*a\Modell) : EndIf
     FreeStructure(*a)
   Else
     PostEvent(#Ereignis_Vorschau, LeserFenster, 0, 0, *a)
@@ -361,7 +381,7 @@ Procedure VsStarten()
   VsSollMass(@b, @h)
   *a = AllocateStructure(VsAuftrag)
   *a\Nr = VsNr : *a\Pfad = VsPfad : *a\Seite = VsSeite : *a\MaxB = b : *a\MaxH = h
-  *a\Dreh = VsDreh : *a\GifDa = Bool(VsGif <> 0 And VsFertig) : FilmAn = Bool(Einst\FilmInNC <> 0) : HtmAn = Bool(Einst\HtmlInNC <> 0) : *a\Roh = HsRoh
+  *a\Dreh = VsDreh : *a\GifDa = Bool(VsGif <> 0 And VsFertig) : FilmAn = Bool(Einst\FilmInNC <> 0) : HtmAn = Bool(Einst\HtmlInNC <> 0) : StlAn = Bool(Einst\ModellInNC <> 0) : *a\Roh = HsRoh
   *a\Hell = ThemaMischen(Farbe\Liste, Farbe\Text, 0.10) : *a\Dunkel = ThemaMischen(Farbe\Liste, Farbe\Text, 0.20)
   VsGefragt = Str(b) + "x" + Str(h)
   VsLaufend + 1 : VsStartMs = ElapsedMilliseconds()
@@ -383,6 +403,7 @@ Procedure VsInhaltWeg(seiteBleibt.i = #False)
   If VsBild : FreeImage(VsBild) : VsBild = 0 : EndIf
   If VsGif : FreeImage(VsGif) : VsGif = 0 : VsGifZeit() : EndIf
   If FiAktiv() : FiWeg() : EndIf
+  DmWeg()
   If Not seiteBleibt : HsWeg() : EndIf : VsHtml = #False : VsVektor = #False
   If *VsMd : MzVergessen() : FreeStructure(*VsMd) : *VsMd = 0 : EndIf
   VsLinkVergessen()
@@ -399,6 +420,7 @@ Procedure VsErgebnis(*a.VsAuftrag)
     If *a\Bild : FreeImage(*a\Bild) : EndIf
     If *a\Gif : FreeImage(*a\Gif) : EndIf
     If *a\Md : FreeStructure(*a\Md) : EndIf
+    If *a\Modell : DmFrei(*a\Modell) : EndIf
   Else
     If *a\GifDa And *a\Dreh = 0 : gif = VsGif : VsGif = 0 : EndIf      ; nur schärfer nachgeladen: Es läuft an derselben Stelle weiter
     seite = Bool(*a\Html And HsAktiv() And HsPfad = *a\Pfad)          ; dieselbe Datei, neu gespeichert: nur neu laden, die Stelle bleibt
@@ -414,7 +436,8 @@ Procedure VsErgebnis(*a.VsAuftrag)
     If HsFrei <> VsPfad : HsFrei = "" : EndIf                                  ; erlaubt war es nur für die Datei davor
     If seite : HvNeuLaden() : ElseIf VsHtml And Not HsRoh : HsZeigen() : EndIf
     If *a\Film : If Not FiAuf(VsEcht) : VsFehler = "Der Player des Systems ließ sich nicht starten." : EndIf : EndIf
-    If VsVoll And VsBild = 0 And Not FiAktiv() : VsVollbild(#False) : EndIf      ; Text und Fehler gehören nicht ins Vollbild
+    If *a\Modell : DmAuf(*a\Modell) : DmFrisch(100) : EndIf
+    If VsVoll And VsBild = 0 And Not FiAktiv() And Not DmAktiv() : VsVollbild(#False) : EndIf      ; Text und Fehler gehören nicht ins Vollbild
     VsZeichnen() : VsGifZeit()
     If VsSprung <> "" And *VsMd : VsSprungY = MzMarkeY(VsSprung) : EndIf      ; erst nach dem Umbruch bekannt
     If VsSprungY > 0 : VsY = VsSprungY : VsZeichnen() : EndIf
@@ -457,9 +480,10 @@ Procedure VsUmbrechen(spalten.i)
 EndProcedure
 
 ; --- Zeichnen --------------------------------------------------------------------------------------------------------
-Procedure.s VsKurz(t.s, maxB.i)                     ; in der Mitte kürzen, die Endung bleibt lesbar
+Procedure.s VsKurz(t.s, maxB.i, hinten.i = #False)  ; in der Mitte kürzen, die Endung bleibt lesbar; hinten: der Anfang ist wichtiger
   Protected n = Len(t)
   If TextWidth(t) <= maxB : ProcedureReturn t : EndIf
+  If hinten : While n > 4 And TextWidth(Left(t, n) + "…") > maxB : n - 1 : Wend : ProcedureReturn Left(t, n) + "…" : EndIf
   While n > 4 And TextWidth(Left(t, n / 2) + "…" + Right(t, n - n / 2)) > maxB : n - 1 : Wend
   ProcedureReturn Left(t, n / 2) + "…" + Right(t, n - n / 2)
 EndProcedure
@@ -473,6 +497,7 @@ Procedure.s VsArtName()
     Case #Vor_Archiv : ProcedureReturn "Archiv"
     Case #Vor_Ordner : ProcedureReturn "Ordner"
     Case #Vor_Medien : ProcedureReturn IIfS(FilmNurTon(GetExtensionPart(VsName)), "Musik", "Video")
+    Case #Vor_Modell : ProcedureReturn "3D-Modell"
     Case #Vor_Cloud : ProcedureReturn "nur in der Cloud"
   EndSelect
   ProcedureReturn ""
@@ -482,6 +507,7 @@ Procedure.s VsInfo()
   Protected t.s = VsArtName()
   If VsPfad = "" : ProcedureReturn "" : EndIf
   If VsArt = #Vor_Bild And VsOrigB : t + " · " + Str(VsOrigB) + " × " + Str(VsOrigH) : EndIf
+  If DmAktiv() : t + " · " + DmInfo() : EndIf
   If VsArt = #Vor_Medien And FiMitBild() And FpJetzt\B > 0 : t + " · " + Str(FpJetzt\B) + " × " + Str(FpJetzt\H) : EndIf
   If VsArt = #Vor_Pdf And VsSeiten : t + " · Seite " + Str(VsSeite) + " von " + Str(VsSeiten) : EndIf
   If HsAktiv() : t + IIfS(HvFrei, " · Netz und Skripte erlaubt", " · ohne Netz und Skripte")
@@ -549,7 +575,10 @@ Procedure VsZeichnen()
   Box(0, 0, w, h, grund)
   DrawingMode(#PB_2DDrawing_Transparent)
 
-  If VsFertig And VsBild
+  If VsFertig And VsBild And DmAktiv()                              ; immer so groß wie die Fläche; beim Drehen vielleicht gröber
+    VsInhaltB = VsFlB : VsInhaltH = VsFlH : VsBildX = rand : VsBildY = kopf + rand
+    DrawImage(ImageID(VsBild), rand, kopf + rand, VsFlB, VsFlH)
+  ElseIf VsFertig And VsBild
     ; eingepasst; kleine Bilder höchstens in Originalgröße (ein Bildpunkt = ein Punkt), dann mal Zoom
     f = MinD(VsFlB / VsOrigB, VsFlH / VsOrigH)
     If VsArt = #Vor_Bild And f > VsS And Not VsVektor : f = VsS : EndIf
@@ -591,7 +620,7 @@ Procedure VsZeichnen()
     UnclipOutput()
   Else
     t = VsFehler
-    If VsPfad = "" : t = "Kein Eintrag ausgewählt." : ElseIf Not VsFertig : t = "lädt …" : ElseIf FiAktiv() : t = FiMitte() : EndIf
+    If VsPfad = "" : t = "Kein Eintrag ausgewählt." : ElseIf Not VsFertig Or DmAktiv() : t = "lädt …" : ElseIf FiAktiv() : t = FiMitte() : EndIf
     DrawingFont(SchriftNormal\Id)
     n = CountString(t, #LF$) + 1 : y = kopf + (h - kopf - fuss - n * TextHeight("Äg")) / 2
     For i = 1 To n
@@ -617,7 +646,7 @@ Procedure VsZeichnen()
   DrawingFont(SchriftFett\Id) : m = TextHeight("Äg")
   DrawText(rand, Int(5 * VsS), VsKurz(IIfS(Bool(VsName <> ""), VsName, "Vorschau"), w - 2 * rand - IIfI(reihe, 0, knB)), Farbe\Text)
   DrawingFont(SchriftKlein\Id)
-  DrawText(rand, Int(7 * VsS) + m, VsKurz(VsInfo(), w - 2 * rand - IIfI(reihe, 0, knB)), Farbe\TextGedimmt)
+  DrawText(rand, Int(7 * VsS) + m, VsKurz(VsInfo(), w - 2 * rand - IIfI(reihe, 0, knB), DmAktiv()), Farbe\TextGedimmt)
   x = IIfI(reihe, rand, w - rand - knB + luecke)
   For i = 0 To #VsK_Zu                                              ; ✕ ganz rechts
     If VsKnopfB(i) = 0 : VsKnopfX(i) = -1 : Continue : EndIf
@@ -652,9 +681,10 @@ Procedure VsZeichnen()
     For i = #VsK_Kleiner To #VsK_Letzter : VsKnopfX(i) = -1 : VsKnopfB(i) = 0 : Next
   EndIf
   t = "↑ ↓ Datei"
+  If DmAktiv() : t + "   ·   Ziehen dreht, Umschalt verschiebt, Mausrad zoomt" : EndIf
   If HsAktiv() Or (VsText <> "" And VsInhaltH > VsFlH) : t + "   ·   Bild ↑ ↓ rollen" : EndIf
   If VsArt = #Vor_Pdf And VsSeiten > 1 : t + "   ·   ← → Seite" : EndIf
-  If ListSize(VsVerlauf()) : t + "   ·   ← zurück" : EndIf
+  If ListSize(VsVerlauf()) And Not DmAktiv() : t + "   ·   ← zurück" : EndIf
   If VsArt = #Vor_Bild And Not VsFest : t + "   ·   ← → Bild" : EndIf
   If FiAktiv() : t + "   ·   ← → " + Str(#Film_Sprung) + " Sekunden   ·   Leertaste Start/Pause   ·   Esc schließt"
   ElseIf VsVoll : t = "Esc verlässt das Vollbild   ·   " + t
@@ -721,7 +751,7 @@ Procedure VsFolgen()
   If schluessel = VsSchluessel And (VsFertig Or VsLeer Or VsSeit) : ProcedureReturn : EndIf
   ClearList(VsVerlauf()) : VsSprung = "" : VsSprungY = -1
   If pfad <> VsPfad
-    VsSeite = 1 : VsZoom = 1.0 : VsX = 0 : VsY = 0 : VsDreh = 0
+    DmPfad = "" : VsSeite = 1 : VsZoom = 1.0 : VsX = 0 : VsY = 0 : VsDreh = 0
     If FiAktiv() : FpPause() : EndIf : If pfad <> FiStart : FiStart = "" : EndIf
   ElseIf FiAktiv() And FpJetzt\Zustand <> #Fp_Fehler                                ; wächst noch oder bekam ein neues Datum: der Film läuft weiter
     VsSchluessel = schluessel : VsGroesse = *e\Groesse : VsDatum = *e\Datum : VsZeichnen() : ProcedureReturn
@@ -763,6 +793,7 @@ Procedure VsTakt()
   If Not DialogOffen : VsFolgen() : EndIf
   VsStarten()
   HsTakt() : If Not VsOffen() : ProcedureReturn : EndIf
+  DmTakt() : If Not VsOffen() : ProcedureReturn : EndIf
   FiTakt() : If Not VsOffen() : ProcedureReturn : EndIf           ; der Rückfall kann die Ansicht schließen
   If Not VsFertig And VsPfad <> ""
     If Not VsLeer And ElapsedMilliseconds() - VsSeit > 200          ; alter Inhalt bleibt kurz stehen, sonst flackert es
@@ -772,7 +803,7 @@ Procedure VsTakt()
     ElseIf Not VsWunsch And VsLaufend > 0 And ElapsedMilliseconds() - VsStartMs > 15000        ; kommt das Ergebnis doch noch, wird es gezeigt
       VsFehler = "Das Laufwerk antwortet nicht." + #LF$ + "Die Vorschau erscheint, sobald die Datei gelesen ist." : VsFertig = #True : VsZeichnen()
     EndIf
-  ElseIf VsBild And Not VsWunsch And VsLaufend = 0
+  ElseIf VsBild And Not VsWunsch And VsLaufend = 0 And Not DmAktiv()
     ; Fenster größer oder hineingezoomt: schärfer nachladen, bis dahin steht das alte Bild vergrößert da.
     ; PDF-Seiten auch beim Verkleinern: frisch gemalt sind sie sauberer als verkleinert.
     VsSollMass(@b, @h)
@@ -814,7 +845,7 @@ Procedure VsSchliessen()
   FiWeg() : FiStart = "" : FiRueckfall = ""
   VsFlaecheWeg() : VsVoll = #False
   VsNr + 1 : VsWunsch = #False : VsZieh = #False : ClearList(VsVerlauf()) : VsSprung = "" : VsSprungY = -1
-  VsInhaltWeg() : VsSchluessel = "" : VsPfad = "" : VsName = "" : VsFertig = #False : VsLeer = #False : VsSeit = 0 : VsFest = #False : VsDreh = 0 : HsRoh = #False : HsFrei = ""
+  VsInhaltWeg() : VsSchluessel = "" : VsPfad = "" : VsName = "" : VsFertig = #False : VsLeer = #False : VsSeit = 0 : VsFest = #False : VsDreh = 0 : HsRoh = #False : HsFrei = "" : DmPfad = ""
   If Not VsEigen : VsPlatz = -1 : Anordnen() : EndIf               ; die Dateifenster kommen zurück
   If Not DialogOffen : SetActiveWindow(#Fenster) : FokusListe() : EndIf
 EndProcedure
@@ -829,6 +860,7 @@ EndProcedure
 Procedure VsZoomen(neu.d, ax.i = -1, ay.i = -1)
   Protected alt.d = VsZoom, cx.d, cy.d
   If HsAktiv() : VsZoom = ClampD(neu, #Vs_ZoomMin, #Vs_ZoomMax) : HvZoom(VsZoom) : VsZeichnen() : ProcedureReturn : EndIf
+  If DmAktiv() : DmZoomen(neu, ax, ay) : ProcedureReturn : EndIf
   If VsBild = 0 : ProcedureReturn : EndIf
   VsZoom = ClampD(neu, #Vs_ZoomMin, #Vs_ZoomMax)
   If VsZoom = alt : ProcedureReturn : EndIf
@@ -882,7 +914,7 @@ Procedure VsZeichen(c.i)
   Select c
     Case '+', '=' : VsZoomen(VsZoom * 1.25)
     Case '-' : VsZoomen(VsZoom / 1.25)
-    Case '0' : VsX = 0 : VsY = 0 : VsZoomen(1.0)
+    Case '0' : If DmAktiv() : DmEinpassen() : Else : VsX = 0 : VsY = 0 : VsZoomen(1.0) : EndIf
   EndSelect
 EndProcedure
 
@@ -895,6 +927,7 @@ Procedure.i VsTaste(taste.i)
     Case #PB_Shortcut_F11 : VsVollbild(Bool(Not VsVoll))
     Case #PB_Shortcut_Left, #PB_Shortcut_Right
       If FiAktiv() : FiSprung(IIfI(Bool(taste = #PB_Shortcut_Left), -1, 1) * #Film_Sprung)
+      ElseIf DmAktiv() : DmDrehen(IIfI(Bool(taste = #PB_Shortcut_Left), -15, 15), 0)
       ElseIf VsArt = #Vor_Bild And ListSize(VsVerlauf()) = 0 : VsBildNachbar(IIfI(Bool(taste = #PB_Shortcut_Left), -1, 1))
       ElseIf taste = #PB_Shortcut_Right : VsBlaettern(1)
       ElseIf ListSize(VsVerlauf()) And (VsArt <> #Vor_Pdf Or VsSeite = 1) : VsZurueck() : Else : VsBlaettern(-1) : EndIf
@@ -933,7 +966,8 @@ Procedure VsMausGebunden()                          ; gebunden: beim Ziehen steh
   EndIf
   mx = WindowMouseX(VsFenster()) : my = WindowMouseY(VsFenster())
   If mx < 0 Or my < 0 : ProcedureReturn : EndIf
-  VsRollen(Int((VsZiehX - mx) * VsS), Int((VsZiehY - my) * VsS))
+  If DmAktiv() : If mx <> VsZiehX Or my <> VsZiehY : DmZiehen(mx - VsZiehX, my - VsZiehY) : EndIf
+  Else : VsRollen(Int((VsZiehX - mx) * VsS), Int((VsZiehY - my) * VsS)) : EndIf
   VsZiehX = mx : VsZiehY = my
   MacJetztAnzeigen(VsFenster())
 EndProcedure
@@ -951,7 +985,7 @@ Procedure VsDateiZeigen(pfad.s)
   VsFest = #True : VsFestListe = VsListenSchluessel()
   VsPfad = pfad : VsName = GetFilePart(pfad) : VsSchluessel = "" : VsTyp = #Typ_Datei
   VsGroesse = FileSize(pfad) : VsDatum = GetFileDate(pfad, #PB_Date_Modified)
-  VsSeite = 1 : VsZoom = 1.0 : VsX = 0 : VsY = 0 : VsDreh = 0 : If FiAktiv() : FpPause() : EndIf
+  DmPfad = "" : VsSeite = 1 : VsZoom = 1.0 : VsX = 0 : VsY = 0 : VsDreh = 0 : If FiAktiv() : FpPause() : EndIf
   VsFertig = #False : VsLeer = #False : VsSeit = ElapsedMilliseconds()
   VsWuenschen()
 EndProcedure
@@ -1160,7 +1194,7 @@ Procedure VsKnopfDruecken(i.i)
     Case #VsK_Kleiner : VsZeichen('-')
     Case #VsK_Groesser : VsZeichen('+')
     Case #VsK_Einpassen : VsZeichen('0')
-    Case #VsK_Drehen : VsDreh = (VsDreh + 1) & 3 : VsX = 0 : VsY = 0 : VsWuenschen()
+    Case #VsK_Drehen : If DmAktiv() : DmDrehen(45, 0) : ProcedureReturn : EndIf : VsDreh = (VsDreh + 1) & 3 : VsX = 0 : VsY = 0 : VsWuenschen()
     Case #VsK_Voll : VsVollbild(Bool(Not VsVoll))
     Case #VsK_Breite : If VsInhaltB > 0 : VsX = 0 : VsZoomen(VsZoom * VsFlB / VsInhaltB, 0, 0) : EndIf      ; Seitenanfang bleibt oben
   EndSelect
@@ -1173,6 +1207,9 @@ Procedure VsEreignis(typ.i)
       SetActiveGadget(#G_VCanvas)
       VsKnopfUnten = VsKnopfBei() : VsLinkUnten = "" : If VsKnopfUnten < 0 : VsLinkUnten = VsLinkBei() : EndIf
       VsZieh = Bool(VsBild <> 0 And VsKnopfUnten < 0) : VsZiehX = WindowMouseX(VsFenster()) : VsZiehY = WindowMouseY(VsFenster())
+      DmSchieben = Bool(GetGadgetAttribute(#G_VCanvas, #PB_Canvas_Modifiers) & #PB_Canvas_Shift)
+    Case #PB_EventType_RightButtonDown : If DmAktiv() And VsBild And VsKnopfBei() < 0 : VsZieh = #True : DmSchieben = #True : VsZiehX = WindowMouseX(VsFenster()) : VsZiehY = WindowMouseY(VsFenster()) : EndIf
+    Case #PB_EventType_RightButtonUp : If DmAktiv() : VsZieh = #False : EndIf
     Case #PB_EventType_LeftButtonUp
       VsZieh = #False
       If VsKnopfUnten >= 0 And VsKnopfBei() = VsKnopfUnten : VsKnopfDruecken(VsKnopfUnten) : EndIf
@@ -1185,6 +1222,7 @@ Procedure VsEreignis(typ.i)
     Case #PB_EventType_MouseWheel
       If GetGadgetAttribute(#G_VCanvas, #PB_Canvas_Modifiers) & #PB_Canvas_Control
         VsZoomenMaus(Pow(1.25, GetGadgetAttribute(#G_VCanvas, #PB_Canvas_WheelDelta)))
+      ElseIf DmAktiv() : VsZoomenMaus(Pow(1.12, GetGadgetAttribute(#G_VCanvas, #PB_Canvas_WheelDelta)))      ; hier gibt es nichts zu rollen
       Else
         VsRollen(0, -GetGadgetAttribute(#G_VCanvas, #PB_Canvas_WheelDelta) * MaxI(20, VsZeileH) * 3)
       EndIf
@@ -1193,6 +1231,7 @@ Procedure VsEreignis(typ.i)
     Case #PB_EventType_KeyDown
       taste = GetGadgetAttribute(#G_VCanvas, #PB_Canvas_Key)
       If VsTaste(taste) : ProcedureReturn : EndIf
+      If DmAktiv() And (taste = #PB_Shortcut_PageUp Or taste = #PB_Shortcut_PageDown) : DmDrehen(0, IIfI(Bool(taste = #PB_Shortcut_PageUp), 15, -15)) : ProcedureReturn : EndIf
       If HsAktiv()
         Select taste
           Case #PB_Shortcut_PageUp : HvRollen(#HvR_Hoch) : Case #PB_Shortcut_PageDown : HvRollen(#HvR_Runter)
