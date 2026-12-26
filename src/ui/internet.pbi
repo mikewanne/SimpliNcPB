@@ -347,7 +347,7 @@ Procedure InFensterWechseln()
   SetActiveWindow(InFenster()) : InFokus()
 EndProcedure
 
-Procedure InEnde() : InFensterMerken() : WaWeg() : EndProcedure
+Procedure InEnde() : InFensterMerken() : WaWeg() : HvWeg() : EndProcedure
 
 Procedure InBrowser(adresse.s)
   If Not WaErlaubt(adresse) Or LCase(adresse) = "about:blank" : ProcedureReturn : EndIf

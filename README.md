@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Kleiner, schnell startender Zweispalten-Dateimanager in PureBasic 6.50 (C-Backend)</strong><br>
-  <em>Zwei oder drei Dateifenster · Vorschau mit PDF-Zoom · Suche · Briefe · Umwandeln · Ordner vergleichen und sichern · Aufräumen · 4,6 MB groß</em>
+  <em>Zwei oder drei Dateifenster · Vorschau mit PDF-Zoom · Suche · Briefe · Umwandeln · Ordner vergleichen und sichern · Aufräumen · 4,9 MB groß</em>
 </p>
 
 <p align="center">
@@ -23,6 +23,8 @@
 ## Das Wichtigste auf einen Blick
 
 - 👀 **Vorschau mit Leertaste oder Doppelklick:** Bilder, PDF, Text, formatiertes Markdown, Hex, Archive und Ordner – mit Zoom, Drucken und auf Wunsch im eigenen Fenster.
+- ▶️ **Videos und Musik abspielen:** mit dem Player, den das System schon hat, samt Zeitleiste, Lautstärke und Vollbild. Es wird nichts installiert.
+- 🌐 **HTML-Dateien ansehen:** als fertige Seite, ab Werk ohne Internet und ohne Skripte. SVG erscheint als Bild.
 - ⌨️ **Alles mit der Tastatur:** Tippen springt zur Datei, `F2` umbenennen, `F5` kopieren, `F6` verschieben, `F7` neuer Ordner, `F8` in den Papierkorb (mit Rückfrage). `F1` zeigt alle Tasten.
 - 🤖 **KI-Programme per Rechtsklick:** Codex, Claude Code, Antigravity, OpenCode und Pi öffnen im Terminal, auf Wunsch mit den Namen der markierten Dateien. Im Menü steht nur, was installiert ist; die App selbst schickt nichts ins Netz und braucht keine Schlüssel.
 - 💻 **Eingebautes Terminal, genau eins:** öffnet im aktuellen Ordner über den Dateifenstern oder als eigenes Fenster. Es beginnt auf Wunsch gleich mit Codex oder Claude. Für kurze Arbeiten gedacht, kein Ersatz für ein volles Terminal-Programm.
@@ -39,7 +41,7 @@
 - 🚀 **Schneller Start:** Das Fenster ist im Mittel nach 0,25 s da, bei der Python-Version nach 0,49 s.
 - 🪶 **4,8 MB auf der Platte, keine mitgelieferte Laufzeitumgebung.** Einzige fremde Bibliothek ist `libvterm` für das Terminal (nur macOS, fest eingebaut). Der Arbeitsspeicher ist nicht kleiner als bei der Python-Version (siehe unten).
 
-> **Stand 1.5.0:** läuft auf macOS mit Apple Silicon. Unter Linux gibt es eine erste Fassung: Sie übersetzt auf Zorin OS 18.2 (x86_64) und besteht dort alle Tests, ist im Alltag aber noch wenig erprobt. Das fertige Linux-Paket unter [Releases](https://github.com/mikewanne/SimpliNcPB/releases) ist noch **Version 0.5.7**; die Werkzeuge ab 0.6 gibt es bisher nur im Quelltext.
+> **Stand 1.6.1:** läuft auf macOS mit Apple Silicon. Unter Linux gibt es eine erste Fassung: Sie übersetzt auf Zorin OS 18.2 (x86_64) und besteht dort alle Tests, ist im Alltag aber noch wenig erprobt. Das fertige Linux-Paket unter [Releases](https://github.com/mikewanne/SimpliNcPB/releases) ist noch **Version 0.5.7**; die Werkzeuge ab 0.6 gibt es bisher nur im Quelltext.
 
 ---
 
@@ -58,7 +60,7 @@
 **Was die Zahlen nicht sagen:**
 
 - **Klein heißt hier: klein auf der Platte.** Schon ein leeres PureBasic-Fenster dieser Größe belegt auf demselben Mac 63 MB Arbeitsspeicher, mit einer fenstergroßen Zeichenfläche 107 MB. Ein Terminal-Programm wie der Midnight Commander kommt mit wenigen MB aus.
-- **Mehr Funktionen, gleiches Tempo:** 0.5.7 und 1.4.3 am 24.12.2026 abwechselnd gemessen (`./tests/tempo_start.sh`, Median aus 9 Starts): Start 163 gegen 155 ms, Arbeitsspeicher in Ruhe 80 gegen 79 MB, App 3,6 gegen 4,6 MB. Bei offenem Brief, großer Suche oder beim Umwandeln ist der Speicherbedarf höher; das ist nicht gemessen.
+- **Mehr Funktionen, gleiches Tempo:** 0.5.7 und 1.4.3 am 24.12.2026 abwechselnd gemessen (`./tests/tempo_start.sh`, Median aus 9 Starts): Start 163 gegen 155 ms, Arbeitsspeicher in Ruhe 80 gegen 79 MB, App 3,6 gegen 4,6 MB. 1.6.0 mit eingebautem Player am 26.12.2026 unter Last: Start 243 gegen 216 ms, Speicher 124 gegen 127 MB, App 4,9 MB; 1.6.1 mit HTML und SVG am selben Tag: Start 211 gegen 198 ms, Speicher 125 gegen 127 MB, App 4,9 MB. Bei offenem Brief, großer Suche oder beim Umwandeln ist der Speicherbedarf höher; das ist nicht gemessen.
 - **Eine offene Internetseite kostet so viel wie in jedem Browser:** große Nachrichtenseiten 300 bis 450 MB (macOS), fast alles in eigenen Prozessen von WebKit. Schließt man die Seite, sind nach gut einer Sekunde alle diese Prozesse beendet, auf beiden Systemen nachgezählt. Frühere Seiten bleiben nicht im Speicher, „Zurück“ lädt neu. Wer keine Seite öffnet, zahlt nichts.
 - **Beim Benutzen schwankt der Arbeitsspeicher:** Zeichnet die App ihr Fenster neu, steigt er für einige Sekunden auf 200 MB und mehr und fällt dann wieder auf den Ruhewert.
 - **Gemessen wurden wiederholte Starts** mit gleichen Ordnern und gleicher Fenstergröße (1280 × 792). Der erste Start nach einem Neustart des Macs dauert länger und wurde nicht gemessen.
@@ -89,7 +91,24 @@ Die **Leertaste** (oder `F3`) zeigt die Datei unter dem Cursor: Bilder, PDF, Tex
 - **Eigenes Fenster:** ein Klick auf den gleichnamigen Knopf, zurück mit „Einrasten“. Dieselbe Wahl steht unter *Einstellungen → Fenster → Dateivorschau*.
 - **Öffnen, als Kopie speichern, drucken** direkt aus der Vorschau.
 - **Markdown formatiert:** Überschriften, Listen, Tabellen, Code und anklickbare Links; der Knopf „Quelltext“ schaltet um. Bilder in der Datei erscheinen als Link, nicht als Bild.
-- **Doppelklick:** Text, Markdown, Bilder und PDF öffnen hier, Programme starten, Word, Musik und Filme gehen an ihr Programm. Skripte werden immer nur angezeigt. Abschaltbar unter *Einstellungen → Fenster*.
+- **Doppelklick:** Text, Markdown, Bilder, PDF und HTML öffnen hier, Programme starten, Videos und Musik spielen hier, Word und Ähnliches geht an sein Programm. Skripte werden immer nur angezeigt. Abschaltbar unter *Einstellungen → Fenster*.
+
+### Videos, Musik und Bilder
+
+- **Abspielen:** Ein Doppelklick startet sofort, mit der Leertaste steht zuerst nur das erste Bild. Unter dem Bild liegen 10 Sekunden zurück/vor, Start/Pause, Zeitleiste, Lautstärke und Vollbild.
+- **Tasten:** `Leertaste` Start/Pause, `←`/`→` 10 Sekunden, `↑`/`↓` andere Datei, `F11` oder Doppelklick aufs Bild Vollbild, `Esc` zurück.
+- **Was geht, hängt vom System ab:** Der Mac (AVFoundation) spielte im Test MP4, MOV (H.264, HEVC), MPG, MP3, M4A und FLAC, aber nicht MKV, WebM, AVI und WMV. Zorin OS (GStreamer) spielte MP4, MOV, HEVC, MKV, WebM, AVI, WMV, MP3 und FLAC, aber nicht MPG. Was nicht geht, öffnet der Doppelklick im Programm des Systems.
+- **Bilder:** drehen (nur in der Ansicht und beim Drucken, die Datei bleibt), mit `←`/`→` blättern, Vollbild, bewegte GIFs.
+- Abschaltbar unter *Einstellungen → Fenster → Videos und Musik hier abspielen*.
+
+### HTML und SVG
+
+- **HTML-Dateien** zeigt die Vorschau als Seite, mit dem WebKit des Systems. Ab Werk gibt es dabei **kein Internet und keine Skripte**: Bilder, Schriften und Zählpixel aus dem Netz werden nicht geladen. Bilder und Stile aus dem Ordner der Datei schon.
+- **„Netz erlauben“** gibt beides für diese eine Datei frei, bis eine andere gezeigt oder die Ansicht geschlossen wird. **„Quelltext“** schaltet auf den Text um.
+- **Links:** Eine Datei daneben öffnet sich in der Vorschau, mit „Zurück“. Adressen im Internet gehen an den Browser, erst nach dem Klick.
+- **SVG** ist ein Bild wie jedes andere: vergrößern ohne Treppen, drehen, drucken. Unter Linux braucht es dafür librsvg, das die meisten Arbeitsumgebungen mitbringen; sonst steht der Text da. Dasselbe gilt für absichtlich aufgeblähte SVG, die den Rechner lahmlegen würden.
+- Fehlt unter Linux WebKitGTK oder darf es seine Seiten nicht abschotten (`bubblewrap`), öffnet der Doppelklick den Browser.
+- Abschaltbar unter *Einstellungen → Fenster → HTML-Dateien hier als Seite anzeigen*.
 
 ![SimpliNC PB Vorschau eines PDF](docs/screenshots/simplinc-pb-vorschau.png)
 
@@ -142,7 +161,7 @@ Neben **Dunkel** (oben) und **System (hell/dunkel automatisch)** bringt SimpliNC
 
 PureBasic gibt es für macOS, Linux und Windows. Von selbst läuft diese App dort aber nicht: Vieles ist direkt für macOS geschrieben und muss je System ersetzt werden.
 
-**SimpliNC PB** ist dafür in Schichten getrennt. **Stand 1.5.0: erste Linux-Fassung.** Sie übersetzt auf Zorin OS 18.2 (x86_64, GTK 3) und besteht dort alle 549 Tests und den GUI-Selbsttest auf einem unsichtbaren Bildschirm. Im Alltag ist sie noch wenig erprobt; gedruckt wurde unter Linux noch nie, und die Zwei-Finger-Gesten sind nur für den Mac gebaut. Einrichten: fertiges Paket aus den [Releases](https://github.com/mikewanne/SimpliNcPB/releases) entpacken und `./linux_installieren.sh` starten (ab Ubuntu 24.04 / Zorin OS 18). Aus dem Quelltext geht es mit demselben Skript und PureBasic 6.50. Zu Windows gibt es keine Vorbereitung.
+**SimpliNC PB** ist dafür in Schichten getrennt. **Stand 1.6.1: erste Linux-Fassung.** Sie übersetzt auf Zorin OS 18.2 (x86_64, GTK 3) und besteht dort alle Tests und den GUI-Selbsttest auf einem unsichtbaren Bildschirm. Im Alltag ist sie noch wenig erprobt; gedruckt wurde unter Linux noch nie, und die Zwei-Finger-Gesten sind nur für den Mac gebaut. Einrichten: fertiges Paket aus den [Releases](https://github.com/mikewanne/SimpliNcPB/releases) entpacken und `./linux_installieren.sh` starten (ab Ubuntu 24.04 / Zorin OS 18). Aus dem Quelltext geht es mit demselben Skript und PureBasic 6.50. Zu Windows gibt es keine Vorbereitung.
 
 | Schicht | Ordner | Stand |
 |---|---|---|

@@ -65,6 +65,8 @@ Enumeration EinstDialogGadgets 700
   #EI_OrdnerGroessen
   #EI_ArchivOrdner
   #EI_Doppelklick
+  #EI_Film
+  #EI_Html
   #EI_LeisteAuto
   #EI_FilterFeld
   #EI_Suche
@@ -548,7 +550,9 @@ Procedure EinstSeiteFenster(*k.Einstellungen)
   AddGadgetItem(#EI_VorschauOrt, -1, "In einem eigenen Fenster")
   AddGadgetItem(#EI_VorschauOrt, -1, "An der Stelle eines Dateifensters")
   SetGadgetState(#EI_VorschauOrt, ClampI(*k\VorschauFenster, 0, 2))
-  EinstKasten(#EI_Doppelklick, "Doppelklick zeigt Dateien hier an", *k\DoppelklickZeigen, "Texte, Markdown, Bilder und PDF. Programme starten, Word, Musik und Videos gehen in ihrem Programm auf. Skripte werden nur gezeigt. Aus: Jede Datei öffnet sich im zugehörigen Programm.")
+  EinstKasten(#EI_Doppelklick, "Doppelklick zeigt Dateien hier an", *k\DoppelklickZeigen, "Texte, Markdown, Bilder, PDF, HTML, Videos und Musik. Programme starten, Word und Ähnliches geht in seinem Programm auf. Skripte werden nur gezeigt. Aus: Jede Datei öffnet sich im zugehörigen Programm.")
+  EinstKasten(#EI_Film, "Videos und Musik hier abspielen", *k\FilmInNC, "Mit dem Player, den das System mitbringt; installiert wird nichts. Was er nicht kennt, öffnet der Doppelklick im zugehörigen Programm. Aus: Videos und Musik gehen immer dorthin.")
+  EinstKasten(#EI_Html, "HTML-Dateien hier als Seite anzeigen", *k\HtmlInNC, "Ohne Internet und ohne Skripte, bis du es in der Ansicht für die eine Datei erlaubst. Aus: Der Doppelklick öffnet deinen Browser, die Leertaste zeigt den Quelltext.")
   EinstGruppeEnde()
 
   EinstGruppe("Mittelsteg")
@@ -917,6 +921,7 @@ Procedure EinstDialogLesen(*k.Einstellungen)
   *k\KiDateien = Bool(GetGadgetState(#EI_KiDateien) <> 0)
   *k\ArchivWieOrdner = Bool(GetGadgetState(#EI_ArchivOrdner) <> 0)
   *k\DoppelklickZeigen = Bool(GetGadgetState(#EI_Doppelklick) <> 0)
+  *k\FilmInNC = Bool(GetGadgetState(#EI_Film) <> 0) : *k\HtmlInNC = Bool(GetGadgetState(#EI_Html) <> 0)
   *k\GitAnzeige = Bool(GetGadgetState(#EI_Git) <> 0)
   *k\OrdnerGroessen = Bool(GetGadgetState(#EI_OrdnerGroessen) <> 0)
   *k\EchteSymbole = Bool(GetGadgetState(#EI_EchteSymbole) <> 0)
@@ -984,6 +989,7 @@ Procedure EinstDialogUebernehmen(*von.Einstellungen, *nach.Einstellungen)
   *nach\KiDateien = *von\KiDateien
   *nach\ArchivWieOrdner = *von\ArchivWieOrdner
   *nach\DoppelklickZeigen = *von\DoppelklickZeigen
+  *nach\FilmInNC = *von\FilmInNC : *nach\HtmlInNC = *von\HtmlInNC
   *nach\GitAnzeige = *von\GitAnzeige : *nach\OrdnerGroessen = *von\OrdnerGroessen
   *nach\EchteSymbole = *von\EchteSymbole
   *nach\FensterDeutlich = *von\FensterDeutlich
@@ -1032,6 +1038,7 @@ Procedure.i EinstDialogGeaendert(*a.Einstellungen, *b.Einstellungen)
   If *a\ArgsAgy <> *b\ArgsAgy Or *a\ArgsOpencode <> *b\ArgsOpencode Or *a\ArgsPi <> *b\ArgsPi : ProcedureReturn #True : EndIf
   If Bool(*a\KiDateien <> 0) <> Bool(*b\KiDateien <> 0) : ProcedureReturn #True : EndIf
   If Bool(*a\DoppelklickZeigen <> 0) <> Bool(*b\DoppelklickZeigen <> 0) : ProcedureReturn #True : EndIf
+  If Bool(*a\FilmInNC <> 0) <> Bool(*b\FilmInNC <> 0) Or Bool(*a\HtmlInNC <> 0) <> Bool(*b\HtmlInNC <> 0) : ProcedureReturn #True : EndIf
   If Bool(*a\ArchivWieOrdner <> 0) <> Bool(*b\ArchivWieOrdner <> 0) : ProcedureReturn #True : EndIf
   If Bool(*a\GitAnzeige <> 0) <> Bool(*b\GitAnzeige <> 0) Or Bool(*a\OrdnerGroessen <> 0) <> Bool(*b\OrdnerGroessen <> 0) : ProcedureReturn #True : EndIf
   If Bool(*a\EchteSymbole <> 0) <> Bool(*b\EchteSymbole <> 0) : ProcedureReturn #True : EndIf

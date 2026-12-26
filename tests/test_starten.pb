@@ -5,6 +5,8 @@ XIncludeFile "../src/werkzeugkasten.pbi"
 XIncludeFile "../src/kern/format.pbi"
 XIncludeFile "../src/plattform/posix.pbi"
 XIncludeFile "../src/kern/vorschau.pbi"
+XIncludeFile "../src/kern/film.pbi"
+XIncludeFile "../src/kern/html.pbi"
 XIncludeFile "../src/kern/starten.pbi"
 PureUnitOptions(ThreadOnly, MainCode)
 
@@ -59,9 +61,12 @@ ProcedureUnit Dateitypen_zeigen_oder_Programm()
   Assert(StaWas(TextDatei("a.md", "# Titel")) = #Sta_Zeigen, "md")
   Assert(StaWas(HexDatei("a.png", "89 50 4E 47 0D 0A 1A 0A 00 00 00 0D")) = #Sta_Zeigen, "png")
   Assert(StaWas(TextDatei("a.pdf", "%PDF-1.7")) = #Sta_Zeigen, "pdf")
-  Assert(StaWas(HexDatei("a.mp3", "49 44 33 03 00 00 00 00")) = #Sta_Programm, "mp3")
-  Assert(StaWas(TextDatei("a.html", "<p>Hallo</p>")) = #Sta_Programm, "html")
-  Assert(StaWas(TextDatei("a.svg", "<svg xmlns='x'/>")) = #Sta_Programm, "svg")
+  Assert(StaWas(HexDatei("a.mp3", "49 44 33 03 00 00 00 00")) = #Sta_Zeigen, "mp3: NC spielt selbst")
+  Assert(StaWas(HexDatei("a.mkv", "1A 45 DF A3 00 00 00 00")) = IIfI(Bool(#PB_Compiler_OS = #PB_OS_MacOS), #Sta_Programm, #Sta_Zeigen), "mkv: nur, was der Player des Systems kennt")
+  FilmAn = #False : Assert(StaWas(HexDatei("b.mp3", "49 44 33 03 00 00 00 00")) = #Sta_Programm, "mp3, Player abgeschaltet") : FilmAn = #True
+  Assert(StaWas(TextDatei("a.html", "<p>Hallo</p>")) = #Sta_Zeigen, "html: NC zeigt die Seite selbst")
+  HtmAn = #False : Assert(StaWas(TextDatei("b.html", "<p>Hallo</p>")) = #Sta_Programm, "html, abgeschaltet") : HtmAn = #True
+  Assert(StaWas(TextDatei("a.svg", "<svg xmlns='x'/>")) = #Sta_Zeigen, "svg ist ein Bild")
   Assert(StaWas(TextDatei("a.webloc", "<plist><dict/></plist>")) = #Sta_Programm, "webloc")
 EndProcedureUnit
 

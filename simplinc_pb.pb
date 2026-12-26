@@ -3,7 +3,7 @@
 ; Ziel: genauer Ersatz für SimpliNC (nur macOS). Dateiaktionen laufen im Hintergrund (src/kern/auftraege.pbi).
 EnableExplicit
 
-#VERSION$ = "1.5.0"
+#VERSION$ = "1.6.1"
 #APPNAME$ = "SimpliNC PB"
 
 XIncludeFile "src/werkzeugkasten.pbi"
@@ -27,6 +27,8 @@ XIncludeFile "src/kern/vergleich.pbi"
 XIncludeFile "src/kern/sichern.pbi"
 XIncludeFile "src/kern/beobachter.pbi"
 XIncludeFile "src/kern/vorschau.pbi"
+XIncludeFile "src/kern/film.pbi"
+XIncludeFile "src/kern/html.pbi"
 XIncludeFile "src/kern/starten.pbi"
 XIncludeFile "src/kern/ki.pbi"
 XIncludeFile "src/kern/terminalwahl.pbi"
@@ -34,6 +36,7 @@ XIncludeFile "src/kern/tippen.pbi"
 XIncludeFile "src/kern/markdown.pbi"
 XIncludeFile "src/kern/archiv.pbi"
 XIncludeFile "src/plattform/pdf.pbi"
+XIncludeFile "src/kern/svg.pbi"
 XIncludeFile "src/plattform/bild.pbi"
 XIncludeFile "src/kern/umwandeln.pbi"
 XIncludeFile "src/plattform/bildwandel.pbi"
@@ -44,6 +47,8 @@ XIncludeFile "src/plattform/briefsatz.pbi"
 XIncludeFile "src/plattform/textfeld.pbi"
 XIncludeFile "src/plattform/mac.pbi"
 XIncludeFile "src/plattform/webansicht.pbi"
+XIncludeFile "src/plattform/htmlansicht.pbi"
+XIncludeFile "src/plattform/film.pbi"
 XIncludeFile "src/plattform/last.pbi"
 XIncludeFile "src/plattform/programme.pbi"
 XIncludeFile "src/kern/git.pbi"
@@ -738,7 +743,7 @@ EndProcedure
 Declare Anordnen()
 ; Nur umschalten, ohne Listen zu zeichnen und ohne den Tastaturfokus zu setzen
 Procedure SeiteUmschalten(s.i)
-  ClearMap(Seite(Aktiv)\Korb())          ; wie SimpliNC: Korb der verlassenen Seite leeren
+  ClearMap(Seite(Aktiv)\Korb()) : Seite(Aktiv)\Wahl = ""      ; wie SimpliNC: Korb der verlassenen Seite leeren
   If s <> Aktiv And Einst\FilterModus = "leave" : FilterZuruecksetzen(Aktiv) : EndIf
   Seite(Aktiv)\Aktiv = #False
   Aktiv = s
@@ -771,6 +776,7 @@ Global InWahl.i                   ; Seite unter dem Rechtsklick in der Werkzeugl
 XIncludeFile "src/ui/aktionen.pbi"
 XIncludeFile "src/ui/markdown.pbi"
 XIncludeFile "src/ui/vorschau.pbi"
+XIncludeFile "src/ui/film.pbi"
 XIncludeFile "src/ui/starten.pbi"
 XIncludeFile "src/ui/tasten.pbi"
 XIncludeFile "src/ui/lastanzeige.pbi"
@@ -778,6 +784,7 @@ XIncludeFile "src/ui/sicherhinweis.pbi"
 XIncludeFile "src/ui/werkzeuge.pbi"
 XIncludeFile "src/ui/briefe.pbi"
 XIncludeFile "src/ui/internet.pbi"
+XIncludeFile "src/ui/html.pbi"
 XIncludeFile "src/ui/optimierer.pbi"
 Procedure.i HauptBelegt() : ProcedureReturn Bool(VsAlle() Or BrImHaupt() Or InImHaupt() Or TeImHaupt() Or OpOffen()) : EndProcedure      ; steht etwas über den Dateifenstern?
 
@@ -2195,6 +2202,9 @@ Procedure.i RadGerollt(view.i, delta.d, genau.i)
     ProcedureReturn #True
   EndIf
   If VsOffen()
+    If FiAktiv() And (view = GadgetID(#G_VFilm) Or view = GadgetID(#G_VLeiste))
+      FiRad(IIfD(genau, delta / 12, Sign(delta))) : ProcedureReturn #True
+    EndIf
     If view = GadgetID(#G_VCanvas)
       If genau : px = delta * VsS : Else : px = Sign(delta) * MaxD(1.0, Abs(delta)) * 3 * MaxI(20, VsZeileH) : EndIf
       If DialogOffen : ProcedureReturn #True : EndIf
@@ -2627,6 +2637,18 @@ Procedure SelbsttestKlein(schritt.i, d.s)
       Pruefe(Bool(n = 5 And *l\Oben = 0), "nach oben genauso, am Anfang ist Schluss")
       Pruefe(Bool(ListeRandRollen(*l, *l\Hoehe / 2) = 0), "in der Mitte rollt nichts")
       *l\ZiehMark = -1 : ClearMap(*l\Korb()) : ListeZeichnen(*l)
+      ; Erste Datei angewählt, weitere mit Umschalt (1.6.1)
+      n = *l\Cursor : *l\Cursor = 3 : ListeWahlMerken(*l) : ListeUmschaltKlick(*l, 5) : ListeUmschaltKlick(*l, 7)
+      Pruefe(Bool(MapSize(*l\Korb()) = 3 And FindMapElement(*l\Korb(), ListeEintragPfad(*l, @*l\Zeile(3)))), "angewählte Datei bekommt beim ersten Umschalt-Klick auch einen Haken")
+      ListeUmschaltKlick(*l, 3) : ListeUmschaltKlick(*l, 5) : ListeUmschaltKlick(*l, 7) : ListeUmschaltKlick(*l, 8)
+      Pruefe(Bool(MapSize(*l\Korb()) = 1 And FindMapElement(*l\Korb(), ListeEintragPfad(*l, @*l\Zeile(8)))), "alle Haken wieder weg: der nächste Klick bringt die erste nicht zurück")
+      ListeWahlMerken(*l) : ListeUmschaltKlick(*l, 9)
+      Pruefe(Bool(MapSize(*l\Korb()) = 2 And FindMapElement(*l\Korb(), ListeEintragPfad(*l, @*l\Zeile(3))) = 0), "gibt es schon Haken, kommt die blaue Zeile nicht dazu")
+      ClearMap(*l\Korb()) : ListeWahlMerken(*l) : *l\Cursor = 4 : ListeUmschaltKlick(*l, 6)
+      Pruefe(Bool(MapSize(*l\Korb()) = 1), "Cursor von allein weitergerückt (gelöscht, aktualisiert): kein Haken")
+      ClearMap(*l\Korb()) : *l\Cursor = 4 : ListeWahlMerken(*l) : ListeUmschaltKlick(*l, 4)
+      Pruefe(Bool(MapSize(*l\Korb()) = 1), "Umschalt-Klick auf die angewählte Datei selbst setzt ihren Haken")
+      ClearMap(*l\Korb()) : *l\Wahl = "" : *l\Cursor = n : ListeZeichnen(*l)
       ; Tooltip nur bei gekürztem Namen
       t = *l\Zeile(2)\Name : *l\HoverZeile = 2 : ListeZeichnen(*l)
       Pruefe(Bool(*l\TippJetzt = ""), "kurzer Name: kein Tooltip")
@@ -2783,6 +2805,12 @@ Procedure SelbsttestDrei(schritt.i, d.s)
       Einst\FensterAnzahl = 2 : Anordnen()
       Pruefe(Bool(Aktiv = 0 And SeiteSichtbar(0) And SeiteSichtbar(1) And Not SeiteSichtbar(2)), "zurück auf 2 Fenster")
   EndSelect
+EndProcedure
+
+Procedure.i SelbsttestBildPunkt(x.d, y.d)                     ; Farbe im geladenen Bild, x und y als Anteil
+  Protected f = 0
+  If VsBild And StartDrawing(ImageOutput(VsBild)) : f = Point(Int(x * (ImageWidth(VsBild) - 1)), Int(y * (ImageHeight(VsBild) - 1))) : StopDrawing() : EndIf
+  ProcedureReturn f
 EndProcedure
 
 Procedure SelbsttestCursor(name.s)
@@ -3882,7 +3910,7 @@ Procedure SelbsttestDoppelklick(schritt.i, d.s)
       Pruefe(Bool(StaLetzte = #Sta_Zeigen And VsName = "skript.sh" And FileSize(v + "/GELAUFEN") = -1), "Doppelklick zeigt ein ausführbares Skript, startet es nicht")
       VsSchliessen() : SelbsttestCursor("brief.html") : DoppelklickOeffnen(0)
     Case 7
-      Pruefe(Bool(StaLetzte = #Sta_Programm And Not VsOffen()), "HTML geht an den Browser")
+      Pruefe(Bool(StaLetzte = #Sta_Zeigen And VsOffen() And VsName = "brief.html"), "HTML zeigt NC selbst") : VsSchliessen()
       SelbsttestCursor("skript.sh") : KontextMenueBauen(0, Seite(0)\Cursor) : t = SelbsttestMenue()
       Pruefe(Bool(GetMenuItemText(#M_Kontext, #K_Ausfuehrbar) = "Ausführbar" And GetMenuItemState(#M_Kontext, #K_Ausfuehrbar)), "Rechtsklick auf das Skript: „Ausführbar“ mit Haken")
       CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
@@ -4103,6 +4131,192 @@ Procedure SelbsttestTasten(schritt.i, d.s)
   EndSelect
 EndProcedure
 
+; Videos, Musik, bewegte GIFs, Drehen, Vollbild (1.6.0). Die Testfilme liegen in tests/film (SIMPLINC_PB_FILMPROBE); immer stumm.
+Procedure.i SelbsttestFiWarten(fertig.i)                       ; #True = noch warten (höchstens 6 s, dann geht es mit einem Fehler weiter)
+  Static seit.q
+  If fertig : seit = 0 : ProcedureReturn #False : EndIf
+  If seit = 0 : seit = ElapsedMilliseconds() : EndIf
+  If ElapsedMilliseconds() - seit > 6000 : seit = 0 : ProcedureReturn #False : EndIf
+  SelbsttestSchritt - 1 : ProcedureReturn #True
+EndProcedure
+
+Procedure SelbsttestFilm(schritt.i, d.s)
+  Protected q.s = GetEnvironmentVariable("SIMPLINC_PB_FILMPROBE"), v.s = d + "/film", i, t.s
+  Static z.d, um.q, b, h
+  If q = "" : If schritt = 1 : PrintN("  übersprungen: Filme (kein SIMPLINC_PB_FILMPROBE)") : EndIf : ProcedureReturn : EndIf
+  Select schritt
+    Case 1
+      CreateDirectory(v)
+      For i = 1 To 6 : t = StringField("klein.mp4|ton.mp3|bewegt.gif|ecke.png|ecke.webp|klein.webm", i, "|") : CopyFile(q + "/" + t, v + "/" + t) : Next
+      i = CreateFile(#PB_Any, v + "/kaputt.mp4") : If i : For b = 1 To 500 : WriteStringN(i, "kein Film " + Str(b)) : Next : CloseFile(i) : EndIf
+      If VsOffen() : VsSchliessen() : EndIf
+      Einst\VorschauFenster = 0 : Einst\DoppelklickZeigen = #True : Einst\FilmInNC = #True
+      SeiteAktivieren(0) : Gehe(0, v)
+    Case 2 : SelbsttestCursor("klein.mp4") : DoppelklickOeffnen(0)
+    Case 3 : If SelbsttestFiWarten(Bool(FpJetzt\Zustand = #Fp_Spielt And FpJetzt\Zeit > 0.2)) : ProcedureReturn : EndIf
+      Pruefe(Bool(StaLetzte = #Sta_Zeigen And VsAlle() And FiAktiv() And FpJetzt\Zustand = #Fp_Spielt And FpJetzt\B = 160), "Doppelklick auf ein Video: spielt in NC (" + FilmZeit(FpJetzt\Zeit) + " von " + FilmZeit(FpJetzt\Dauer) + ")")
+      Pruefe(Bool(GadgetWidth(#G_VFilm) > 200 And GadgetHeight(#G_VFilm) > 100 And GadgetY(#G_VLeiste) = GadgetY(#G_VFilm) + GadgetHeight(#G_VFilm)), "Bild über der ganzen Fläche, Leiste direkt darunter (" + Str(GadgetWidth(#G_VFilm)) + "×" + Str(GadgetHeight(#G_VFilm)) + ")")
+      SelbsttestVsFoto(40) : VsTaste(#PB_Shortcut_Space)
+    Case 4 : If SelbsttestFiWarten(Bool(FpJetzt\Zustand = #Fp_Steht)) : ProcedureReturn : EndIf
+      Pruefe(Bool(FpJetzt\Zustand = #Fp_Steht And VsOffen()), "Leertaste hält an, statt die Ansicht zu schließen")
+      FiSprung(-10) : Pruefe(Bool(FpJetzt\Zeit < 0.01), "zehn Sekunden zurück: am Anfang ist Schluss")
+      FiZieh = #Fi_Balken : FiZiehen(FiX(#Fi_Balken) + FiB(#Fi_Balken) / 2, #True) : FiZieh = 0 : um = ElapsedMilliseconds()
+    Case 5 : If SelbsttestFiWarten(Bool(ElapsedMilliseconds() - um > 600)) : ProcedureReturn : EndIf
+      Pruefe(Bool(Abs(FpJetzt\Zeit - 1.5) < 0.12 And FpJetzt\Zustand = #Fp_Steht), "Zeitleiste in der Mitte losgelassen: " + StrD(FpJetzt\Zeit, 2) + " s, steht noch")
+      i = Einst\FilmLaut : FiLautSetzen(35) : Pruefe(Bool(Einst\FilmLaut = 35 And Not FiStumm And FiLautJetzt() = 0), "Lautstärke gemerkt, der Selbsttest bleibt stumm") : FiLautSetzen(i)
+      z = FpJetzt\Zeit : VsVollbild(#True) : um = ElapsedMilliseconds()
+    Case 6 : If SelbsttestFiWarten(Bool(ElapsedMilliseconds() - um > 500)) : ProcedureReturn : EndIf
+      ExamineDesktops()
+      Pruefe(Bool(VsVoll And VsModus = 3 And IsWindow(#Fenster_Vorschau) And WindowWidth(#Fenster_Vorschau) >= 1000 And GadgetHeight(#G_VFilm) = WindowHeight(#Fenster_Vorschau) And GadgetWidth(#G_VFilm) = WindowWidth(#Fenster_Vorschau)), "Vollbild: Film füllt den Monitor (" + Str(WindowWidth(#Fenster_Vorschau)) + "×" + Str(WindowHeight(#Fenster_Vorschau)) + ")")
+      Pruefe(Bool(FiAktiv() And FpJetzt\Zustand = #Fp_Steht And Abs(FpJetzt\Zeit - z) < 0.1), "… und steht noch an derselben Stelle (" + StrD(FpJetzt\Zeit, 2) + " s)")
+      b = Einst\VorschauB : VsTaste(#PB_Shortcut_Space) : um = ElapsedMilliseconds()
+    Case 7 : If SelbsttestFiWarten(Bool(ElapsedMilliseconds() - um > 400 And FpJetzt\Zustand = #Fp_Spielt)) : ProcedureReturn : EndIf
+      Pruefe(Bool(FpJetzt\Zustand = #Fp_Spielt And VsVoll), "Leertaste im Vollbild: läuft weiter")
+      VsVollLeisteZeigen(#False) : Pruefe(Bool(Not VsVollLeiste And VsVoll), "Leiste verschwindet") : VsVollLeisteZeigen(#True)
+      VsTaste(#PB_Shortcut_Escape)
+      Pruefe(Bool(Not VsVoll And VsAlle() And Not IsWindow(#Fenster_Vorschau) And FiAktiv() And Einst\VorschauB = b), "Esc verlässt nur das Vollbild, die Ansicht ist wieder an ihrem Platz")
+    Case 8 : If SelbsttestFiWarten(Bool(FpJetzt\Zustand = #Fp_Ende)) : ProcedureReturn : EndIf
+      Pruefe(Bool(FpJetzt\Zustand = #Fp_Ende), "der Film lief dabei bis zum Ende")
+      Einst\VorschauFenster = 1 : VsAnpassen() : Pruefe(Bool(VsEigen And FiAktiv() And GadgetWidth(#G_VFilm) = WindowWidth(#Fenster_Vorschau)), "eigenes Fenster: Film zieht mit um")
+      Einst\VorschauFenster = 2 : VsAnpassen() : Pruefe(Bool(VsModus = 2 And VsPlatz = 1 And FiAktiv() And GadgetX(#G_VFilm) > GadgetX(#G_ListeR)), "… und an die Stelle eines Dateifensters")
+      Einst\VorschauFenster = 0 : VsAnpassen()
+      SelbsttestCursor("ton.mp3")
+    Case 9 : If SelbsttestFiWarten(Bool(FiAktiv() And FpJetzt\Zustand = #Fp_Steht)) : ProcedureReturn : EndIf
+      Pruefe(Bool(VsName = "ton.mp3" And FpJetzt\Zustand = #Fp_Steht And Not FiMitBild() And FpJetzt\Dauer > 2.5), "weitergeblättert zur Musik: wartet, Länge " + StrD(FpJetzt\Dauer, 1) + " s")
+      VsVollbild(#True) : Pruefe(Bool(Not VsVoll And FiB(#Fi_Voll) = 0), "Musik hat kein Vollbild") : SelbsttestVsFoto(41)
+      VsTaste(#PB_Shortcut_Space)
+    Case 10 : If SelbsttestFiWarten(Bool(FpJetzt\Zustand = #Fp_Spielt And FpJetzt\Zeit > 0.2)) : ProcedureReturn : EndIf
+      Pruefe(Bool(FpJetzt\Zustand = #Fp_Spielt), "Leertaste spielt sie ab")
+      SetFileDate(v + "/ton.mp3", #PB_Date_Modified, Date() - 5000) : Aktualisieren(0)
+    Case 11
+      VsFolgen() : Pruefe(Bool(FiAktiv() And FpJetzt\Zustand = #Fp_Spielt And FpJetzt\Zeit > 0.2), "neues Datum an derselben Datei: spielt einfach weiter")
+      VsSchliessen() : Pruefe(Bool(Not FiAktiv() And FpJetzt\Zustand = #Fp_Aus And Not IsGadget(#G_VFilm)), "Ansicht zu: Player ist aus") : um = ElapsedMilliseconds()
+    Case 12 : If SelbsttestFiWarten(Bool(FpRest() = 0)) : ProcedureReturn : EndIf
+      Pruefe(Bool(FpRest() = 0), "nichts läuft im Hintergrund weiter (" + Str(ElapsedMilliseconds() - um) + " ms)")
+      StaLetzte = -1 : SelbsttestCursor("kaputt.mp4") : DoppelklickOeffnen(0)
+    Case 13 : If SelbsttestFiWarten(Bool(StaLetzte = #Sta_Programm)) : ProcedureReturn : EndIf
+      Pruefe(Bool(StaLetzte = #Sta_Programm And Not VsOffen() And FiRueckfall = ""), "kaputter Film: das Programm des Systems übernimmt, die Ansicht ist wieder zu")
+      VsOeffnen()
+    Case 14 : If SelbsttestFiWarten(Bool(FpJetzt\Zustand = #Fp_Fehler)) : ProcedureReturn : EndIf
+      Pruefe(Bool(VsOffen() And FpJetzt\Zustand = #Fp_Fehler And FindString(FiMitte(), "Öffnen")), "mit der Leertaste angesehen: sagt es nur (" + FpJetzt\Fehler + ")") : SelbsttestVsFoto(42)
+      VsTaste(#PB_Shortcut_Space) : Pruefe(Bool(Not VsOffen()), "… und die Leertaste schließt")
+      Einst\FilmInNC = #False : StaLetzte = -1 : SelbsttestCursor("klein.mp4") : DoppelklickOeffnen(0)
+    Case 15
+      Pruefe(Bool(StaLetzte = #Sta_Programm And Not VsOffen()), "abgeschaltet: Videos gehen gleich ans Programm des Systems")
+      VsOeffnen()
+    Case 16
+      Pruefe(Bool(Not FiAktiv() And FindString(VsFehler, "abgeschaltet")), "… und die Leertaste sagt warum") : Einst\FilmInNC = #True : VsSchliessen()
+      SelbsttestCursor("klein.webm") : VsOeffnen() : um = ElapsedMilliseconds()
+    Case 17
+      CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+        Pruefe(Bool(Not FiAktiv() And FindString(VsFehler, "Format")), "WebM kennt macOS nicht: Hinweis statt schwarzem Bild")
+      CompilerElse
+        If SelbsttestFiWarten(Bool(FpJetzt\Zustand = #Fp_Spielt)) : ProcedureReturn : EndIf
+        Pruefe(Bool(FpJetzt\Zustand = #Fp_Spielt And FpJetzt\B = 160), "WebM spielt unter Linux")
+      CompilerEndIf
+      SelbsttestCursor("bewegt.gif") : b = 0 : um = ElapsedMilliseconds()
+    Case 18 : b | (1 << VsGifNr) : If SelbsttestFiWarten(Bool(b & (b - 1))) : ProcedureReturn : EndIf
+      h = VsGifNr : For i = 1 To 4 : VsGifTakt() : Next
+      Pruefe(Bool(b & (b - 1) And VsGif And ImageFrameCount(VsGif) = 4 And VsGifMs >= 60 And VsGifNr = h), "GIF bewegt sich von selbst, nach vier Bildern von vorn") : SelbsttestVsFoto(43)
+      VsTaste(#PB_Shortcut_Right)
+    Case 19
+      Pruefe(Bool(VsName = "ecke.png" And VsGif = 0 And VsGifMs = 0 And VsOrigB = 60 And VsOrigH = 30), "Pfeil rechts: nächstes Bild, das GIF steht nicht mehr im Speicher")
+      Pruefe(Bool(Red(SelbsttestBildPunkt(0.2, 0.2)) > 150 And Blue(SelbsttestBildPunkt(0.8, 0.2)) > 150), "rote Ecke oben links")
+      VsKnopfDruecken(#VsK_Drehen)
+    Case 20
+      Pruefe(Bool(VsOrigB = 30 And VsOrigH = 60 And Red(SelbsttestBildPunkt(0.8, 0.2)) > 150 And Blue(SelbsttestBildPunkt(0.2, 0.2)) > 150), "Drehen: hochkant, rote Ecke oben rechts") : SelbsttestVsFoto(44)
+      VsKnopfDruecken(#VsK_Drehen)
+    Case 21
+      Pruefe(Bool(VsOrigB = 60 And Red(SelbsttestBildPunkt(0.8, 0.8)) > 150 And Blue(SelbsttestBildPunkt(0.2, 0.2)) > 150), "noch einmal: rote Ecke unten rechts") : VsKnopfDruecken(#VsK_Drehen)
+    Case 22
+      Pruefe(Bool(VsOrigB = 30 And Red(SelbsttestBildPunkt(0.2, 0.8)) > 150 And Blue(SelbsttestBildPunkt(0.8, 0.2)) > 150), "dreimal: rote Ecke unten links")
+      VsVollbild(#True) : um = ElapsedMilliseconds()
+    Case 23 : If SelbsttestFiWarten(Bool(ElapsedMilliseconds() - um > 400)) : ProcedureReturn : EndIf
+      Pruefe(Bool(VsVoll And VsDreh = 3 And VsFlH = Int(WindowHeight(#Fenster_Vorschau) * VsS) And VsKnopfB(#VsK_Voll) > 0), "Bild im Vollbild, weiter gedreht, Knöpfe da")
+      VsVollLeisteZeigen(#False) : Pruefe(Bool(VsKnopfB(#VsK_Voll) = 0), "… und nach einer Weile weg") : VsTaste(#PB_Shortcut_Right)
+    Case 24
+      Pruefe(Bool(VsVoll And VsName = "ecke.webp" And VsDreh = 0 And VsBild And VsOrigB = 60 And Red(SelbsttestBildPunkt(0.2, 0.2)) > 150), "Pfeil rechts im Vollbild: das nächste Bild (WebP), nicht gedreht " + VsFehler)
+      SelbsttestCursor("kaputt.mp4") : um = ElapsedMilliseconds()
+    Case 25 : If SelbsttestFiWarten(Bool(ElapsedMilliseconds() - um > 500 And FpJetzt\Zustand = #Fp_Fehler)) : ProcedureReturn : EndIf
+      Pruefe(Bool(Not VsVoll And VsAlle()), "kaputte Datei im Vollbild: Es geht von selbst zu")
+      SelbsttestCursor("ecke.png")
+    Case 26
+      VsVollbild(#True) : DialogOffen = #True : VsTakt() : Pruefe(Bool(Not VsVoll And VsOffen()), "ein Dialog beendet das Vollbild") : DialogOffen = #False
+      VsSchliessen() : Gehe(0, d)
+  EndSelect
+EndProcedure
+
+; HTML als Seite, SVG als Bild (1.6.1). Dass aus der gesperrten Seite nichts ins Netz geht, prüft tests/html_pruefen.sh mit einem Horchposten.
+Procedure SelbsttestDatei(pfad.s, text.s)
+  Protected f = CreateFile(#PB_Any, pfad) : If f : WriteString(f, text, #PB_UTF8) : CloseFile(f) : EndIf
+EndProcedure
+Procedure SelbsttestHtml(schritt.i, d.s)
+  Protected v.s = d + "/html", i, t.s
+  Static um.q, geht
+  Select schritt
+    Case 1
+      CreateDirectory(v) : CreateDirectory(v + "/unter")
+      SelbsttestDatei(v + "/a.html", "<title>A</title><body style='background:#14b43c'><script>document.title='SKRIPT'</script><h1>Größe</h1><a href='unter/b.html#x'>b</a>")
+      SelbsttestDatei(v + "/unter/b.html", "<title>B</title><body>zweite") : SelbsttestDatei(v + "/kaputt.svg", "<svg kein SVG")
+      SelbsttestDatei(v + "/form.svg", "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='20'><rect width='20' height='20' fill='#d01010'/><rect x='20' width='20' height='20' fill='#1010d0'/></svg>")
+      If VsOffen() : VsSchliessen() : EndIf
+      Einst\VorschauFenster = 0 : Einst\DoppelklickZeigen = #True : Einst\HtmlInNC = #True
+      SeiteAktivieren(0) : Gehe(0, v)
+    Case 2 : SelbsttestCursor("a.html") : DoppelklickOeffnen(0)
+    Case 3 : If SelbsttestFiWarten(Bool(HsZeigt Or Not VsOffen())) : ProcedureReturn : EndIf
+      geht = Bool(HvGrund = "")                                 ; fehlt WebKit oder die Abschottung, übernimmt der Browser
+      If Not geht
+        PrintN("  übersprungen: HTML als Seite (" + HvGrund + ")")
+        Pruefe(Bool(StaLetzte = #Sta_Programm And Not VsOffen() And FiRueckfall = ""), "ohne WebKit übernimmt der Browser") : SelbsttestSchritt + 6 : ProcedureReturn
+      EndIf
+      Pruefe(Bool(StaLetzte = #Sta_Zeigen And VsAlle() And HsAktiv() And HvDa And FiRueckfall = ""), "Doppelklick zeigt die HTML-Datei als Seite " + HvFehler)
+      Pruefe(Bool(GadgetWidth(#G_VHtml) > 200 And GadgetHeight(#G_VHtml) > 100 And GadgetY(#G_VHtml) > GadgetY(#G_VCanvas) + 20 And GadgetY(#G_VHtml) + GadgetHeight(#G_VHtml) < GadgetY(#G_VCanvas) + GadgetHeight(#G_VCanvas) - 10), "zwischen Kopf und Fuß der Ansicht")
+      Pruefe(Bool(FindString(VsInfo(), "HTML · ohne Netz und Skripte") = 1 And VsKnopfDa(#VsK_Netz) And VsKnopfDa(#VsK_Roh) And Not VsKnopfDa(#VsK_Breite) And Not VsKnopfAn(#VsK_Drucken)), "Kopf sagt es: " + VsInfo())
+      SelbsttestVsFoto(50) : VsZeichen('+') : Pruefe(Bool(VsZoom > 1.2 And HsAktiv()), "„+“ vergrößert die Seite")
+      VsKnopfDruecken(#VsK_Roh) : Pruefe(Bool(Not HsAktiv() And VsZeilenZahl > 0 And FindString(VsText, "<h1>Größe") And VsKnopfName(#VsK_Roh) = "Als Seite" And Not VsKnopfDa(#VsK_Netz)), "Knopf „Quelltext“ zeigt den Text der Datei")
+      VsKnopfDruecken(#VsK_Roh)
+    Case 4 : If SelbsttestFiWarten(HsZeigt) : ProcedureReturn : EndIf
+      Pruefe(Bool(HsAktiv() And HsZeigt And VsKnopfName(#VsK_Roh) = "Quelltext"), "… und wieder die Seite")
+      VsKnopfDruecken(#VsK_Netz)
+    Case 5 : If SelbsttestFiWarten(HsZeigt) : ProcedureReturn : EndIf
+      Pruefe(Bool(HvFrei And VsKnopfName(#VsK_Netz) = "Netz sperren" And FindString(VsInfo(), "erlaubt")), "Knopf „Netz erlauben“ gilt: " + VsInfo())
+      HvLink = HtmAdresse(v + "/unter/b.html", "#x")            ; wie nach einem Klick, den prüfen Horchposten und Mausprobe
+    Case 6 : If SelbsttestFiWarten(Bool(VsName = "b.html" And HsZeigt)) : ProcedureReturn : EndIf
+      Pruefe(Bool(VsName = "b.html" And HsAktiv() And Not HvFrei And HsFrei = "" And VsKnopfDa(#VsK_Zurueck)), "Link öffnet die andere Datei, dort ist das Netz wieder zu")
+      VsKnopfDruecken(#VsK_Zurueck)
+    Case 7 : If SelbsttestFiWarten(Bool(VsName = "a.html" And HsZeigt)) : ProcedureReturn : EndIf
+      Pruefe(Bool(VsName = "a.html" And HsAktiv() And Not HvFrei), "„Zurück“ führt zur ersten, auch dort ist es wieder zu")
+      HvLink = "javascript:x" : HsTakt() : HvLink = HtmAdresse(v + "/fehlt.html") : HsTakt() : Pruefe(Bool(VsName = "a.html" And HsAktiv() And ListSize(VsVerlauf()) = 0), "fremde Schemata und fehlende Dateien werden nicht geöffnet")
+      VsFensterWechseln() : um = ElapsedMilliseconds()
+    Case 8 : If SelbsttestFiWarten(Bool(ElapsedMilliseconds() - um > 300 And HsZeigt)) : ProcedureReturn : EndIf
+      Pruefe(Bool(VsEigen And HsAktiv() And HsZeigt And HvDa), "im eigenen Fenster steht sie weiter da") : SelbsttestVsFoto(51) : VsFensterWechseln()
+      Pruefe(Bool(VsAlle() And HsAktiv()), "… und wieder eingerastet")
+      VsSchliessen() : Pruefe(Bool(HvSicht = 0 And Not HsAktiv() And Not HsRoh And InRestAb > 0), "Ansicht zu: Seite weg, der letzte Prozess folgt") : um = ElapsedMilliseconds()
+    Case 9 : If SelbsttestFiWarten(Bool(InRestAb = 0 And ElapsedMilliseconds() - um > 1000)) : ProcedureReturn : EndIf
+      Pruefe(Bool(InRestAb = 0), "nach einer Sekunde aufgeräumt")
+    Case 10
+      Einst\HtmlInNC = #False : StaLetzte = -1 : SelbsttestCursor("a.html") : DoppelklickOeffnen(0)
+    Case 11
+      Pruefe(Bool(StaLetzte = #Sta_Programm And Not VsOffen()), "abgeschaltet: HTML geht an den Browser") : VsOeffnen()
+    Case 12
+      Pruefe(Bool(Not HsAktiv() And Not VsKnopfDa(#VsK_Roh) And FindString(VsText, "<h1>Größe")), "… und die Leertaste zeigt den Quelltext") : Einst\HtmlInNC = #True : VsSchliessen()
+      SelbsttestCursor("form.svg") : DoppelklickOeffnen(0)
+    Case 13
+      Pruefe(Bool(StaLetzte = #Sta_Zeigen And VsArt = #Vor_Bild And VsOrigB = 40 And VsOrigH = 20 And Red(SelbsttestBildPunkt(0.25, 0.5)) > 180 And Blue(SelbsttestBildPunkt(0.75, 0.5)) > 180), "SVG als Bild (" + VsInfo() + ")")
+      Pruefe(Bool(VsBild And VsInhaltB > VsFlB * 0.95 Or VsInhaltH > VsFlH * 0.95), "eingepasst, nicht 40 Punkte klein (" + Str(VsInhaltB) + " × " + Str(VsInhaltH) + ")") : SelbsttestVsFoto(52)
+      VsKnopfDruecken(#VsK_Drehen)
+    Case 14
+      Pruefe(Bool(VsOrigB = 20 And VsOrigH = 40 And Red(SelbsttestBildPunkt(0.5, 0.25)) > 180 And Blue(SelbsttestBildPunkt(0.5, 0.75)) > 180), "gedreht wie jedes Bild") : VsKnopfDruecken(#VsK_Roh)
+    Case 15
+      Pruefe(Bool(VsBild = 0 And VsArt = #Vor_Text And FindString(VsText, "<rect") And VsKnopfName(#VsK_Roh) = "Als Bild"), "Knopf „Quelltext“ zeigt das SVG als Text") : VsKnopfDruecken(#VsK_Roh)
+    Case 16
+      Pruefe(Bool(VsArt = #Vor_Bild And VsBild), "… und wieder als Bild") : SelbsttestCursor("kaputt.svg")
+    Case 17
+      Pruefe(Bool(VsName = "kaputt.svg" And VsBild = 0 And FindString(VsText, "kein SVG") And Not VsKnopfDa(#VsK_Roh)), "kaputtes SVG: der Text wie bisher " + VsFehler)
+      VsSchliessen() : Gehe(0, d)
+  EndSelect
+EndProcedure
+
 Procedure SelbsttestWeiter()
   Protected *l.Liste = @Seite(0), i, n, *a.Auftrag, d.s = SelbsttestOrdner
   Protected NewList q.s()
@@ -4113,6 +4327,10 @@ Procedure SelbsttestWeiter()
   If GroeWarten > ElapsedMilliseconds() And (GroeFehlt(d + "/unter") Or GroeFehlt(d + "/Probe.app")) : ProcedureReturn : EndIf
   If VsOffen() And VsPfad <> "" And (Not VsFertig Or VsWunsch Or VsLaufend) : ProcedureReturn : EndIf
   SelbsttestSchritt + 1
+  If SelbsttestSchritt = 2                                    ; nur ein Teil: beim Entwickeln und für gleichzeitige Läufe
+    Select GetEnvironmentVariable("SIMPLINC_PB_NUR") : Case "film" : SelbsttestSchritt = 424 : Case "html" : SelbsttestSchritt = 450 : Case "terminal" : SelbsttestSchritt = 402 : EndSelect
+  EndIf
+  If SelbsttestSchritt = 402 And GetEnvironmentVariable("SIMPLINC_PB_NUR") = "rest" : SelbsttestSchritt = 470 : EndIf      ; alles vor Terminal und Filmen
   Select SelbsttestSchritt
     Case 1
       Gehe(0, SelbsttestOrdner) : Gehe(1, SelbsttestOrdner + "/unter")
@@ -4328,8 +4546,12 @@ Procedure SelbsttestWeiter()
     Case 386 To 423                                          ; Linux: Tasten von xdotool brauchen einen Moment, bis sie ankommen
       If ElapsedMilliseconds() - SelbsttestTasteUm < 600 And SelbsttestTasteUm : SelbsttestSchritt - 1 : ProcedureReturn : EndIf
       If ProgramParameter(2) <> "--zeigen" And ProgramParameter(3) <> "--dialoge" : SelbsttestTasten(SelbsttestSchritt - 385, d) : SelbsttestTerminal(SelbsttestSchritt - 401, d) : EndIf
+    Case 424 To 449
+      If ProgramParameter(2) <> "--zeigen" And ProgramParameter(3) <> "--dialoge" : SelbsttestFilm(SelbsttestSchritt - 423, d) : EndIf
+    Case 450 To 469
+      If ProgramParameter(2) <> "--zeigen" And ProgramParameter(3) <> "--dialoge" : SelbsttestHtml(SelbsttestSchritt - 449, d) : EndIf
     Default
-      If SelbsttestSchritt >= IIfI(Bool(ProgramParameter(2) = "--zeigen"), 400, 424)
+      If SelbsttestSchritt >= IIfI(Bool(ProgramParameter(2) = "--zeigen"), 400, 470)
         If IsWindow(#D_Fenster) : Pruefe(#False, "ein Dialog blieb offen") : PostEvent(#PB_Event_CloseWindow, #D_Fenster, 0) : ProcedureReturn : EndIf      ; sonst hängt der Test darin fest
         PrintN(IIfS(Bool(SelbsttestFehler = 0), "SELBSTTEST BESTANDEN", "SELBSTTEST: " + Str(SelbsttestFehler) + " Fehler"))
         Beenden = #True
@@ -4571,7 +4793,7 @@ Procedure Starten()
 EndProcedure
 
 Procedure Ende()
-  VsMerken()
+  VsMerken() : FpEnde()                          ; ein laufender Film ist sofort still
   BrEnde() : InEnde() : OpEnde() : TeEnde()
   Speichern()
   LeserAnhalten(2000)
@@ -4616,7 +4838,7 @@ Procedure Verarbeite(ev.i)
     Case #PB_Event_CloseWindow
       Select EventWindow()
         Case #Fenster_Auftraege : AuftraegeFensterSchliessen()
-        Case #Fenster_Vorschau : VsSchliessen()
+        Case #Fenster_Vorschau : If VsVoll : VsVollbild(#False) : Else : VsSchliessen() : EndIf
         Case #Fenster_Rechner : WzRechnerSchliessen()
         Case #Fenster_Briefe : If Not DialogOffen : BrSchliessen() : EndIf
         Case #Fenster_Internet : If Not DialogOffen : InSchliessen() : EndIf
@@ -4629,12 +4851,15 @@ Procedure Verarbeite(ev.i)
     Case #PB_Event_MoveWindow
       If EventWindow() = #Fenster : AddWindowTimer(#Fenster, 9, 100) : EndIf    ; nach dem Loslassen: anderer Monitor?
     Case #PB_Event_Menu
-      If Not DialogOffen And Not BrKuerzel(EventMenu()) And Not VerdecktSperre(EventMenu()) And Not TastenSperre(EventMenu(), ElapsedMilliseconds()) : MenueEreignis(EventMenu()) : EndIf
+      If VsVoll And EventMenu() <> #PB_Menu_Quit                    ; im Vollbild gelten nur die Tasten der Ansicht: Niemand soll blind löschen
+      ElseIf Not DialogOffen And Not BrKuerzel(EventMenu()) And Not VerdecktSperre(EventMenu()) And Not TastenSperre(EventMenu(), ElapsedMilliseconds()) : MenueEreignis(EventMenu()) : EndIf
     Case #PB_Event_Timer
       If EventWindow() = #Fenster_Auftraege
         AuftraegeFuellen() : AktionTitel()
       ElseIf EventTimer() = 10
         VsTakt()
+      ElseIf EventTimer() = #Vs_ZeitGif
+        VsGifTakt()
       ElseIf EventTimer() = 3
         RemoveWindowTimer(#Fenster, 3) : Meldung = "" : AktionTitel()
       ElseIf EventTimer() = 5
@@ -4721,6 +4946,7 @@ Procedure Verarbeite(ev.i)
           Beenden = #True
         EndIf
       ElseIf EventTimer() = 4
+        FpRest()                                                  ; beendete Filme ganz freigeben
         If ThemaFolgtSystem(Einst\Thema) And Not DialogOffen
           If ThemaSystemDunkel() <> ThemaDunkel
             ThemaAnwenden() : Anordnen() : LeisteZeichnen(@Leiste) : MacJetztAnzeigen(#Fenster)
@@ -4833,7 +5059,7 @@ Procedure Verarbeite(ev.i)
         Case #Fenster_Terminal
           TeEreignis(g, typ)
         Case #Fenster_Vorschau
-          If g = #G_VCanvas : VsEreignis(typ) : EndIf
+          If g = #G_VCanvas : VsEreignis(typ) : ElseIf g = #G_VLeiste : FiLeisteEreignis(typ) : ElseIf g = #G_VFilm : FiBildEreignis(typ) : EndIf
         Default
           If g >= #G_Stop And g <= #G_WzKnopf
             If Not KnopfEreignis(g, typ) : ProcedureReturn : EndIf
@@ -4843,6 +5069,8 @@ Procedure Verarbeite(ev.i)
             Case #G_ListeR : ListenEreignis(1, typ)
             Case #G_ListeM : ListenEreignis(2, typ)
             Case #G_VCanvas : VsEreignis(typ)
+            Case #G_VLeiste : FiLeisteEreignis(typ)
+            Case #G_VFilm : FiBildEreignis(typ)
             Case #G_BrKopf To #G_BrBlatt : BrEreignis(g, typ)
             Case #G_InKopf : InEreignis(g, typ)
             Case #G_TeKopf, #G_TeFlaeche : TeEreignis(g, typ)

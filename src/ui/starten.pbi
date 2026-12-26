@@ -8,6 +8,7 @@ EnableExplicit
 Structure StaAuftrag
   Pfad.s
   ImArchiv.i
+  Programm.i                       ; nicht mehr entscheiden: gleich ans Programm des Systems (der Player in NC kann die Datei nicht)
   NurPruefen.i                     ; Selbsttest: entscheiden, nichts starten
   Art.i
   Kein.i                           ; das System kennt kein Programm dafür
@@ -44,18 +45,22 @@ Procedure StaThread(*a.StaAuftrag)
   Protected f.String, echt.s
   If *a\ImArchiv
     echt = ArcDatei(*a\Pfad, 0, @f) : *a\Fehler = f\s
-    If echt <> "" : *a\Art = StaWas(echt, #True) : EndIf
+    If echt <> "" : *a\Art = StaWas(echt, #True) : If *a\Programm : *a\Art = #Sta_Programm : EndIf : EndIf
   Else
-    *a\Art = StaWas(*a\Pfad)
+    If *a\Programm : *a\Art = #Sta_Programm : Else : *a\Art = StaWas(*a\Pfad) : EndIf
     If *a\Art = #Sta_Programm And Not *a\NurPruefen And Not LeserHalt : *a\Kein = Bool(Not StaUebergeben(*a\Pfad)) : EndIf
   EndIf
   If LeserHalt : FreeStructure(*a) : Else : PostEvent(#Ereignis_Doppelklick, LeserFenster, 0, 0, *a) : EndIf
   LeserZaehlen(-1)
 EndProcedure
 
-Procedure StaZeigen(pfad.s)                                         ; in der Vorschau; folgt danach weiter der Liste
+; In der Vorschau; folgt danach weiter der Liste. rueckfall: Kann der Player die Datei nicht, übernimmt das Programm des Systems.
+Procedure StaZeigen(pfad.s, rueckfall.i = #False)
+  FiWarOffen = VsOffen()
   If Not VsOffen() : VsOeffnen() : EndIf
-  If VsOffen() And VsPfad <> pfad : VsDateiZeigen(pfad) : EndIf
+  If VsOffen() And VsPfad <> pfad : FiStart = pfad : VsDateiZeigen(pfad)
+  ElseIf FiWarOffen And FiAktiv() And FpJetzt\Zustand <> #Fp_Fehler : FpSpielen() : EndIf      ; stand schon da: der Doppelklick startet
+  If rueckfall : FiRueckfall = pfad : EndIf
 EndProcedure
 
 Procedure StaFertig(*a.StaAuftrag)
@@ -67,7 +72,7 @@ Procedure StaFertig(*a.StaAuftrag)
     MeldungZeigen(name + ": " + ReplaceString(*a\Fehler, #LF$, " "), 6000)
   Else
     Select *a\Art
-      Case #Sta_Zeigen : If hier : StaZeigen(*a\Pfad) : EndIf
+      Case #Sta_Zeigen : If hier : StaZeigen(*a\Pfad, #True) : EndIf
       Case #Sta_Programm
         If *a\ImArchiv
           If Not *a\NurPruefen : ArchivDateiOeffnen(*a\Pfad) : EndIf
@@ -87,15 +92,22 @@ Procedure StaFertig(*a.StaAuftrag)
   FreeStructure(*a)
 EndProcedure
 
+Procedure StaAuf(pfad.s, imArchiv.i, programm.i)
+  Protected *a.StaAuftrag = AllocateStructure(StaAuftrag)
+  FilmAn = Bool(Einst\FilmInNC <> 0) : HtmAn = Bool(Einst\HtmlInNC <> 0)
+  *a\Pfad = pfad : *a\ImArchiv = imArchiv : *a\Programm = programm : *a\NurPruefen = Selbsttest
+  StaLaufend + 1 : LeserZaehlen(1)
+  If CreateThread(@StaThread(), *a) = 0 : LeserZaehlen(-1) : StaLaufend - 1 : FreeStructure(*a) : EndIf
+EndProcedure
+Procedure StaProgramm(pfad.s) : StaAuf(pfad, ArcIst(PfadEltern(pfad)), #True) : EndProcedure
+
 Procedure DoppelklickOeffnen(s.i)
-  Protected *l.Liste = @Seite(s), p.s, *a.StaAuftrag, imArchiv
+  Protected *l.Liste = @Seite(s), p.s, imArchiv
   If *l\Cursor < 0 Or *l\Cursor >= *l\Anzahl : ProcedureReturn : EndIf
   p = ListeEintragPfad(*l, @*l\Zeile(*l\Cursor)) : imArchiv = ArcIst(PfadEltern(p))
   If Not Einst\DoppelklickZeigen Or *l\Zeile(*l\Cursor)\Typ = #Typ_Hoch Or *l\Zeile(*l\Cursor)\Typ = #Typ_Ordner : Oeffnen(s) : ProcedureReturn : EndIf
   If ArcEndung(p) And (imArchiv Or Einst\ArchivWieOrdner) : Oeffnen(s) : ProcedureReturn : EndIf
-  *a = AllocateStructure(StaAuftrag) : *a\Pfad = p : *a\ImArchiv = imArchiv : *a\NurPruefen = Selbsttest
-  StaLaufend + 1 : LeserZaehlen(1)
-  If CreateThread(@StaThread(), *a) = 0 : LeserZaehlen(-1) : StaLaufend - 1 : FreeStructure(*a) : EndIf
+  StaAuf(p, imArchiv, #False)
 EndProcedure
 
 ; --- Ausführrecht ----------------------------------------------------------------------------------------------------

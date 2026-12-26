@@ -54,7 +54,7 @@ Procedure.i SucheStarten(s.i, muster.s, imText.i)
   FilterZuruecksetzen(s)
   Seite(s)\Suche = muster : Seite(s)\SucheLaeuft = #True : Seite(s)\Laedt = #False : Seite(s)\Fehler = ""
   Seite(s)\Oben = 0 : Seite(s)\Versatz = 0 : Seite(s)\Cursor = 0 : HoehenVonHand = 0
-  ClearMap(Seite(s)\Korb())
+  ClearMap(Seite(s)\Korb()) : Seite(s)\Wahl = ""
   ListeLeeren(@Seite(s))
   GitVergessen(s)
   SucheNaechste(s) = 0

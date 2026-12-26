@@ -82,6 +82,7 @@ Structure Liste
   PfadHover.i               ; -1 = keins, sonst Index in PfadSeg()
   PfadKlickZiel.s
   ; Interaktion
+  Wahl.s                    ; vom Benutzer selbst angewählte Zeile (Vollpfad), "" = der Cursor steht nur von allein dort
   ZiehMark.i                ; -1 aus, 0 demarkieren, 1 markieren (Umschalt+Ziehen)
   ZiehSpalte.i              ; -1 aus, sonst Grenze 1..3
   ZiehStartX.i
@@ -204,7 +205,7 @@ EndProcedure
 Procedure ListeLeeren(*l.Liste)
   ClearList(*l\Alle()) : *l\ListenPfad = *l\Pfad
   *l\ZaehlOrdner = 0 : *l\ZaehlDateien = 0 : *l\ZaehlLinks = 0
-  *l\SuchOk = #False
+  *l\SuchOk = #False : *l\Wahl = ""
   ListeSichtBauen(*l)
 EndProcedure
 
@@ -274,7 +275,7 @@ Procedure ListeUebernehmen(*l.Liste, *a.LeseAuftrag, cursorName.s = "")
   EndIf
   ListeSortieren(*l)
   If neu
-    *l\Cursor = -1                                   ; anderer Ordner: nicht auf einen zufällig gleichnamigen Eintrag springen
+    *l\Wahl = "" : *l\Cursor = -1                    ; anderer Ordner: nicht auf einen zufällig gleichnamigen Eintrag springen
   ElseIf *l\Fehler = ""
     ListeCursorRetten(*l, cursorName)
     If *l\Cursor <> alt : cursorName = "" : EndIf    ; gefunden: der neue Platz gilt
@@ -932,6 +933,28 @@ Procedure ListeMarkSetzen(*l.Liste, zeile.i, an.i)
   EndIf
 EndProcedure
 
+; Nach Klick, Pfeiltaste oder Tippen: Diese Zeile hat der Benutzer selbst gewählt.
+Procedure ListeWahlMerken(*l.Liste)
+  *l\Wahl = ""
+  If *l\Cursor < 0 Or *l\Cursor >= *l\Anzahl : ProcedureReturn : EndIf
+  If *l\Zeile(*l\Cursor)\Typ <> #Typ_Hoch : *l\Wahl = ListeEintragPfad(*l, @*l\Zeile(*l\Cursor)) : EndIf
+EndProcedure
+
+; Umschalt+Klick. Ohne Haken gilt jede Aktion der blauen Zeile, sie ist also schon ausgewählt: Der erste Haken woanders nimmt sie mit (Mike, 26.12.2026).
+; Nur, wenn sie selbst gewählt ist: Nach Ordnerwechsel oder Löschen steht der Cursor von allein irgendwo, und Markiertes wird oft gelöscht.
+; Rückgabe: #True = markiert, #False = Haken entfernt
+Procedure.i ListeUmschaltKlick(*l.Liste, zeile.i)
+  Protected an, c = *l\Cursor
+  If zeile < 0 Or zeile >= *l\Anzahl : ProcedureReturn #False : EndIf
+  an = Bool(Not FindMapElement(*l\Korb(), ListeEintragPfad(*l, @*l\Zeile(zeile))))
+  If *l\Zeile(zeile)\Typ = #Typ_Hoch : ProcedureReturn an : EndIf
+  If *l\Aktiv And *l\Wahl <> "" And MapSize(*l\Korb()) = 0 And c <> zeile And c >= 0 And c < *l\Anzahl
+    If ListeEintragPfad(*l, @*l\Zeile(c)) = *l\Wahl : ListeMarkSetzen(*l, c, #True) : EndIf
+  EndIf
+  *l\Wahl = "" : ListeMarkSetzen(*l, zeile, an)               ; nur einmal: Ein wieder entfernter Haken kommt nicht zurück
+  ProcedureReturn an
+EndProcedure
+
 ; Bewegung bei gedrückter Taste (Rollbalken, Spaltengrenze, Umschalt+Ziehen, Drag-Schwelle). mx/my in Pixeln.
 Procedure.i ListeBewegung(*l.Liste, mx.i, my.i)
   Protected d, a, b, zeile, sicht = ListeSichtZeilen(*l), S.d = *l\S
@@ -989,7 +1012,7 @@ Procedure.i ListeTippen(*l.Liste, c.i, jetzt.q)
   If c = 32 And Not TippLaeuft(@LTipp, jetzt) : ProcedureReturn #LA_Nichts : EndIf                             ; die Leertaste gehört der Vorschau
   z = TippFinden(*l\Zeile(), *l\Anzahl, *l\Cursor, TippZeichen(@LTipp, Chr(c), jetzt))
   If z < 0 : ProcedureReturn #LA_TippNichts : EndIf
-  *l\Cursor = z : ListeCursorZeigen(*l)
+  *l\Cursor = z : ListeWahlMerken(*l) : ListeCursorZeigen(*l)
   ProcedureReturn #LA_Neuzeichnen
 EndProcedure
 
@@ -1065,11 +1088,9 @@ Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
       zeile = ListeZeileBei(*l, my)
       If zeile >= 0 And zeile < *l\Anzahl
         If umschalt
-          d = Bool(Not FindMapElement(*l\Korb(), ListeEintragPfad(*l, @*l\Zeile(zeile))))
-          ListeMarkSetzen(*l, zeile, d)
-          *l\ZiehMark = d
+          *l\ZiehMark = ListeUmschaltKlick(*l, zeile)
         Else
-          *l\Cursor = zeile
+          *l\Cursor = zeile : ListeWahlMerken(*l)
           If *l\Zeile(zeile)\Typ <> #Typ_Hoch : *l\ZiehKandidat = zeile : *l\ZiehX = mx : *l\ZiehY = my : EndIf
         EndIf
       EndIf
@@ -1146,7 +1167,7 @@ Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
       If mx >= *l\Breite - *l\RollB : ProcedureReturn #LA_Nichts : EndIf      ; zweimal auf den Rollbalken ist kein Öffnen
       zeile = ListeZeileBei(*l, my)
       If zeile >= 0 And zeile < *l\Anzahl
-        *l\Cursor = zeile
+        *l\Cursor = zeile : ListeWahlMerken(*l)
         ProcedureReturn #LA_Doppelklick
       EndIf
 
@@ -1158,7 +1179,7 @@ Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
       zeile = ListeZeileBei(*l, my)
       If mx >= *l\Breite - *l\RollB : zeile = -1 : EndIf
       *l\KontextZeile = -1
-      If zeile >= 0 And zeile < *l\Anzahl : *l\Cursor = zeile : *l\KontextZeile = zeile : EndIf
+      If zeile >= 0 And zeile < *l\Anzahl : *l\Cursor = zeile : *l\KontextZeile = zeile : ListeWahlMerken(*l) : EndIf
       ProcedureReturn #LA_Kontext
 
     Case #PB_EventType_MouseWheel                          ; macOS: läuft über MacRadHandler (pixelgenau), nicht hier
@@ -1192,7 +1213,7 @@ Procedure.i ListeEreignis(*l.Liste, fenster.i, typ.i)
         Case #PB_Shortcut_Tab : ProcedureReturn #LA_SeiteWechseln
         Default : ProcedureReturn #LA_Nichts
       EndSelect
-      ListeCursorZeigen(*l)
+      ListeWahlMerken(*l) : ListeCursorZeigen(*l)
       ProcedureReturn #LA_Neuzeichnen
   EndSelect
   ProcedureReturn #LA_Nichts

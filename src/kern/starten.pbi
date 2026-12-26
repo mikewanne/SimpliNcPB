@@ -1,5 +1,5 @@
 ﻿; starten.pbi – Was macht ein Doppelklick? Darf eine Datei ausgeführt werden? (Claude, 23.12.2026; ohne Oberfläche)
-; Braucht vorschau.pbi (Art einer Datei) und posix.pbi. Alles ohne globalen Zustand, darf im Thread laufen.
+; Braucht vorschau.pbi (Art einer Datei), film.pbi, html.pbi (was NC selbst zeigt) und posix.pbi. Alles ohne globalen Zustand, darf im Thread laufen.
 ;
 ;   StaWas(pfad, ausArchiv)        #Sta_…: anzeigen, mit dem zugehörigen Programm öffnen oder starten
 ;   StaKennung(pfad)               #StaK_…: Skript, Programm für dieses System, fremdes Programm
@@ -27,7 +27,7 @@ EndEnumeration
 #StaR_Vergessen = -3               ; Laufwerk merkt sich keine Rechte (FAT, exFAT, manche Netzlaufwerke)
 
 ; Das ist zwar Text, zeigt sich aber erst im passenden Programm richtig
-#Sta_EndProgramm$ = "|html|htm|xhtml|mht|svg|rtf|ics|vcf|gpx|kml|eml|webloc|url|"
+#Sta_EndProgramm$ = "|html|htm|xhtml|mht|rtf|ics|vcf|gpx|kml|eml|webloc|url|"
 #Sta_EndSkript$ = "|sh|bash|zsh|fish|ksh|command|tool|run|py|pl|rb|lua|php|"
 ; Startet oder installiert etwas: aus einem Archiv nur anzeigen
 #Sta_EndNieArchiv$ = "|exe|com|scr|msi|jar|appimage|run|bin|deb|rpm|flatpak|flatpakref|snap|pkg|mpkg|dmg|"
@@ -123,10 +123,12 @@ Procedure.i StaWas(pfad.s, ausArchiv.i = #False)
   If ausArchiv And FindString(#Sta_EndNieArchiv$, e) : ProcedureReturn #Sta_Zeigen : EndIf
   Select art
     Case #Vor_Bild, #Vor_Pdf, #Vor_Nichts : ProcedureReturn #Sta_Zeigen
+    Case #Vor_Medien : If FilmGeht(e) : ProcedureReturn #Sta_Zeigen : EndIf      ; scheitert der Player doch, übernimmt das Programm des Systems (ui/film.pbi)
     Case #Vor_Text
       CompilerIf #PB_Compiler_OS = #PB_OS_Linux
         If e = "|desktop|" And Not ausArchiv And StaModus(pfad) & $49 : ProcedureReturn #Sta_Verknuepfung : EndIf
       CompilerEndIf
+      If HtmIst(e) : ProcedureReturn #Sta_Zeigen : EndIf       ; kann das System keine Seite zeigen, übernimmt der Browser (ui/html.pbi)
       If FindString(#Sta_EndProgramm$, e) And StaKennung(pfad) <> #StaK_Skript : ProcedureReturn #Sta_Programm : EndIf
       ProcedureReturn #Sta_Zeigen
     Case #Vor_Hex

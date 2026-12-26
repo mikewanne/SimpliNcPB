@@ -23,6 +23,8 @@ XIncludeFile "../src/kern/cache.pbi"
 XIncludeFile "../src/plattform/posix.pbi"
 XIncludeFile "../src/kern/auftraege.pbi"
 XIncludeFile "../src/kern/vorschau.pbi"
+XIncludeFile "../src/kern/film.pbi"
+XIncludeFile "../src/kern/html.pbi"
 XIncludeFile "../src/kern/starten.pbi"
 XIncludeFile "../src/kern/ki.pbi"
 XIncludeFile "../src/kern/terminalwahl.pbi"
@@ -105,7 +107,7 @@ Procedure Neben(ev.i)
         Case 2
           SetGadgetState(#EI_HoehenAnpassen, 1) : PostEvent(#PB_Event_Gadget, #D_Fenster, #EI_HoehenAnpassen)
         Case 3
-          SetGadgetState(#EI_HoehenHand, 0) : SetGadgetState(#EI_VorschauOrt, 2) : SetGadgetState(#EI_Deutlich, 0) : SetGadgetState(#EI_EchteSymbole, 0) : SetGadgetState(#EI_ArchivOrdner, 0) : SetGadgetState(#EI_Doppelklick, 0) : SetGadgetState(#EI_Git, 0) : SetGadgetState(#EI_OrdnerGroessen, 1)
+          SetGadgetState(#EI_HoehenHand, 0) : SetGadgetState(#EI_VorschauOrt, 2) : SetGadgetState(#EI_Deutlich, 0) : SetGadgetState(#EI_EchteSymbole, 0) : SetGadgetState(#EI_ArchivOrdner, 0) : SetGadgetState(#EI_Doppelklick, 0) : SetGadgetState(#EI_Film, 0) : SetGadgetState(#EI_Html, 0) : SetGadgetState(#EI_Git, 0) : SetGadgetState(#EI_OrdnerGroessen, 1)
           SetGadgetState(#EI_Abstand, 0) : PostEvent(#PB_Event_Gadget, #D_Fenster, #EI_Abstand)
         Case 4
           Pruefe(Bool(CountGadgetItems(#EI_Reiter) = 9 And GetGadgetItemText(#EI_Reiter, 1) = "Fenster" And GetGadgetItemText(#EI_Reiter, #EinstReiterInternet) = "Internet" And GetGadgetItemText(#EI_Reiter, 7) = "Programme" And GetGadgetItemText(#EI_Reiter, #EinstReiterKontext) = "Rechtsklick"), "neun Reiter")
@@ -266,7 +268,7 @@ Pruefe(Bool(ListSize(E\Webseiten()) = 2 And webEins = "|https://tagesschau.de/" 
 Pruefe(Bool(E\LastAnzeige = #True And E\Werkzeuge = #False), "Ampel an, Werkzeuge aus gespeichert")
 FirstElement(E\KontextAus()) : FirstElement(E\KontextFolge()) : webEins = E\KontextFolge() : NextElement(E\KontextFolge())
 Pruefe(Bool(ListSize(E\KontextAus()) = 1 And E\KontextAus() = "bearbeiten" And webEins = "vorschau" And MoIstStrich(E\KontextFolge())), "Rechtsklick-Menü gespeichert: Reihenfolge, Strich, ausgeblendeter Punkt")
-Pruefe(Bool(E\ArchivWieOrdner = #False And E\DoppelklickZeigen = #False), "Archive wie Ordner und Doppelklick ausgeschaltet gespeichert")
+Pruefe(Bool(E\ArchivWieOrdner = #False And E\DoppelklickZeigen = #False And E\FilmInNC = #False And E\HtmlInNC = #False), "Archive wie Ordner, Doppelklick, Videos und HTML in NC ausgeschaltet gespeichert")
 Pruefe(Bool(E\GitAnzeige = #False And E\OrdnerGroessen), "Git-Anzeige aus, Ordnergrößen an gespeichert")
 Pruefe(Bool(E\EchteSymbole = #False), "echte Symbole ausgeschaltet gespeichert")
 Pruefe(Bool(E\FensterDeutlich = #False), "Fenster abheben ausgeschaltet gespeichert")

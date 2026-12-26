@@ -21,6 +21,7 @@ Structure WaStand
 EndStructure
 
 Global WaSicht.i                                              ; 0 = keine Ansicht
+Global HvSicht.i                                              ; die zweite, getrennte Ansicht für HTML-Dateien (htmlansicht.pbi)
 Global WaFehlerAdresse.s                                     ; die Adresse, die nicht ging
 Global WaFehler.s, WaMeldung.s                                ; WaMeldung: einmaliger Hinweis („Herunterladen …“), der Aufrufer leert ihn
 Global WaGrund.s                                              ; warum WaNeu() nicht ging
@@ -218,7 +219,7 @@ CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
   ; Den Grafik-Prozess lässt WebKit sonst bis zum Programmende stehen, den Netzwerk-Prozess manchmal auch. Beide Nummern werden erst hier
   ; erfragt, es sind also sicher noch unsere. Die Cookies sind da schon gesichert (WaWeg).
   Procedure WaRest()
-    If WaSicht = 0
+    If WaSicht = 0 And HvSicht = 0                             ; beide Ansichten teilen sich diese Prozesse
       If WaKann(WaVorrat, "_gpuProcessIdentifier") : WaBeenden(CocoaMessage(0, WaVorrat, "_gpuProcessIdentifier") & $FFFFFFFF) : EndIf
       If WaKann(WaSpeicher, "_networkProcessIdentifier") : WaBeenden(CocoaMessage(0, WaSpeicher, "_networkProcessIdentifier") & $FFFFFFFF) : EndIf
     EndIf

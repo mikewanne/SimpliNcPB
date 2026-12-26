@@ -205,6 +205,30 @@ Alles systemunabhängig (macOS und Linux). Die erste Linux-Fassung wurde als 0.5
 
 ## Offene Punkte
 
+### Betrachter in NC (Mike, 26.12.2026, Auftrag „lass uns das so umsetzen“)
+Doppelklick oder Leertaste zeigt Bilder, Videos, Musik, HTML und STL in NC, über den Dateifenstern oder als eigenes Fenster wie bisher.
+**Grundregel (Mike):** Was PureBasic oder das System schon mitbringt, macht NC selbst. NC installiert nichts und fragt nicht danach. Was nicht geht, öffnet das Programm des Systems.
+
+- **Etappen, nach jeder probiert Mike aus:** 1.6.0 Videos, Musik, Bilder (gebaut und geprüft am 26.12.2026, Mike: „video geht“) · 1.6.1 HTML und SVG (gebaut und geprüft am 26.12.2026) · 1.6.2 STL · danach 1.7.0 Duplikate und Foto-Ordner · 1.8.0 System optimieren und Dienste.
+- **Gemessen am 26.12.2026 (PureBasic 6.50, macOS 27, Zorin 18.2):**
+  - `LoadMovie`/`PlayMovie` nutzen auf dem Mac `AVPlayerView`. MP4, MOV (H.264, HEVC), MPG laufen; MKV, WebM, AVI, WMV nicht. Bei MP3 und FLAC fehlen Länge, Stand und Springen (alles 0).
+  - Die Film-Bibliothek kostet auf dem Mac rund 65 ms bei jedem Programmstart, auch ohne Film (feste Einbindung von AVKit).
+  - Unter Linux bindet sie `libvlc` fest ein: Ohne VLC startet das Programm nicht. Auf Zorin fehlt VLC, GStreamer ist da (WebKitGTK braucht es) und spielt MP4, MOV, MKV, WebM, AVI, WMV, MP3, FLAC; MPG nicht.
+- **Folge:** eigener Baustein `src/plattform/film.pbi` mit gleicher Schnittstelle (`Fp…`), alles erst beim ersten Film geladen:
+  - Mac: `AVPlayer` + `AVPlayerLayer` (AVFoundation zur Laufzeit), gesteuert über Cocoa; `CMTime` in ein paar Zeilen C.
+  - Linux: `playbin` + `gtksink` aus GStreamer per `dlopen`, Meldungen vom Bus im 100-ms-Takt, kein Rückruf aus fremden Threads. Bildschirmschoner aus, solange ein Video läuft (`org.freedesktop.ScreenSaver`).
+  - Es gibt immer nur einen Film. Schließen, anderer Eintrag und Programmende beenden ihn ganz.
+- **Bedienung:** eigene Leiste unter dem Bild: −10 s, Start/Pause, +10 s, Zeit, Zeitleiste zum Ziehen, Lautstärke, Vollbild. Leertaste = Pause, ← → = 10 s, Esc schließt, Klick aufs Bild = Pause, Doppelklick = Vollbild. ↑ ↓ wechselt wie bisher die Datei.
+  - Wer öffnet, will sehen: Es spielt sofort. Beim Weiterblättern mit ↑ ↓ steht nur das erste Bild da, damit nicht jede Datei losplärrt.
+  - Lautstärke wird gemerkt. Schalter in den Einstellungen: „Videos und Musik in NC abspielen“ (an).
+- **Rückfall:** Doppelklick auf ein Format, das das System hier nicht kann → gleich das Programm des Systems. Merkt der Player es erst beim Laden (fehlender Codec), übergibt NC nach dem Doppelklick von selbst; bei der Leertaste steht es da, mit „Öffnen“.
+- **Vollbild** (Bilder, PDF, Video): randloses Fenster über dem ganzen Monitor, die Tasten bleiben in der Liste wie beim eigenen Fenster. Esc verlässt erst das Vollbild. Kommt ein Dialog, endet das Vollbild von selbst. Leiste verschwindet nach 2,5 s ohne Maus.
+- **Bilder:** „Drehen“ (nur Ansicht und Druck, die Datei bleibt), ← → zum vorigen/nächsten Bild, bewegte GIFs mit PureBasic (`SetImageFrame`, Obergrenze Speicher, darüber Standbild), unter Linux HEIC, WebP, AVIF über gdk-pixbuf, wenn das System sie kennt.
+- **HTML (1.6.1):** eingebaute Internetansicht, getrennt von der Schnellwahl: ohne Netz und ohne Skripte, Knopf zum Erlauben, Zugriff nur auf den Ordner der Datei, Knopf „Quelltext“. Fehlt WebKitGTK, öffnet der Browser. So gebaut; „Netz erlauben“ gilt nur für die gezeigte Datei und wird nie gemerkt.
+- **STL (1.6.2):** selbst gemalt, ohne OpenGL: Drehen mit der Maus, Zoom, Maße in mm. Tempo bei großen Modellen zuerst messen.
+- **Prüfen:** Unit-Tests für `src/kern/film.pbi` (Zeiten, Formate, Sprungziele), Selbsttest mit winzigen selbst erzeugten Filmen (stumm), Mausprobe `maus7`, Speicher und Prozesse nach dem Schließen, `tempo_start.sh` (kein Aufschlag beim Start).
+
+- [x] **Markieren mit Umschalt** (Mike, 26.12.2026, in 1.6.1): Die angeklickte Datei bekommt beim ersten Umschalt-Klick auch einen Haken.
 - [x] **Tasten, Tippen, KI-Menü, kurzes Datum** (Mike, 24.12.2026, in 1.4.3): F1 bis F8 mit Übersicht, Tippen springt zur Datei, Rechtsklick öffnet Codex, Claude, Antigravity, OpenCode oder Pi mit den markierten Dateien, Datum kürzt sich in schmalen Spalten.
 - [x] **Rückgängig beim Löschen** (Mike, 24.12.2026, in 1.4.4): Cmd+Z / Strg+Z, Knopf in der Fußzeile, Rechtsklick; bis zu 20 Schritte, Löschen und Verschieben.
 - [ ] **Nur vorgeschlagen:** Dateien mit der Maus ins Terminal ziehen (fügt den Pfad ein).
@@ -250,7 +274,7 @@ Alles systemunabhängig (macOS und Linux). Die erste Linux-Fassung wurde als 0.5
        **Entschieden:** zwei Schritte. Erst abschalten (umkehrbar), „Entfernen“ nur bei abgeschalteten Diensten, die Datei geht in den Papierkorb.
      - Vorschlag dazu: größte Verbraucher (RAM, CPU, je Programm zusammengefasst, mit normalem Beenden), Transparenz verringern, Dateiindex, unter Linux „was bremst den Start“, Messung vorher/nachher.
        Kein „RAM frei machen“. Für den Gewinn durch weniger Transparenz gibt es viele Empfehlungen, aber keine belastbare Messung: nicht versprechen.
-     - **Etappen:** ✅ 1.4.0 Aufräumen und Deinstallieren (gebaut 23.12.2026, wartet auf Mikes Probe) · 1.6.0 Duplikate und Foto-Ordner · 1.7.0 System optimieren und Dienste (1.5.0 ist das Terminal). Nach jeder probiert Mike aus.
+     - **Etappen:** ✅ 1.4.0 Aufräumen und Deinstallieren (gebaut 23.12.2026, wartet auf Mikes Probe) · 1.7.0 Duplikate und Foto-Ordner · 1.8.0 System optimieren und Dienste (1.5.0 ist das Terminal, 1.6.x die Betrachter). Nach jeder probiert Mike aus.
      - **In 1.4.0 bewusst weggelassen, später möglich:** Einstellungsreste von apt-Paketen (Zustand „rc“), nicht mehr gebrauchte Abhängigkeiten (`autoremove`), ungenutzte
        Flatpak-Laufzeiten, AppImage, alte Installationsdateien in Downloads, letzte Benutzung eines Programms.
      - Für die Duplikate merken: Kopien auf demselben APFS-Laufwerk sind oft Klone (auch die von NC selbst) und belegen kaum Platz; Löschen bringt dort fast nichts. Nicht als „frei werdend“ versprechen.

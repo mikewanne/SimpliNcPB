@@ -334,6 +334,14 @@ CompilerElse
     TmGtkWeiter.l(*fenster, *ereignis) As "gtk_window_propagate_key_event"
     TmGtkRandLinks(*teil, b.l) As "gtk_widget_set_margin_start"
     TmGtkRandOben(*teil, h.l) As "gtk_widget_set_margin_top"
+    TmGtkFenster.i(*teil) As "gtk_widget_get_window"
+  EndImport
+  ImportC "-lgdk-3"
+    TmGdkKinder.i(*fenster) As "gdk_window_get_children"
+    TmGdkBesitzer(*fenster, *wem) As "gdk_window_get_user_data"
+    TmGdkBesitz(*fenster, *wer) As "gdk_window_set_user_data"
+    TmGdkIstWeg.l(*fenster) As "gdk_window_is_destroyed"
+    TmGdkWeg(*fenster) As "gdk_window_destroy"
   EndImport
   ImportC "-lpango-1.0"
     TmPangoSchrift.i(name.p-utf8) As "pango_font_description_from_string"
@@ -341,6 +349,7 @@ CompilerElse
   EndImport
   ImportC "-lglib-2.0"
     TmGFrei(*p) As "g_free"
+    TmGListeWeg(*liste) As "g_list_free"
   EndImport
   ImportC ""
     TmVordergrund.l(fd.l) As "tcgetpgrp"
@@ -500,9 +509,21 @@ CompilerElse
     If v And Not TmTot(v) And TmSitzung(v) = pid : SysKill(-v, 9) : EndIf      ; die Nummer kann inzwischen einem anderen gehören
     TmPid = 0
   EndProcedure
+  ; libvte lässt sein unsichtbares Mausfenster stehen, solange der Behälter bleibt. Steht der Zeiger darin, meldet GTK danach „Zeiger
+  ; verlässt“ an die freigegebene Ansicht und stürzt ab (gefunden am 26.12.2026). Darum räumen wir es selbst weg.
   Procedure TmSichtWeg()
-    Protected v = TmSicht : If v = 0 : ProcedureReturn : EndIf
-    TmSicht = 0 : WaGtkZerstoeren(v) : WaLoslassen(v)
+    Protected v = TmSicht, w, *liste, *k, wer, NewList rest.i() : If v = 0 : ProcedureReturn : EndIf
+    TmSicht = 0 : w = TmGtkFenster(v)
+    If w : *liste = TmGdkKinder(w) : EndIf
+    *k = *liste
+    While *k                                                  ; GList: Inhalt bei 0, nächstes Glied bei 8
+      wer = 0 : TmGdkBesitzer(PeekI(*k), @wer) : If wer = v : AddElement(rest()) : rest() = WaHalten(PeekI(*k)) : EndIf
+      *k = PeekI(*k + 8)
+    Wend
+    If *liste : TmGListeWeg(*liste) : EndIf
+    WaGtkZerstoeren(v)
+    ForEach rest() : If TmGdkIstWeg(rest()) & $FFFFFFFF = 0 : TmGdkBesitz(rest(), 0) : TmGdkWeg(rest()) : EndIf : WaLoslassen(rest()) : Next
+    WaLoslassen(v)
   EndProcedure
   Procedure TmWeg() : TmBeenden() : TmSichtWeg() : EndProcedure
 

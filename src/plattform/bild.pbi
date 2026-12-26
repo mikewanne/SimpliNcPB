@@ -6,15 +6,20 @@
 ;   BildLaden(pfad, maxB, maxH, hell, dunkel, @origB, @origH, @fehler)
 ;       Bild in höchstens maxB × maxH (nie vergrößert) oder 0. origB/origH = Maße nach der Drehung.
 ;       hell/dunkel = Farben des Karomusters hinter durchsichtigen Bildern.
+;   BildSvg(…)                   dasselbe für SVG, eingepasst in maxB × maxH (auch vergrößert); lädt nichts nach. Linux: bildwandel.pbi
+;   BildViertel(bild, viertel)   um viertel × 90° nach rechts drehen; neues Bild, das alte wird freigegeben
+;   GifLaden(pfad)               bewegtes GIF mit allen Einzelbildern (SetImageFrame) oder 0: nur ein Bild, zu groß, kein GIF
 EnableExplicit
 
 #BILD_MAX_PIXEL = 120000000          ; ImageIO
 #BILD_MAX_PIXEL_PB = 50000000        ; PB dekodiert immer ganz: 4 Bytes je Pixel
 #BILD_MAX_DATEI_PB = 60000000        ; Formate ohne bekannte Maße (TIFF, TGA, JPEG 2000)
 
+UseGIFImageDecoder()                 ; auch auf dem Mac: ImageIO liefert nur ein Standbild
+#GIF_MAX_DATEI = 104857600
 CompilerIf #PB_Compiler_OS <> #PB_OS_MacOS Or Defined(BILD_PB_TESTEN, #PB_Constant)
   UseJPEGImageDecoder() : UseJPEG2000ImageDecoder() : UsePNGImageDecoder()
-  UseTIFFImageDecoder() : UseTGAImageDecoder() : UseGIFImageDecoder()
+  UseTIFFImageDecoder() : UseTGAImageDecoder()
   Global BildMutex = CreateMutex()   ; immer nur ein volles Bild im Speicher
 CompilerEndIf
 
@@ -149,6 +154,36 @@ CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
   EndProcedure
 CompilerEndIf
 
+#SVG_MAX_DATEI = 33554432
+CompilerIf #PB_Compiler_OS = #PB_OS_MacOS
+  Procedure.i BildSvg(pfad.s, maxB.i, maxH.i, hell.i, dunkel.i, *origB.Integer, *origH.Integer)      ; NSImage malt SVG seit macOS 11 selbst
+    Protected topf, bild, mass.NSSize, ziel.NSRect, f.d, b, h, *p, farbe, leinwand, malen, neu
+    If FileSize(pfad) > #SVG_MAX_DATEI Or SvgZuViel(pfad) : ProcedureReturn 0 : EndIf
+    topf = CocoaMessage(0, 0, "NSAutoreleasePool new") : bild = CocoaMessage(0, CocoaMessage(0, 0, "NSImage alloc"), "initWithContentsOfFile:$", @pfad)
+    If bild : CocoaMessage(@mass, bild, "size") : EndIf
+    If mass\width >= 1 And mass\height >= 1 And mass\width < 1000000 And mass\height < 1000000
+      *origB\i = Round(mass\width, #PB_Round_Nearest) : *origH\i = Round(mass\height, #PB_Round_Nearest)
+      f = MinD(maxB / mass\width, maxH / mass\height) : b = MaxI(1, Int(mass\width * f + 0.5)) : h = MaxI(1, Int(mass\height * f + 0.5))
+      *p = AllocateMemory(b * h * 4, #PB_Memory_NoClear)
+      If *p
+        BildKaro(*p, b, h, hell, dunkel)
+        ! v_farbe = (integer)sb_rgb(); v_leinwand = (integer)sb_bild((void*)p_p, v_b, v_h, 8, v_b * 4, (void*)v_farbe, 6 | (2 << 12)); sb_weg((void*)v_farbe);
+        If leinwand
+          malen = CocoaMessage(0, 0, "NSGraphicsContext graphicsContextWithCGContext:", leinwand, "flipped:", #NO)
+          CocoaMessage(0, 0, "NSGraphicsContext saveGraphicsState") : CocoaMessage(0, 0, "NSGraphicsContext setCurrentContext:", malen)
+          ziel\size\width = b : ziel\size\height = h : CocoaMessage(0, bild, "drawInRect:@", @ziel)
+          CocoaMessage(0, 0, "NSGraphicsContext restoreGraphicsState")
+          ! sb_weg((void*)v_leinwand);
+          neu = PdfBildAusSpeicher(*p, b, h)
+        EndIf
+        FreeMemory(*p)
+      EndIf
+    EndIf
+    If bild : CocoaMessage(0, bild, "release") : EndIf
+    CocoaMessage(0, topf, "drain") : ProcedureReturn neu
+  EndProcedure
+CompilerEndIf
+
 CompilerIf #PB_Compiler_OS <> #PB_OS_MacOS Or Defined(BILD_PB_TESTEN, #PB_Constant)
   ; Bild nach EXIF-Orientierung 2–8 drehen/spiegeln. Rückgabe: neues Bild (das alte wird freigegeben).
   Procedure.i BildDrehen(bild.i, o.i)
@@ -232,4 +267,56 @@ Procedure.i BildLaden(pfad.s, maxB.i, maxH.i, hell.i, dunkel.i, *origB.Integer, 
   CompilerElse
     ProcedureReturn BildLadenPB(pfad, maxB, maxH, hell, dunkel, *origB, *origH, *fehler)
   CompilerEndIf
+EndProcedure
+
+Procedure.i BildViertel(bild.i, viertel.i)
+  Protected b, h, nb, nh, neu, x, y, tiefe, px, *t, *von, zeile, *q, *z.Long, *za.Ascii, *qa.Ascii, *ql.Long, art, schritt, ok
+  viertel & 3
+  If viertel = 0 Or Not IsImage(bild) : ProcedureReturn bild : EndIf
+  b = ImageWidth(bild) : h = ImageHeight(bild) : nb = b : nh = h : If viertel & 1 : nb = h : nh = b : EndIf
+  tiefe = ImageDepth(bild, #PB_Image_OriginalDepth) : neu = CreateImage(#PB_Any, nb, nh, tiefe) : If neu = 0 : ProcedureReturn bild : EndIf
+  If StartDrawing(ImageOutput(bild))                                  ; dicht gepackt und immer von oben nach unten in den Zwischenspeicher
+    art = DrawingBufferPixelFormat() : px = IIfI(Bool(art & (#PB_PixelFormat_32Bits_RGB | #PB_PixelFormat_32Bits_BGR)), 4, 3)
+    zeile = DrawingBufferPitch() : *t = AllocateMemory(b * h * px, #PB_Memory_NoClear)
+    If *t : For y = 0 To h - 1 : CopyMemory(DrawingBuffer() + zeile * IIfI(Bool(art & #PB_PixelFormat_ReversedY), h - 1 - y, y), *t + y * b * px, b * px) : Next : EndIf
+    StopDrawing()
+  EndIf
+  If *t And StartDrawing(ImageOutput(neu))
+    If (DrawingBufferPixelFormat() ! art) & ~(#PB_PixelFormat_ReversedY | #PB_PixelFormat_NoAlpha) = 0      ; gleiche Anordnung der Farben
+      art = DrawingBufferPixelFormat() : zeile = DrawingBufferPitch() : ok = #True
+      For y = 0 To nh - 1
+        *z = DrawingBuffer() + zeile * IIfI(Bool(art & #PB_PixelFormat_ReversedY), nh - 1 - y, y)
+        Select viertel
+          Case 1 : *q = *t + ((h - 1) * b + y) * px : schritt = -b * px
+          Case 2 : *q = *t + ((h - 1 - y) * b + b - 1) * px : schritt = -px
+          Default : *q = *t + (b - 1 - y) * px : schritt = b * px
+        EndSelect
+        If px = 4
+          For x = 1 To nb : *ql = *q : *z\l = *ql\l : *z + 4 : *q + schritt : Next
+        Else
+          *za = *z
+          For x = 1 To nb
+            *qa = *q : *za\a = *qa\a : *qa + 1 : *za + 1 : *za\a = *qa\a : *qa + 1 : *za + 1 : *za\a = *qa\a : *za + 1 : *q + schritt
+          Next
+        EndIf
+      Next
+    EndIf
+    StopDrawing()
+  EndIf
+  If *t : FreeMemory(*t) : EndIf
+  If ok : FreeImage(bild) : ProcedureReturn neu : EndIf
+  FreeImage(neu) : ProcedureReturn bild
+EndProcedure
+
+Procedure.i GifLaden(pfad.s)
+  Protected f, *p, laenge.q = FileSize(pfad), b, h, n, bild
+  If LCase(GetExtensionPart(pfad)) <> "gif" Or laenge < 13 Or laenge > #GIF_MAX_DATEI : ProcedureReturn 0 : EndIf
+  f = ReadFile(#PB_Any, pfad, #PB_File_SharedRead | #PB_File_SharedWrite) : If f = 0 : ProcedureReturn 0 : EndIf
+  *p = AllocateMemory(laenge, #PB_Memory_NoClear)
+  If *p And ReadData(f, *p, laenge) = laenge : n = GifBilder(*p, laenge, @b, @h) : EndIf
+  CloseFile(f)
+  If GifPasst(b, h, n) : bild = CatchImage(#PB_Any, *p, laenge) : EndIf      ; aus genau den Bytes, die gezählt wurden
+  If *p : FreeMemory(*p) : EndIf
+  If bild : If ImageFrameCount(bild) < 2 : FreeImage(bild) : bild = 0 : EndIf : EndIf
+  ProcedureReturn bild
 EndProcedure

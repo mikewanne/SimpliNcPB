@@ -2,7 +2,7 @@
 
 **Für die nächste Instanz:** Diese Datei ist die vollständige Übergabe. Danach lesen: `FUNKTIONSLISTE.md` (Soll),
 `git log --oneline | head -20` (Ist) und das Wiki `~/Projects/Wissen/programmieren/purebasic/README.md`
-(Werkzeug `pb`, Fallen). Stand: **24.12.2026, Version 1.5.0**, letzter Bearbeiter Claude. Kurzfassung: `HANDOFF.md`.
+(Werkzeug `pb`, Fallen). Stand: **26.12.2026, Version 1.6.1**, letzter Bearbeiter Claude. Kurzfassung: `HANDOFF.md`.
 
 ## Auftrag (Mike, wörtlich)
 - 20.12.2026: „erstelle dafür ein Verzeichnis … und ich würde gerne diesen Dateimanager umgesetzt haben mit allen
@@ -19,7 +19,7 @@
 1. Die Dateilisten sind **selbst gezeichnet** (CanvasGadget).
 2. **Bedienung wie SimpliNC:** Markieren nur mit Umschalt+Maus, zusätzlich Pfeile, Enter, Rücktaste und Tab.
 3. Gebaut wurde in Stufen; inzwischen ist das Ziel „Ersatz“.
-4. **Nur macOS.**
+4. Anfangs nur macOS; seit 0.5.5 auch Linux (Mikes Wunsch vom 22.12.2026).
 5. Name **„SimpliNC PB“**, Bundle-ID `de.mikehammerer.simplinc-pb`, Version nur in `#VERSION$` (`simplinc_pb.pb`).
 6. Beim ersten Start werden die SimpliNC-Einstellungen **einmalig und nur lesend** übernommen.
 7. Die App liegt im Projekt (`./SimpliNC PB.app`, Bau unter `build/`). Ins Dock erst nach Mikes Abnahme.
@@ -43,7 +43,7 @@ und `STUFE2_ENTWURF.md`.
 ## Start, Bauen, Prüfen
 - **Versionsnummer:** Vor jedem Bau, den Mike bekommt, `#VERSION$` erhöhen (Mike, 20.12.2026: „damit ich sehe, ob neue Version oder nicht“). Kleine Korrekturen erhöhen die letzte Stelle.
 - **Bauen & Starten (Mike, 21.12.2026: „baue immer neue app … und starte auch zum ausprobieren“):** `./build.sh` baut `build/SimpliNC PB.app` (mit `-da`, Bundle-ID, Version, Erlaubnistexte aus `simplinc_pb.info.plist`, App-Icon `assets/SimpliNC-PB.icns`, ad-hoc signiert) und kopiert das fertige Bundle direkt nach `./SimpliNC PB.app`. Danach laufende Alt-Instanz beenden und `open "./SimpliNC PB.app"` starten. Läuft schon eine Instanz, auch eine aus der IDE als `/tmp/PureBasic.0.app`, meldet die App zu Recht „läuft bereits“ (Sperre `~/Library/Application Support/SimpliNC PB/instanz.lock`).
-- **Unit-Tests:** `for f in tests/test_*.pb; do pb test $f; done`. Das sind **553 Tests in 45 Dateien** (1.5.0; einige gibt es nur auf dem Mac), unter anderem: Motor 48, Leistenordnung 15, Archive 20, Einträge 18, Anordnung 15, Fehlerprotokoll 9, Fensterlage 9, Filterverlauf 8, Format 13, Tempo 13,
+- **Unit-Tests:** `for f in tests/test_*.pb; do pb test $f; done`. Das sind **593 Tests in 48 Dateien** (1.6.1; einige gibt es nur auf dem Mac), unter anderem: Motor 48, Leistenordnung 15, Archive 20, Einträge 18, Anordnung 15, Fehlerprotokoll 9, Fensterlage 9, Filterverlauf 8, Format 13, Tempo 13,
   Vorschau 13, Härtung 11, Einstellungen 9, Pfade 9, posix 9, Git 8, git-Aufruf 8, Ordnergrößen 8, Orte 6, Rauch 1. Alle laufen in
   Wegwerf-Ordnern; die Motor-Tests hängen kurz eine RAM-Disk ein.
 - **Linux vom Mac aus:** `./tests/linux_pruefen.sh alles` (Unit-Tests, Selbsttest, simulierte Maus; Näheres in `CLAUDE.md`).
@@ -92,6 +92,7 @@ src/plattform/terminal.pbi  ein Terminal: Mac zeichnet selbst (termkern.c + libv
 src/plattform/termkern.c    PTY, Tasten, Rücklauf, Beenden (nur macOS); termkern_bauen.sh → build/libtermkern.a
 src/kern/terminalwahl.pbi   Entscheidungen dazu ohne Oberfläche (Tw…); src/ui/terminal.pbi  Kopfzeile, Andocken, Fragen (Te…)
 src/fremd/libvterm-0.3.3/   fremder Quelltext, MIT, unverändert
+src/plattform/film.pbi      Player (Fp…): Mac AVPlayer, Linux GStreamer mit eigenem Thread; src/kern/film.pbi Formate, Zeiten, GIF; src/ui/film.pbi Leiste, Rückfall (Fi…)
 src/ui/reiter.pbi           Reiterleiste der Einstellungen in zwei Reihen
 src/kern/markdown.pbi       Markdown zerlegen (ohne Oberfläche), Ziele von Links einordnen
 src/ui/markdown.pbi         Markdown setzen und zeichnen, Links und Sprungmarken
@@ -119,6 +120,25 @@ FUNKTIONSLISTE.md           Soll: 475 Funktionen des Originals mit Fundstellen +
 - 1.1.0: Briefliste im Hauptfenster anstelle der Laufwerke (`BrPlatz(…, leisteB, leisteH)`, Überschrift `BrListeK`), der Werkzeuge-Knopf bleibt darunter. „Eigenes Fenster“/„Einrasten“ fest neben ✕ bei Briefen, auch im Taschenrechner-Fenster (`#WzA_EigenesFenster` in beiden Flächen). Auswurf-Symbol in der Seitenleiste (`Ort\Auswerfbar`, `#LSA_Auswerfen`): `OrtAuswerfbare` fragt nur `getfsstat(MNT_NOWAIT)`, nie das Laufwerk; `OrtDarfRaus` schließt die Startplatte und Verstecktes aus. Linux: nur `/media` und `/run/media`, nicht `/mnt`.
 - 1.0.0: Ordner vergleichen (`src/kern/vergleich.pbi`, `src/ui/vergleich.pbi`): Thread liest beide Bäume, `VglEinordnen` ordnet ein, `VglErlaubt` sperrt gefährliche Taten, `AbgleichAuftrag` prüft jede Datei direkt vorher noch einmal (`VglNochSo`: Inode, Zeiten samt `ctime`, Größe; Ordner mit Prüfsumme über den Baum). Ersetztes geht über `AuftragErsetzenMitKorb` in den Papierkorb. Kopiermotor allgemein: Eine Antwort gilt nur für die Fassung, die beim Fragen da war (`AuftragNochDa`), überall dort, wo eine Rückfrage offen stehen kann. `SysOrtszeit` rechnet mit der Sommerzeit des jeweiligen Tages.
 - 0.9.0: Umwandeln (`src/kern/umwandeln.pbi`, `src/plattform/bildwandel.pbi`, `src/ui/umwandeln.pbi`): Auftragsart `#Art_Umwandeln`, höchstens eine gleichzeitig, läuft neben dem Kopieren. Fehlt ffmpeg, bietet das Fenster die Installation im Terminal an. Behoben: Bei offenem Auftragsfenster wurden Dateien mehrfach bearbeitet (gemeinsamer Lesezeiger der Quellenliste, auch in 0.5.7) – die Anzeige liest jetzt nur `Quelle1`/`QuellenZahl`.
+- 1.6.1 (26.12.2026), HTML und SVG in der Ansicht, Markieren mit Umschalt:
+  - **Aufbau:** Regeln für Adressen und Links `src/kern/html.pbi`, Fläche von WebKit `src/plattform/htmlansicht.pbi` (`Hv…`, getrennt von der Internetansicht `Wa…`), Bedienung `src/ui/html.pbi` (`Hs…`). Der Text der Datei ist immer mit geladen: für „Quelltext“ und als Rückfall.
+  - **Gesperrt heißt:** Skripte aus und zwei unabhängige Sperren. Mac: `WKContentRuleList`, die nur `file:///`, `data:`, `blob:`, `about:` durchlässt, dazu ein eigener flüchtiger Speicher mit totem Proxy (`127.0.0.1:9`). Linux: Content-Security-Policy und derselbe tote Proxy, dazu der Käfig von WebKitGTK; ohne ihn übernimmt der Browser. Geladen wird erst, wenn die Regel auf dem Mac fertig übersetzt ist.
+  - **Freigeben** gilt für die gezeigte Datei (`HsFrei`), wird nie gespeichert und endet mit der nächsten Datei. Fremde Dateien liest ein Skript auch dann nicht.
+  - **Links** verlassen die Seite nie selbst: Sie landen in `HvLink`, `HsLink` entscheidet. Netz geht an den Browser, Dateien zeigt NC (auch außerhalb des Ordners: Gezeigt ist nicht ausgeführt), Geräte und Röhren nicht.
+  - **Grenze:** Beim Klick auf einen Netz-Link baut WebKit auf dem Mac schon eine Verbindung auf, bevor es fragt. Fremde Rechner sperrt der Proxy (gemessen), nur Adressen des eigenen Rechners umgehen ihn; dort kommt eine leere Verbindung ohne Anfrage an.
+  - **Tasten:** Solange gesperrt ist, holt `HsTakt` den Fokus nach einem Klick zurück, damit Leertaste, Esc und Pfeile NC gehören. Freigegeben bleibt er in der Seite (Eingabefelder).
+  - **SVG** malt das System als Bild (`BildSvg`: Mac `NSImage`, Linux librsvg über gdk-pixbuf), beim Zoomen neu und scharf. `src/kern/svg.pbi` schätzt vorher den Aufwand: Neun Ebenen `<use>` in 1 KB hielten den Ladethread auf dem Mac ohne Ende fest. An 1459 echten SVG gegengeprüft, keins abgelehnt. Offen: Extreme Filter rechnen unter Linux lange; das läuft außerhalb von `BildMutex` und hält nichts anderes auf.
+  - **Markieren:** Der erste Umschalt-Klick nimmt die selbst angewählte Zeile mit (`Liste\Wahl`, `ListeUmschaltKlick`), nicht eine, auf der der Cursor nur von allein steht.
+  - **Review (DeepSeek Flash, Code):** fünf Punkte. Übernommen: SVG-Bomben, `file://rechner/…`, verschlüsselte `/` und `..` in Links, Gerätedateien; der doppelte Rückruf war schon gefunden. Verworfen: Links nur im eigenen Ordner (HTML-Hilfen verweisen oft nach oben), eigener Hilfsprozess für SVG. Widerlegt durch Messung: übrig bleibende Prozesse beim schnellen Wechsel.
+- 1.6.0 (26.12.2026), Videos, Musik und Bilder in der Ansicht:
+  - **Warum nicht die Film-Befehle von PureBasic:** Auf dem Mac kosten sie rund 65 ms bei jedem Start, MP3 und FLAC haben weder Länge noch Springen; unter Linux startet das Programm ohne VLC gar nicht. Darum eigener Baustein mit gleicher Schnittstelle, alles erst beim ersten Film geladen.
+  - **Linux:** Jeder Film hat einen Arbeitsthread; der Hauptthread fragt nur ab und wartet nie. Beim Schließen parkt das Widget in einem nie gezeigten Fenster, der Thread beendet playbin, erst danach gibt der Hauptthread es frei (`FpRest`). Eine hängende Netzquelle hält weder Schließen noch Programmende auf.
+  - **Falle 1:** `gtksink` ruft GTK über `g_main_context_invoke`. PureBasic besitzt die Hauptschleife nur, während sie läuft; dazwischen übernahm sie ein GStreamer-Thread und griff in GTK ein (5 von 14 Läufen unter Last, einer hing). Abhilfe: Hauptthread behält sie mit `g_main_context_acquire`.
+  - **Falle 2:** `decodebin` verschluckt bei rund 3 % der Versuche den Fehler einer kaputten Datei. Darum fängt der Player nach 3 und nach 9 s ohne Fortschritt von vorn an.
+  - **Terminal unter Linux (steckte schon in 1.5.0):** libvte lässt sein Mausfenster stehen, wenn der Behälter bleibt. Stand der Zeiger darin, stürzte NC beim Neustart des Terminals oder beim nächsten Befehl ab. `TmSichtWeg` räumt es selbst weg.
+  - **Vollbild:** randloses Fenster auf normaler Ebene, damit Dialoge nie dahinter liegen. Dialog, Fehler, Musik und abgezogener Monitor beenden es.
+  - **Rückfall:** Nach einem Doppelklick übernimmt das Programm des Systems, wenn der Player die Datei nicht kann (`FiRueckfall`, `StaProgramm`); nach der Leertaste steht nur eine Meldung da.
+  - **Reviews (DeepSeek Flash):** Plan: drei Befunde, alle übernommen, nur der eigene Hilfsprozess verworfen. Code: zwei Befunde; Zuordnung des Rückfalls zur Datei übernommen, „zweimal doppelgeklickt startet zweimal“ verworfen (so gewollt). Die beiden Linux-Fallen fand nicht das Review, sondern der Test unter Last.
 - 1.5.0 (24.12.2026), ein eingebautes Terminal (`TeOeffnen(befehl, ordner)`; `#False` = außerhalb öffnen):
   - **Ein Befehl bekommt immer eine frische Shell** und ist ihre erste Eingabe. Er wartet, bis die Eingabezeile da ist (Einzelzeichen ohne Echo, `lage()` bzw. `TmLage()`). Fragt die Startdatei der Shell vorher etwas, bekommt nur Getipptes diese Frage. Läuft schon ein Programm: abbrechen, nach draußen oder beenden und neu.
   - **Beenden:** erst HUP, höchstens rund 1 s warten, dann KILL. Vor dem KILL wird geprüft, ob die Gruppe noch zur Sitzung dieses Terminals gehört, sonst könnte eine neu vergebene Nummer ein fremdes Programm treffen. Was HUP bewusst überhört und dessen Shell schon weg ist (`nohup`), läuft weiter, wie in jedem Terminal.
@@ -369,3 +389,5 @@ Abschnitt 11 aktualisieren). Bekannt offen sind:
 - 22.12.2026 · Claude (Tests teils DeepSeek Flash, Bildprüfung DeepSeek Flash) · 1.1.0 · Briefliste in der Seitenleiste, Einrasten, Auswurf-Symbol.
 - 22.12.2026 · Claude (Tests DeepSeek Flash, Code-Review DeepSeek Flash) · 1.2.0 · Ordner sichern, Brief als A4-Blatt, Reste auf abgezogenen Laufwerken, ZIP mit Umlauten von Windows/Python auch auf dem Mac.
 - 24.12.2026 · Claude (Plan- und Code-Review DeepSeek Flash) · 1.4.4, 1.5.0 · Rückgängig beim Löschen; ein eingebautes Terminal für Shell, Codex oder Claude.
+- 26.12.2026 · Claude (Plan- und Code-Review DeepSeek Flash, Tests zum Film-Kern DeepSeek Flash) · 1.6.0 · Videos, Musik und Bilder in der Ansicht; Absturz des Terminals unter Linux behoben.
+- 26.12.2026 · Claude (Code-Review DeepSeek Flash, Tests zu `html.pbi` und `svg.pbi` DeepSeek Flash) · 1.6.1 · HTML und SVG in der Ansicht, gesperrt für Netz und Skripte; Umschalt-Klick nimmt die angewählte Datei mit.

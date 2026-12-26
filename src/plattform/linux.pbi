@@ -152,3 +152,35 @@ Procedure.i MacPunktAufSchirm(x.i, y.i)
   Next
   ProcedureReturn #False
 EndProcedure
+
+; --- Vollbild der Ansicht (26.12.2026) --------------------------------------------------------------------------------
+ImportC "-lgtk-3"
+  LinVollbild(*fenster) As "gtk_window_fullscreen"
+  LinGdkFenster.i(*ding) As "gtk_widget_get_window"
+EndImport
+ImportC "-lgdk-3"
+  LinZeigerNeu.i(*anzeige, name.p-ascii) As "gdk_cursor_new_from_name"
+  LinZeigerSetzen(*gdkfenster, *zeiger) As "gdk_window_set_cursor"
+EndImport
+Global LinVollX.i, LinVollY.i, LinVollB.i, LinVollH.i
+Procedure MacVollbildMerken(fenster.i)
+  Protected i, n = ExamineDesktops(), x = WindowX(fenster) + WindowWidth(fenster) / 2, y = WindowY(fenster) + WindowHeight(fenster) / 2
+  LinVollX = DesktopX(0) : LinVollY = DesktopY(0) : LinVollB = DesktopWidth(0) : LinVollH = DesktopHeight(0)
+  For i = 0 To n - 1
+    If x >= DesktopX(i) And x < DesktopX(i) + DesktopWidth(i) And y >= DesktopY(i) And y < DesktopY(i) + DesktopHeight(i) : LinVollX = DesktopX(i) : LinVollY = DesktopY(i) : LinVollB = DesktopWidth(i) : LinVollH = DesktopHeight(i) : EndIf
+  Next
+EndProcedure
+Procedure.i MacVollbildAuf(fenster.i)                         ; mit #PB_Window_SizeGadget: Fenster fester Größe lassen manche Fensterverwalter nicht ins Vollbild
+  If OpenWindow(fenster, LinVollX, LinVollY, LinVollB, LinVollH, "Vollbild", #PB_Window_BorderLess | #PB_Window_SizeGadget) = 0 : ProcedureReturn #False : EndIf
+  LinVollbild(WindowID(fenster))
+  ProcedureReturn #True
+EndProcedure
+Procedure MacVollbildZu() : EndProcedure
+Procedure.i MacVollbildPasst(fenster.i) : ProcedureReturn #True : EndProcedure      ; darum kümmert sich der Fensterverwalter
+Procedure MacZeigerWeg(fenster.i, weg.i, flaeche.i = -1)       ; flaeche: Gadget darin, das seinen eigenen Zeiger hat
+  Static *leer
+  If Not IsWindow(fenster) : ProcedureReturn : EndIf
+  If weg And *leer = 0 : *leer = LinZeigerNeu(LinAnzeige(), "none") : EndIf
+  If LinGdkFenster(WindowID(fenster)) : LinZeigerSetzen(LinGdkFenster(WindowID(fenster)), IIfI(Bool(weg), *leer, 0)) : EndIf
+  If IsGadget(flaeche) : If LinGdkFenster(GadgetID(flaeche)) : LinZeigerSetzen(LinGdkFenster(GadgetID(flaeche)), IIfI(Bool(weg), *leer, 0)) : EndIf : EndIf
+EndProcedure

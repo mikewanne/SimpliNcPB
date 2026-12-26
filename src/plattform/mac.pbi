@@ -587,4 +587,28 @@ EndProcedure
 Procedure.i MacMausGedrueckt()
   ProcedureReturn Bool(CocoaMessage(0, 0, "NSEvent pressedMouseButtons") & 1)
 EndProcedure
+
+; --- Vollbild der Ansicht (26.12.2026) --------------------------------------------------------------------------------
+; Ein randloses Fenster in normaler Höhe über den ganzen Monitor; Menüleiste und Dock blendet macOS aus, solange die App vorn ist.
+; So liegt nie etwas Unsichtbares über anderen Programmen oder Dialogen. Den Monitor merken, bevor das alte Fenster weg ist.
+Global MacVollRahmen.NSRect
+Procedure MacVollbildMerken(fenster.i)
+  Protected schirm = CocoaMessage(0, WindowID(fenster), "screen")
+  If schirm = 0 : schirm = CocoaMessage(0, 0, "NSScreen mainScreen") : EndIf
+  CocoaMessage(@MacVollRahmen, schirm, "frame")
+EndProcedure
+Procedure.i MacVollbildAuf(fenster.i)
+  If OpenWindow(fenster, 0, 0, 640, 480, "Vollbild", #PB_Window_BorderLess | #PB_Window_NoActivate) = 0 : ProcedureReturn #False : EndIf
+  CocoaMessage(0, WindowID(fenster), "setFrame:@", @MacVollRahmen, "display:", #YES)
+  CocoaMessage(0, CocoaMessage(0, 0, "NSApplication sharedApplication"), "setPresentationOptions:", 2 | 8)      ; HideDock, HideMenuBar
+  ProcedureReturn #True
+EndProcedure
+Procedure MacVollbildZu() : CocoaMessage(0, CocoaMessage(0, 0, "NSApplication sharedApplication"), "setPresentationOptions:", 0) : EndProcedure
+Procedure.i MacVollbildPasst(fenster.i)                       ; Monitor abgezogen oder umgestellt?
+  Protected f.NSRect, r.NSRect, schirm = CocoaMessage(0, WindowID(fenster), "screen")
+  If schirm = 0 : ProcedureReturn #False : EndIf
+  CocoaMessage(@f, WindowID(fenster), "frame") : CocoaMessage(@r, schirm, "frame")
+  ProcedureReturn Bool(f\origin\x = r\origin\x And f\origin\y = r\origin\y And f\size\width = r\size\width And f\size\height = r\size\height)
+EndProcedure
+Procedure MacZeigerWeg(fenster.i, weg.i, flaeche.i = -1) : CocoaMessage(0, 0, "NSCursor setHiddenUntilMouseMoves:", Bool(weg)) : EndProcedure
 CompilerEndIf

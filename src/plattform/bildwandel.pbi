@@ -82,11 +82,15 @@ CompilerElse
   ImportC "-lgdk_pixbuf-2.0"
     BwInfo.i(pfad.p-utf8, *b, *h) As "gdk_pixbuf_get_file_info"
     BwLaden.i(pfad.p-utf8, *fehler) As "gdk_pixbuf_new_from_file"
+    BwLadenGross.i(pfad.p-utf8, b.l, h.l, seiten.l, *fehler) As "gdk_pixbuf_new_from_file_at_scale"
     BwDrehen.i(*bild) As "gdk_pixbuf_apply_embedded_orientation"
     BwOption.i(*bild, name.p-ascii) As "gdk_pixbuf_get_option"
     BwB.l(*bild) As "gdk_pixbuf_get_width"
     BwH.l(*bild) As "gdk_pixbuf_get_height"
     BwKlar.l(*bild) As "gdk_pixbuf_get_has_alpha"
+    BwZeile.l(*bild) As "gdk_pixbuf_get_rowstride"
+    BwKanaele.l(*bild) As "gdk_pixbuf_get_n_channels"
+    BwPunkte.i(*bild) As "gdk_pixbuf_get_pixels"
     BwSkaliert.i(*bild, b.l, h.l, art.l) As "gdk_pixbuf_scale_simple"
     BwAufFarbe.i(*bild, b.l, h.l, art.l, deck.l, karo.l, f1.l, f2.l) As "gdk_pixbuf_composite_color_simple"
     BwSichern.l(*bild, *puffer, *laenge, art.p-ascii, *namen, *werte, *fehler) As "gdk_pixbuf_save_to_bufferv"
@@ -104,6 +108,53 @@ CompilerElse
     If VorExifDrehung(pfad) >= 5 : Swap b, h : EndIf
     *b\i = b : *h\i = h
     ProcedureReturn Bool(b > 0 And h > 0)
+  EndProcedure
+
+  ; Zum Ansehen: HEIC, WebP, AVIF und was das System sonst kennt. Wie BildLaden(), auf Karomuster gelegt. 0 = kennt es auch nicht
+  ; Ein geladenes Bild in b × h auf das Karomuster legen
+  Procedure.i BwAlsBild(*b, b.i, h.i, hell.i, dunkel.i)
+    Protected *n, x, y, zeile, kan, *q.Ascii, *z.Long, *p, bild, r, g
+    *n = BwAufFarbe(*b, b, h, 2, 255, 16, (Red(hell) << 16) | (Green(hell) << 8) | Blue(hell), (Red(dunkel) << 16) | (Green(dunkel) << 8) | Blue(dunkel))
+    If *n
+      *p = AllocateMemory(b * h * 4, #PB_Memory_NoClear) : zeile = BwZeile(*n) : kan = BwKanaele(*n)
+      If *p
+        *z = *p
+        For y = 0 To h - 1
+          *q = BwPunkte(*n) + y * zeile
+          For x = 1 To b
+            r = *q\a : *q + 1 : g = *q\a : *q + 1 : *z\l = (r << 16) | (g << 8) | *q\a : *q + kan - 2 : *z + 4
+          Next
+        Next
+        bild = PdfBildAusSpeicher(*p, b, h) : FreeMemory(*p)
+      EndIf
+      BwWeg(*n)
+    EndIf
+    ProcedureReturn bild
+  EndProcedure
+
+  Procedure.i BildLadenSystem(pfad.s, maxB.i, maxH.i, hell.i, dunkel.i, *origB.Integer, *origH.Integer)
+    Protected *b, *n, b.l, h.l, f.d, bild
+    If BwInfo(pfad, @b, @h) = 0 Or b < 1 Or h < 1 Or b * h > #BILD_MAX_PIXEL_PB : ProcedureReturn 0 : EndIf
+    LockMutex(BildMutex)
+    *b = BwLaden(pfad, 0)
+    If *b
+      *n = BwDrehen(*b) : If *n : BwWeg(*b) : *b = *n : EndIf
+      b = BwB(*b) : h = BwH(*b) : *origB\i = b : *origH\i = h
+      f = MinD(1, MinD(maxB / b, maxH / h)) : b = MaxI(1, Int(b * f)) : h = MaxI(1, Int(h * f))
+      bild = BwAlsBild(*b, b, h, hell, dunkel) : BwWeg(*b)
+    EndIf
+    UnlockMutex(BildMutex)
+    ProcedureReturn bild
+  EndProcedure
+
+  Procedure.i BildSvg(pfad.s, maxB.i, maxH.i, hell.i, dunkel.i, *origB.Integer, *origH.Integer)      ; siehe bild.pbi; malt librsvg, wenn das System es hat
+    Protected *b, b.l, h.l, bild
+    If FileSize(pfad) > #SVG_MAX_DATEI Or SvgZuViel(pfad) Or BwInfo(pfad, @b, @h) = 0 Or b < 1 Or h < 1 Or b >= 1000000 Or h >= 1000000 : ProcedureReturn 0 : EndIf
+    *b = BwLadenGross(pfad, maxB, maxH, 1, 0)                  ; ohne BildMutex: Ein aufwendiges SVG soll nicht alle anderen Bilder aufhalten
+    If *b
+      LockMutex(BildMutex) : *origB\i = b : *origH\i = h : bild = BwAlsBild(*b, BwB(*b), BwH(*b), hell, dunkel) : UnlockMutex(BildMutex) : BwWeg(*b)
+    EndIf
+    ProcedureReturn bild
   EndProcedure
 
   Procedure.i BildWandeln(quelle.s, format.s, kante.i, guete.i, *laenge.Integer, *fehler.String)

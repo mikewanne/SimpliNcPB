@@ -52,9 +52,9 @@ Procedure.s TastenText()
   t + "| " + loesch + " | In den Papierkorb, mit Rückfrage |" + #LF$ + "| `" + cmd + "` + `Z` | Zuletzt Gelöschtes oder Verschobenes zurück |" + #LF$ + #LF$
   t + "## In der Liste" + #LF$ + #LF$ + "| Taste | Was sie tut |" + #LF$ + "|---|---|" + #LF$
   t + "| Buchstaben tippen | Springt zur Datei, die so anfängt |" + #LF$ + "| `↑` `↓` `Bild↑` `Bild↓` | Zeile wählen |" + #LF$ + "| `Pos1` `Ende` | Ganz nach oben, ganz nach unten |" + #LF$
-  t + "| `Enter` | Öffnen |" + #LF$ + "| `⌫` | Einen Ordner höher |" + #LF$ + "| `Tab` | Anderes Fenster |" + #LF$ + "| Umschalt + Klick | Markieren |" + #LF$ + #LF$
+  t + "| `Enter` | Öffnen |" + #LF$ + "| `⌫` | Einen Ordner höher |" + #LF$ + "| `Tab` | Anderes Fenster |" + #LF$ + "| Umschalt + Klick | Markieren (die angewählte Datei zählt mit) |" + #LF$ + #LF$
   t + "## In der Ansicht" + #LF$ + #LF$ + "| Taste | Was sie tut |" + #LF$ + "|---|---|" + #LF$
-  t + "| `↑` `↓` | Vorige, nächste Datei |" + #LF$ + "| `←` `→` | Seite im PDF |" + #LF$ + "| `+` `−` `0` | Größer, kleiner, normal |" + #LF$ + "| Leertaste oder `Esc` | Schließen |" + #LF$ + #LF$
+  t + "| `↑` `↓` | Vorige, nächste Datei |" + #LF$ + "| `←` `→` | Seite im PDF, voriges und nächstes Bild, im Film 10 Sekunden |" + #LF$ + "| `+` `−` `0` | Größer, kleiner, normal |" + #LF$ + "| `F11` oder Doppelklick aufs Bild | Vollbild, `Esc` verlässt es |" + #LF$ + "| Leertaste | Schließen; bei Videos und Musik Start und Pause |" + #LF$ + "| `Esc` | Schließen |" + #LF$ + #LF$
   t + "## Überall" + #LF$ + #LF$ + "| Taste | Was sie tut |" + #LF$ + "|---|---|" + #LF$
   t + "| `F1` | Diese Übersicht |" + #LF$ + "| `" + cmd + "` + `F` | Suchen |" + #LF$ + "| `" + cmd + "` + `L` | Pfad eingeben |" + #LF$ + "| `" + cmd + "` + `O` | Datei ansehen |" + #LF$
   t + "| `" + cmd + "` + `S` | Speichern: Kopie aus der Ansicht, Brief |" + #LF$ + "| `" + cmd + "` + `P` | Drucken |" + #LF$

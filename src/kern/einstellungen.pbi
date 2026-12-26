@@ -118,6 +118,9 @@ Structure Einstellungen
   VorschauH.i
   VorschauFenster.i         ; 0 = über alle Dateifenster, 1 = eigenes Fenster, 2 = an der Stelle eines Dateifensters
   DoppelklickZeigen.i       ; Doppelklick zeigt Texte, Bilder und PDF in der Vorschau, statt sie im Standardprogramm zu öffnen
+  FilmInNC.i                ; Videos und Musik in der Vorschau abspielen, sonst gleich im Programm des Systems
+  FilmLaut.i                ; Lautstärke 0–100
+  HtmlInNC.i                ; HTML-Dateien in der Vorschau als Seite zeigen, sonst Quelltext und beim Doppelklick der Browser
   MarkdownRoh.i             ; Vorschau zeigt Markdown als Quelltext statt formatiert
   ArchivWieOrdner.i         ; Enter auf ZIP, 7z, TAR zeigt den Inhalt wie einen Ordner
   GitAnzeige.i              ; Git-Stand in der Fußzeile
@@ -221,6 +224,7 @@ Procedure EinstStandard(*e.Einstellungen)
   *e\OrdnerGroessen = #False
   *e\ArchivWieOrdner = #True
   *e\DoppelklickZeigen = #True
+  *e\HtmlInNC = #True : *e\FilmInNC = #True : *e\FilmLaut = 80
   *e\KiDateien = #True
 EndProcedure
 

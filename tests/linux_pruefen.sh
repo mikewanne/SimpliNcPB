@@ -1,7 +1,8 @@
 #!/bin/bash
 # Prüft den Arbeitsstand vom Mac aus auf einem Linux-Rechner mit PureBasic, auf unsichtbaren Bildschirmen (xvfb).
 #   tests/linux_pruefen.sh alles            bauen, dann Unit-Tests, Selbsttest, Webprobe und Mausprobe gleichzeitig
-#   tests/linux_pruefen.sh bau|tests|selbsttest|web|maus     einzeln (maus2 = nur Auswerfen und Einrasten, maus3 = nur Optimierer und Rechtsklick-Menü)
+#   tests/linux_pruefen.sh bau|tests|selbsttest|web|maus     einzeln (maus2 = nur Auswerfen und Einrasten, maus3 = nur Optimierer und Rechtsklick-Menü,
+#                                           maus7 = nur Videos, maus8 = nur Markieren, maus9 = nur HTML, film = nur der Player ohne NC, html = nur die HTML-Ansicht ohne NC)
 #   tests/linux_pruefen.sh dialog 3 5       Einstellungsdialog, Reiter 3 und 5 fotografieren
 # Rechner: SSH-Name in $SIMPLINC_LINUX oder in der Datei ~/.config/simplinc-pb-linux (gehört nicht ins Repo).
 # Fotos landen in build/linux/. Auf dem Linux-Rechner nötig: pb, xvfb, xdotool, ffmpeg, bubblewrap.
@@ -11,8 +12,10 @@ R=${SIMPLINC_LINUX:-$(cat ~/.config/simplinc-pb-linux 2>/dev/null)}
 mkdir -p build/linux
 fern() { ssh -o BatchMode=yes "$R" "$@"; }
 
+hin() { rsync -a --delete --exclude .git --exclude build --exclude "*.app" --exclude docs/screenshots --exclude .syncsicherung ./ "$R:Projects/SimpliNcPB/"; }
+
 bau() {
-  rsync -a --delete --exclude .git --exclude build --exclude "*.app" --exclude docs/screenshots --exclude .syncsicherung ./ "$R:Projects/SimpliNcPB/" || return 1
+  hin || return 1
   fern 'cd ~/Projects/SimpliNcPB; mkdir -p build; rm -f build/simplinc-pb; ~/.local/bin/pb build simplinc_pb.pb build/simplinc-pb 2>&1 | head -20; [ -x build/simplinc-pb ] && echo "BAU OK"'
 }
 
@@ -20,22 +23,31 @@ bau() {
 unittests() {
   fern 'cat > /tmp/spb_tests.sh; timeout 110 xvfb-run -a bash /tmp/spb_tests.sh; rm -f /tmp/spb_tests.sh' <<'E'
 cd ~/Projects/SimpliNcPB; export PATH=$HOME/.local/bin:$PATH; L=$(mktemp -d /tmp/spb-tests.XXXX)
-for t in tests/test_*.pb; do ( n=$(basename $t .pb); timeout 80 pb test $t > $L/$n.log 2>&1; r=$?; echo "$n rc=$r $(grep -o '[0-9]* successful tests' $L/$n.log)"; [ $r = 0 ] || grep -E "rror|ailed|ssert" $L/$n.log | cut -c1-280 | head -14 ) & done; wait; rm -rf $L
+for t in tests/test_*.pb; do ( n=$(basename $t .pb); timeout 80 nice -n 10 pb test $t > $L/$n.log 2>&1; r=$?; echo "$n rc=$r $(grep -o '[0-9]* successful tests' $L/$n.log)"; [ $r = 0 ] || { touch $L/$n.rot; grep -E "rror|ailed|ssert" $L/$n.log | cut -c1-280 | head -14; } ) & done; wait
+echo "UNIT-TESTS: $(ls $L/*.log | wc -l) Suiten, $(ls $L/*.rot >/dev/null 2>&1 && echo ROT: || echo alle grün)$(ls $L/*.rot 2>/dev/null | xargs -rn1 basename | tr '\n' ' ')"; rm -rf $L
 E
 }
 
-selbsttest() {
-  fern 'cat > /tmp/spb_selbst.sh; bash /tmp/spb_selbst.sh; rm -f /tmp/spb_selbst.sh' <<'E'
+# Zwei Läufe gleichzeitig: erst alles vor dem Terminal, daneben Terminal und Filme. Zusammen ist das der ganze Selbsttest.
+selbsttest() { selbstlauf rest & selbstlauf terminal & wait; }
+selbstlauf() {
+  fern "cat > /tmp/spb_selbst_$1.sh; bash /tmp/spb_selbst_$1.sh $1; rm -f /tmp/spb_selbst_$1.sh" <<'E'
 cd ~/Projects/SimpliNcPB; T=$(mktemp -d /tmp/simplinc-pb-gui.XXXX); mkdir -p $T/daten/unter $T/konf
 for i in $(seq -w 1 1000); do : > $T/daten/datei$i.txt; done; printf x > $T/daten/unter/drin.txt; ln -s datei0001.txt $T/daten/verweis
 python3 tests/web_server.py > $T/port & w=$!; for _ in $(seq 1 40); do [ -s $T/port ] && break; sleep .1; done      # eigene Internetseiten auf 127.0.0.1
-SIMPLINC_PB_WEBPROBE=http://127.0.0.1:$(cat $T/port) SIMPLINC_PB_CACHE_DIR=$T/cache SIMPLINC_PB_CONFIG_DIR=$T/konf SIMPLINC_PB_ALT_EINSTELLUNGEN=$T/nix.json timeout 85 xvfb-run -a -s "-screen 0 1920x1200x24" build/simplinc-pb --selbsttest $T/daten > $T/log 2>&1
-echo "Selbsttest rc $? · $(grep -c '  ok ' $T/log) ok"; grep -E "FEHL|SELBSTTEST|übersprungen" $T/log; kill $w; rm -rf $T
+SIMPLINC_PB_NUR=$1 SIMPLINC_PB_FILMPROBE=$PWD/tests/film SIMPLINC_PB_WEBPROBE=http://127.0.0.1:$(cat $T/port) SIMPLINC_PB_CACHE_DIR=$T/cache SIMPLINC_PB_CONFIG_DIR=$T/konf SIMPLINC_PB_ALT_EINSTELLUNGEN=$T/nix.json timeout 85 xvfb-run -a -s "-screen 0 1920x1200x24" build/simplinc-pb --selbsttest $T/daten > $T/log 2>&1
+echo "Selbsttest ($1) rc $? · $(grep -c '  ok ' $T/log) ok · GTK-Fehler: $(grep -c 'Gtk-CRITICAL\|Gdk-CRITICAL' $T/log)"; grep -E "FEHL|SELBSTTEST|  übersprungen" $T/log || { echo "abgebrochen nach:"; tail -3 $T/log; }; kill $w; rm -rf $T
 E
 }
 
 # Seitenansicht (WebKitGTK) gegen den eigenen Webserver, ohne Internet
 web() { fern 'cd ~/Projects/SimpliNcPB; export PATH=$HOME/.local/bin:$PATH; timeout 110 xvfb-run -a -s "-screen 0 1000x800x24" ./tests/web_pruefen.sh 2>&1 | grep -E "FEHL|WEBPROBE|mit gemerkten"'; }
+
+# Player-Baustein mit kleinen Testfilmen, ohne NC zu starten
+film() { fern 'cd ~/Projects/SimpliNcPB; export PATH=$HOME/.local/bin:$PATH; timeout 110 ./tests/film_pruefen.sh 2>&1 | tail -40'; }
+
+# HTML-Ansicht gegen einen Horchposten: Aus der gesperrten Seite darf nichts ins Netz gehen
+html() { fern 'cd ~/Projects/SimpliNcPB; export PATH=$HOME/.local/bin:$PATH; timeout 110 xvfb-run -a -s "-screen 0 1000x800x24" ./tests/html_pruefen.sh 2>&1 | tail -60'; }
 
 dialog() {
   fern "cat > /tmp/spb_dialog.sh; timeout 55 xvfb-run -a -s '-screen 0 1000x800x24' bash /tmp/spb_dialog.sh $*; rm -f /tmp/spb_dialog.sh /tmp/spb_dprobe" <<'E'
@@ -50,7 +62,7 @@ E
 maus() {
   fern 'command -v bwrap >/dev/null || { echo "bubblewrap fehlt – Mausprobe läuft nicht ungeschützt"; exit 1; }
     cat > /tmp/spb_maus.sh; P=$HOME/Projects/SimpliNcPB/build/simplinc-pb
-    timeout 100 xvfb-run -a -s "-screen 0 1400x900x24" bwrap --ro-bind / / --dev-bind /dev /dev --proc /proc --bind /tmp /tmp bash /tmp/spb_maus.sh $P; rm -f /tmp/spb_maus.sh' <<'E'
+    timeout 100 xvfb-run -a -s "-screen 0 1400x900x24" bwrap --ro-bind / / --dev-bind /dev /dev --proc /proc --bind /tmp /tmp bash /tmp/spb_maus.sh $P || echo "  FEHL Mausprobe maus brach ab (rc $?, 124 = Zeit um)"; rm -f /tmp/spb_maus.sh' <<'E'
 touch /usr/spb-schreibprobe 2>/dev/null && { echo "Schutz wirkt nicht – Abbruch"; exit 1; }
 T=$(mktemp -d /tmp/simplinc-pb-maus.XXXX); export HOME=$T/home; mkdir -p $T/konf $T/a $T/b $HOME/{Dokumente,Bilder,Musik,Videos,Schreibtisch,Downloads}
 mkdir -p $HOME/.config; printf 'XDG_%s_DIR="$HOME/%s"\n' DESKTOP Schreibtisch DOWNLOAD Downloads DOCUMENTS Dokumente MUSIC Musik PICTURES Bilder VIDEOS Videos > $HOME/.config/user-dirs.dirs
@@ -155,7 +167,7 @@ E
 maus2() {
   fern 'command -v bwrap >/dev/null || { echo "bubblewrap fehlt – Mausprobe läuft nicht ungeschützt"; exit 1; }
     cat > /tmp/spb_maus2.sh; P=$HOME/Projects/SimpliNcPB/build/simplinc-pb
-    timeout 75 xvfb-run -a -s "-screen 0 1400x900x24" bwrap --ro-bind / / --dev-bind /dev /dev --proc /proc --bind /tmp /tmp --tmpfs /media --dir /media/stick --tmpfs /media/stick bash /tmp/spb_maus2.sh $P; rm -f /tmp/spb_maus2.sh' <<'E'
+    timeout 75 xvfb-run -a -s "-screen 0 1400x900x24" bwrap --ro-bind / / --dev-bind /dev /dev --proc /proc --bind /tmp /tmp --tmpfs /media --dir /media/stick --tmpfs /media/stick bash /tmp/spb_maus2.sh $P || echo "  FEHL Mausprobe maus2 brach ab (rc $?, 124 = Zeit um)"; rm -f /tmp/spb_maus2.sh' <<'E'
 touch /usr/spb-schreibprobe 2>/dev/null && { echo "Schutz wirkt nicht – Abbruch"; exit 1; }
 T=$(mktemp -d /tmp/simplinc-pb-maus2.XXXX); export HOME=$T/home; mkdir -p $T/konf $T/a $T/b $HOME; echo x > /media/stick/drauf.txt; unset XDG_CONFIG_HOME XDG_DATA_HOME
 export SIMPLINC_PB_CACHE_DIR=$T/cache SIMPLINC_PB_CONFIG_DIR=$T/konf SIMPLINC_PB_ALT_EINSTELLUNGEN=$T/nix.json SIMPLINC_PB_EREIGNISSE=1
@@ -231,7 +243,7 @@ E
 maus4() {
   fern 'command -v bwrap >/dev/null || { echo "bubblewrap fehlt – Mausprobe läuft nicht ungeschützt"; exit 1; }
     cat > /tmp/spb_maus4.sh; P=$HOME/Projects/SimpliNcPB/build/simplinc-pb
-    timeout 75 xvfb-run -a -s "-screen 0 1400x900x24" bwrap --ro-bind / / --dev-bind /dev /dev --proc /proc --bind /tmp /tmp bash /tmp/spb_maus4.sh $P; rm -f /tmp/spb_maus4.sh' <<'E'
+    timeout 75 xvfb-run -a -s "-screen 0 1400x900x24" bwrap --ro-bind / / --dev-bind /dev /dev --proc /proc --bind /tmp /tmp bash /tmp/spb_maus4.sh $P || echo "  FEHL Mausprobe maus4 brach ab (rc $?, 124 = Zeit um)"; rm -f /tmp/spb_maus4.sh' <<'E'
 touch /usr/spb-schreibprobe 2>/dev/null && { echo "Schutz wirkt nicht – Abbruch"; exit 1; }
 T=$(mktemp -d /tmp/simplinc-pb-maus4.XXXX); export HOME=$T/home; mkdir -p $T/konf $T/a $T/b $HOME; unset XDG_CONFIG_HOME XDG_DATA_HOME DBUS_SESSION_BUS_ADDRESS
 printf '#!/bin/sh\ntouch %s/GELAUFEN\n' "$T" > "$T/a/1 skript.sh"; chmod 644 "$T/a/1 skript.sh"; printf '# Seite\n\n[netz](https://example.org/seite) und [weiter](zwei.md)\n\nText mit **fett**.\n' > $T/a/2seite.md
@@ -265,7 +277,7 @@ E
 maus5() {
   fern 'command -v bwrap >/dev/null || { echo "bubblewrap fehlt – Mausprobe läuft nicht ungeschützt"; exit 1; }
     cat > /tmp/spb_maus5.sh; P=$HOME/Projects/SimpliNcPB/build/simplinc-pb
-    timeout 75 xvfb-run -a -s "-screen 0 1400x900x24" bwrap --ro-bind / / --dev-bind /dev /dev --proc /proc --bind /tmp /tmp bash /tmp/spb_maus5.sh $P; rm -f /tmp/spb_maus5.sh' <<'E'
+    timeout 75 xvfb-run -a -s "-screen 0 1400x900x24" bwrap --ro-bind / / --dev-bind /dev /dev --proc /proc --bind /tmp /tmp bash /tmp/spb_maus5.sh $P || echo "  FEHL Mausprobe maus5 brach ab (rc $?, 124 = Zeit um)"; rm -f /tmp/spb_maus5.sh' <<'E'
 touch /usr/spb-schreibprobe 2>/dev/null && { echo "Schutz wirkt nicht – Abbruch"; exit 1; }
 T=$(mktemp -d /tmp/simplinc-pb-maus5.XXXX); export HOME=$T/home; mkdir -p $T/konf $T/a $T/b $HOME/.local/bin; unset XDG_CONFIG_HOME XDG_DATA_HOME DBUS_SESSION_BUS_ADDRESS
 for n in Apfel Birne "Birne neu" Zitrone; do echo x > "$T/a/$n.txt"; done; printf '#!/bin/sh\n' > $HOME/.local/bin/claude; chmod 755 $HOME/.local/bin/claude
@@ -300,7 +312,7 @@ E
 maus6() {
   fern 'command -v bwrap >/dev/null || { echo "bubblewrap fehlt – Mausprobe läuft nicht ungeschützt"; exit 1; }
     cat > /tmp/spb_maus6.sh; P=$HOME/Projects/SimpliNcPB/build/simplinc-pb
-    timeout 60 xvfb-run -a -s "-screen 0 1400x900x24" bwrap --ro-bind / / --dev-bind /dev /dev --proc /proc --bind /tmp /tmp bash /tmp/spb_maus6.sh $P; rm -f /tmp/spb_maus6.sh' <<'E'
+    timeout 75 xvfb-run -a -s "-screen 0 1400x900x24" bwrap --ro-bind / / --dev-bind /dev /dev --proc /proc --bind /tmp /tmp bash /tmp/spb_maus6.sh $P || echo "  FEHL Mausprobe maus6 brach ab (rc $?, 124 = Zeit um)"; rm -f /tmp/spb_maus6.sh' <<'E'
 touch /usr/spb-schreibprobe 2>/dev/null && { echo "Schutz wirkt nicht – Abbruch"; exit 1; }
 T=$(mktemp -d /tmp/simplinc-pb-maus6.XXXX); export HOME=$T/home; mkdir -p $T/konf $T/a $T/b $HOME; unset XDG_CONFIG_HOME XDG_DATA_HOME DBUS_SESSION_BUS_ADDRESS; echo x > $T/a/Apfel.txt
 printf '#!/bin/bash\nexport HISTFILE=/dev/null PS1="> "; exec /bin/bash --norc --noprofile -i\n' > $T/shell; chmod 755 $T/shell; export SHELL=$T/shell
@@ -338,8 +350,110 @@ E
   scp -q "$R:/tmp/spb-maus-te*.png" build/linux/
 }
 
+# Videos und Musik (1.6.0): Doppelklick spielt, Leiste mit der Maus, Vollbild, Drehen. Stumm: ohne Tonausgabe im Käfig.
+maus7() {
+  fern 'command -v bwrap >/dev/null || { echo "bubblewrap fehlt – Mausprobe läuft nicht ungeschützt"; exit 1; }
+    cat > /tmp/spb_maus7.sh; P=$HOME/Projects/SimpliNcPB/build/simplinc-pb; Q=$HOME/Projects/SimpliNcPB/tests/film
+    timeout 75 xvfb-run -a -s "-screen 0 1400x900x24" bwrap --ro-bind / / --dev /dev --proc /proc --bind /tmp /tmp bash /tmp/spb_maus7.sh $P $Q || echo "  FEHL Mausprobe maus7 brach ab (rc $?, 124 = Zeit um)"; rm -f /tmp/spb_maus7.sh' <<'E'
+touch /usr/spb-schreibprobe 2>/dev/null && { echo "Schutz wirkt nicht – Abbruch"; exit 1; }
+T=$(mktemp -d /tmp/simplinc-pb-maus7.XXXX); export HOME=$T/home; mkdir -p $T/konf $T/a $T/b $HOME; unset XDG_CONFIG_HOME XDG_DATA_HOME DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR PULSE_SERVER
+ffmpeg -loglevel error -f lavfi -i "testsrc2=s=480x270:r=15:d=60" -c:v libx264 -preset ultrafast -pix_fmt yuv420p $T/a/Afilm.mp4; cp $2/ecke.png $T/a/Bild.png; cp $2/ton.mp3 $T/a/Cton.mp3
+export SIMPLINC_PB_CACHE_DIR=$T/cache SIMPLINC_PB_CONFIG_DIR=$T/konf SIMPLINC_PB_ALT_EINSTELLUNGEN=$T/nix.json
+echo "{\"PfadLinks\":\"$T/a\",\"PfadRechts\":\"$T/b\",\"AutoAnordnung\":0,\"FilmLaut\":50}" > $T/konf/settings.json
+"$1" > $T/log 2>&1 & p=$!; sleep 2.5; H=$(xdotool search --name 'SimpliNC PB' | tail -1)
+eval "$(xdotool getwindowgeometry --shell $H)"; xy() { xdotool mousemove $((X+$1)) $((Y+$2)); sleep .15; }; klick() { xy $1 $2; xdotool mousedown ${3:-1}; sleep .08; xdotool mouseup ${3:-1}; sleep ${4:-.6}; }
+foto() { ffmpeg -loglevel error -y -f x11grab -video_size ${2:-1100x700} -i $DISPLAY+${3:-$X,$Y} -frames:v 1 /tmp/spb-maus-$1.png; }
+wert() { python3 -c "import json;print(json.load(open('$T/konf/settings.json',encoding='utf-8-sig')).get('$1'))"; }
+ist() { if [ "$2" = "$3" ]; then echo "  ok   $1"; else echo "  FEHL $1: $2 statt $3"; fi; }
+# Bewegt sich das Bild? Zwei Fotos eines Ausschnitts im Abstand von 0,5 s vergleichen
+lauft() { for i in 1 2; do ffmpeg -loglevel error -y -f x11grab -video_size 300x200 -i $DISPLAY+$((X+${1:-550})),$((Y+${2:-250})) -frames:v 1 -f rawvideo $T/r$i; sleep .5; done; cmp -s $T/r1 $T/r2 && echo steht || echo laeuft; }
+xy 300 124; xdotool click --repeat 2 --delay 90 1; sleep 2; foto fi1; ist "Doppelklick auf das Video: es läuft" "$(lauft)" laeuft
+klick 600 300 1 .5; ist "Klick aufs Bild hält an" "$(lauft)" steht; cp $T/r2 $T/vorher
+xy 430 641; xdotool mousedown 1; for i in $(seq 1 8); do xy $((430+i*35)) 641; done; xdotool mouseup 1; sleep .7; lauft >/dev/null; foto fi2
+ist "Zeitleiste gezogen: anderes Bild, steht weiter" "$(cmp -s $T/vorher $T/r2 && echo gleich || echo anders)$(lauft)" anderssteht
+klick 1027 641 1 .4; ist "Lautstärke angeklickt und gemerkt" "$(wert FilmLaut)" 75; xy 600 300; xdotool click 4; sleep .4; klick 947 641; klick 947 641; klick 1027 641
+klick 290 641 1 .5; ist "Startknopf" "$(lauft)" laeuft
+klick 1069 641 1 1; V=$(xdotool search --name '^Vollbild$' | tail -1); foto fi3 1400x900 0,0; ist "Knopf „Vollbild“: ganzer Bildschirm, der Film läuft weiter" "$(xdotool getwindowgeometry $V | grep -o '1400x900')$(lauft)" 1400x900laeuft
+sleep 2.8; foto fi4 1400x900 0,0; xy 700 500; sleep .3; foto fi5 1400x900 0,0
+xdotool windowfocus $V; sleep .2; xdotool key space; sleep .5; ist "Leertaste im Vollbild hält an" "$(lauft)" steht
+xdotool key Escape; sleep .8; foto fi6; ist "Esc verlässt nur das Vollbild" "$(xdotool search --name '^Vollbild$' | wc -l)$(lauft)" 0steht
+xy 600 300; xdotool click --repeat 2 --delay 90 1; sleep .9; ist "Doppelklick aufs Bild: Vollbild" "$(xdotool search --name '^Vollbild$' | wc -l)" 1
+xdotool windowfocus $(xdotool search --name '^Vollbild$' | tail -1); xdotool key F11; sleep .8; ist "F11 verlässt es wieder" "$(xdotool search --name '^Vollbild$' | wc -l)" 0
+xdotool windowfocus $H; sleep .3; xdotool key Down; sleep .9; foto fi7; klick 1009 681 1 .5; foto fi8
+xdotool key Down; sleep .8; foto fi9; xdotool key Escape; sleep .5; foto fi10
+echo "  Prozessorlast mit offener Liste danach: $(ps -o %cpu= -p $p)"; kill $p; wait $p 2>/dev/null; grep -iE 'critical|warning' $T/log | sort | uniq -c | head -5; rm -rf $T
+E
+  scp -q "$R:/tmp/spb-maus-fi*.png" build/linux/
+}
+
+# Mehrere Dateien: erste anklicken, weitere mit Umschalt (1.6.1). Geprüft wird, was F5 wirklich kopiert.
+maus8() {
+  fern 'command -v bwrap >/dev/null || { echo "bubblewrap fehlt – Mausprobe läuft nicht ungeschützt"; exit 1; }
+    cat > /tmp/spb_maus8.sh; P=$HOME/Projects/SimpliNcPB/build/simplinc-pb
+    timeout 60 xvfb-run -a -s "-screen 0 1400x900x24" bwrap --ro-bind / / --dev-bind /dev /dev --proc /proc --bind /tmp /tmp bash /tmp/spb_maus8.sh $P || echo "  FEHL Mausprobe maus8 brach ab (rc $?, 124 = Zeit um)"; rm -f /tmp/spb_maus8.sh' <<'E'
+touch /usr/spb-schreibprobe 2>/dev/null && { echo "Schutz wirkt nicht – Abbruch"; exit 1; }
+T=$(mktemp -d /tmp/simplinc-pb-maus8.XXXX); export HOME=$T/home; mkdir -p $T/konf $T/a/Ordner $T/b $HOME; unset XDG_CONFIG_HOME XDG_DATA_HOME DBUS_SESSION_BUS_ADDRESS
+for n in Apfel Birne Citrone Dattel Erbse; do echo x > $T/a/$n.txt; done
+export SIMPLINC_PB_CACHE_DIR=$T/cache SIMPLINC_PB_CONFIG_DIR=$T/konf SIMPLINC_PB_ALT_EINSTELLUNGEN=$T/nix.json
+echo "{\"PfadLinks\":\"$T/a\",\"PfadRechts\":\"$T/b\",\"AutoAnordnung\":0}" > $T/konf/settings.json
+"$1" > $T/log 2>&1 & p=$!; sleep 2.5; H=$(xdotool search --name 'SimpliNC PB' | tail -1)
+eval "$(xdotool getwindowgeometry --shell $H)"; klick() { xdotool mousemove $((X+$1)) $((Y+$2)); sleep .15; xdotool mousedown 1; sleep .08; xdotool mouseup 1; sleep ${3:-.5}; }; umschalt() { xdotool keydown shift; klick 300 $1 .2; xdotool keyup shift; sleep .2; }
+foto() { ffmpeg -loglevel error -y -f x11grab -video_size 1100x700 -i $DISPLAY+$X,$Y -frames:v 1 /tmp/spb-maus-$1.png; }
+ist() { if [ "$2" = "$3" ]; then echo "  ok   $1"; else echo "  FEHL $1: $2 statt $3"; fi; }
+da() { (cd $T/$1; ls | tr '\n' '|'); }; taste() { xdotool key "$1"; sleep ${2:-1.3}; }
+# Zeilen: 98 „..“, 124 Ordner, 150 Apfel, 176 Birne, 202 Citrone, 228 Dattel, 254 Erbse
+klick 300 150; umschalt 176; umschalt 202; foto mk1; taste F5; ist "Apfel angeklickt, Birne und Citrone mit Umschalt: alle drei kopiert" "$(da b)" "Apfel.txt|Birne.txt|Citrone.txt|"
+rm $T/b/*; sleep 2.5; umschalt 228; foto mk2; taste F5; ist "danach nur Dattel mit Umschalt: nur sie" "$(da b)" "Dattel.txt|"
+rm $T/b/*; klick 300 124; taste Return; taste BackSpace; umschalt 254; foto mk3; taste F5; ist "Ordner auf und wieder zu: er zählt danach nicht mit" "$(da b)" "Erbse.txt|"
+kill $p; wait $p 2>/dev/null; rm -rf $T
+E
+  scp -q "$R:/tmp/spb-maus-mk*.png" build/linux/
+}
+
+# HTML-Dateien (1.6.1): Doppelklick, Link, Rad, Knöpfe, Tasten nach einem Klick in die Seite. Jede Seite hat ihre eigene Farbe, daran wird sie erkannt.
+# Im Käfig der Probe darf WebKit keinen eigenen Käfig bauen. Der erste Teil prüft damit den Rückfall auf den Browser. Danach steht an der Stelle von
+# bwrap eine Attrappe, und WebKit läuft ohne eigenen Käfig in dem der Probe (nur hier und nur mit eigenen Testseiten; den echten prüft „html“).
+maus9() {
+  fern 'command -v bwrap >/dev/null || { echo "bubblewrap fehlt – Mausprobe läuft nicht ungeschützt"; exit 1; }
+    cat > /tmp/spb_maus9.sh; P=$HOME/Projects/SimpliNcPB/build/simplinc-pb; printf "#!/bin/sh\nexit 0\n" > /tmp/spb_bwrap9; chmod 755 /tmp/spb_bwrap9
+    k="--ro-bind / / --dev-bind /dev /dev --proc /proc --bind /tmp /tmp"
+    timeout 25 xvfb-run -a -s "-screen 0 1400x900x24" bwrap $k bash /tmp/spb_maus9.sh $P rueckfall & a=$!
+    timeout 60 xvfb-run -a -s "-screen 0 1400x900x24" bwrap $k --ro-bind /tmp/spb_bwrap9 /usr/bin/bwrap --setenv WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS 1 bash /tmp/spb_maus9.sh $P seite || echo "  FEHL Mausprobe maus9 brach ab (rc $?, 124 = Zeit um)"
+    wait $a || echo "  FEHL Mausprobe maus9 (Rückfall) brach ab"; rm -f /tmp/spb_maus9.sh /tmp/spb_bwrap9' <<'E'
+touch /usr/spb-schreibprobe 2>/dev/null && { echo "Schutz wirkt nicht – Abbruch"; exit 1; }
+T=$(mktemp -d /tmp/simplinc-pb-maus9.XXXX); export HOME=$T/home; mkdir -p $T/konf $T/a $T/b $HOME; unset XDG_CONFIG_HOME XDG_DATA_HOME DBUS_SESSION_BUS_ADDRESS
+A='display:block;height:60px;background:#dddddd'
+echo "<body style='margin:0;background:#14b43c'><script>document.body.style.background='#c82828'</script><a href='zwei.html' style='$A'>zwei</a><div style='height:3000px'></div><div style='height:900px;background:#1e3cdc'></div>" > $T/a/eins.html
+echo "<body style='margin:0;background:#dcb414'>zwei" > $T/a/zwei.html
+export SIMPLINC_PB_CACHE_DIR=$T/cache SIMPLINC_PB_CONFIG_DIR=$T/konf SIMPLINC_PB_ALT_EINSTELLUNGEN=$T/nix.json SIMPLINC_PB_STARTPROBE=$T/gestartet
+echo "{\"PfadLinks\":\"$T/a\",\"PfadRechts\":\"$T/b\",\"AutoAnordnung\":0}" > $T/konf/settings.json
+"$1" > $T/log 2>&1 & p=$!; sleep 2.5; H=$(xdotool search --name 'SimpliNC PB' | tail -1)
+eval "$(xdotool getwindowgeometry --shell $H)"; klick() { xdotool mousemove $((X+$1)) $((Y+$2)); sleep .15; xdotool mousedown 1; sleep .08; xdotool mouseup 1; sleep ${3:-.5}; }
+doppel() { xdotool mousemove $((X+$1)) $((Y+$2)); sleep .15; xdotool click --repeat 2 --delay 90 1; sleep ${3:-1.5}; }
+foto() { ffmpeg -loglevel error -y -f x11grab -video_size 1100x700 -i $DISPLAY+$X,$Y -frames:v 1 /tmp/spb-maus-$1.png; }
+ist() { if [ "$2" = "$3" ]; then echo "  ok   $1"; else echo "  FEHL $1: $2 statt $3"; fi; }
+farbe() { ffmpeg -loglevel error -f x11grab -video_size 2x2 -i $DISPLAY+$((X+${1:-700})),$((Y+${2:-450})) -frames:v 1 -f rawvideo -pix_fmt rgb24 - | head -c 3 | xxd -p; }
+# Zeilen: 98 „..“, 124 eins.html, 150 zwei.html
+doppel 300 124 2
+if [ "$2" = rueckfall ]; then
+  ist "WebKit darf keinen Käfig bauen: Der Browser übernimmt, keine Ansicht bleibt offen" "$(sed "s|$T/||g" $T/gestartet)" "programm a/eins.html"; foto ht0; kill $p; wait $p 2>/dev/null; rm -rf $T; exit 0
+fi
+foto ht1; ist "Doppelklick zeigt die Seite, ihr Skript lief nicht (sonst rot)" "$(farbe)" 14b43c
+xdotool mousemove $((X+700)) $((Y+400)); xdotool click --repeat 60 --delay 15 5; sleep .7; ist "Mausrad rollt die Seite" "$(farbe)" 1e3cdc
+klick 700 400 .4; xdotool key Home; sleep .6; ist "nach einem Klick in die Seite gehören die Tasten weiter NC (Pos1)" "$(farbe)" 14b43c
+klick 261 91 .7; foto ht2; ist "Knopf „Quelltext“" "$(farbe | grep -c 14b43c)" 0; klick 261 91 1.2; ist "… und wieder die Seite" "$(farbe)" 14b43c
+klick 352 91 1.5; foto ht3; ist "Knopf „Netz erlauben“: Das Skript läuft" "$(farbe)" c82828; klick 352 91 1.5; ist "„Netz sperren“: wieder ohne Skript" "$(farbe)" 14b43c
+klick 300 140 1.5; foto ht4; ist "Link angeklickt: die andere Datei" "$(farbe)" dcb414; klick 252 91 1.5; foto ht5; ist "„Zurück“" "$(farbe)" 14b43c
+klick 1072 680 .8; klick 1072 680 .8; foto ht6; ist "„+“ vergrößert: Der Link ist höher als vorher" "$(farbe 700 178)" dddddd
+klick 700 400 .4; xdotool key Escape; sleep .6; foto ht7; ist "Esc schließt, auch nach einem Klick in die Seite" "$(farbe | grep -c 14b43c)" 0
+sleep 2; ist "kein Prozess von WebKit bleibt übrig" "$(pgrep -c -P $p)" 0; ist "nichts ging an ein anderes Programm" "$(cat $T/gestartet 2>/dev/null)" ""
+kill $p; wait $p 2>/dev/null; grep -iE 'critical|warning|bwrap' $T/log | sort | uniq -c | head -5; rm -rf $T
+E
+  scp -q "$R:/tmp/spb-maus-ht*.png" build/linux/
+}
+
 case "$1" in
-  bau) bau ;; tests) unittests ;; web) web ;; selbsttest) selbsttest ;; maus) maus & maus2 & maus3 & maus4 & maus5 & maus6 & wait ;; maus2) maus2 ;; maus3) maus3 ;; maus4) maus4 ;; maus5) maus5 ;; maus6) maus6 ;; dialog) shift; dialog "$@" ;;
-  alles) bau | tee /dev/stderr | grep -q "BAU OK" || exit 1; unittests & selbsttest & web & maus & maus2 & maus3 & maus4 & maus5 & maus6 & wait ;;
+  bau) bau ;; tests) unittests ;; web) web ;; film) hin && film ;; html) hin && html ;; selbsttest) selbsttest ;; maus) maus & maus2 & maus3 & maus4 & maus5 & maus6 & maus7 & maus8 & maus9 & wait ;; maus2) maus2 ;; maus3) maus3 ;; maus4) maus4 ;; maus5) maus5 ;; maus6) maus6 ;; maus7) maus7 ;; maus8) maus8 ;; maus9) maus9 ;; dialog) shift; dialog "$@" ;;
+  alles) bau | tee /dev/stderr | grep -q "BAU OK" || exit 1; unittests & selbsttest & web & film & html & maus & maus2 & maus3 & maus4 & maus5 & maus6 & maus7 & maus8 & maus9 & wait ;;
   *) sed -n 2,8p "$0" ;;
 esac

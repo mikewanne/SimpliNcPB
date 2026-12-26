@@ -6,9 +6,9 @@ und `PLAN.md` (Fahrplan). Entwickelt wird nur auf dem Mac.
 
 ## Prüfen (vor jedem Bau für Mike, auf beiden Systemen)
 - **Mac:** `pb check simplinc_pb.pb` · `for f in tests/test_*.pb; do pb test $f; done` · `./tests/selbsttest.sh` ·
-  `pb run tests/dialog_probe.pb` · `./tests/termkern_pruefen.sh` (Terminal-Kern mit Speicherprüfung) · `./tests/fensterlage_pruefen.sh` · `./tests/web_pruefen.sh` (Internetseiten gegen einen eigenen Webserver)
+  `pb run tests/dialog_probe.pb` · `./tests/termkern_pruefen.sh` (Terminal-Kern mit Speicherprüfung) · `./tests/fensterlage_pruefen.sh` · `./tests/web_pruefen.sh` (Internetseiten gegen einen eigenen Webserver) · `./tests/film_pruefen.sh` (Player ohne NC, stumm) · `./tests/html_pruefen.sh` (HTML und SVG gegen einen Horchposten: Gesperrt darf nichts ins Netz)
 - **Linux, vom Mac aus:** `./tests/linux_pruefen.sh alles` überträgt, baut und startet Unit-Tests, Selbsttest, Webprobe und Mausprobe
-  gleichzeitig (rund 1 Minute). Einzeln: `bau`, `tests`, `selbsttest`, `web`, `maus`, `maus2` bis `maus6` (Terminal), `dialog 3 5` (Reiter fotografieren).
+  gleichzeitig (rund 1 Minute). Einzeln: `bau`, `tests`, `selbsttest`, `web`, `film` (Player), `html` (HTML-Ansicht), `maus`, `maus2` bis `maus6` (Terminal), `maus7` (Videos), `maus8` (Markieren mit Umschalt) und `maus9` (HTML), `dialog 3 5` (Reiter fotografieren).
   Fotos landen in `build/linux/` und werden **angesehen**. Den Rechner nennt `~/.config/simplinc-pb-linux`.
 
 - **Tempo, vor jeder neuen Version (Mike, 22.12.2026):** `./tests/tempo_start.sh` misst Start, Arbeitsspeicher und Größe gegen die letzte
@@ -29,6 +29,9 @@ dass Linux auf dem Canvas kein `DragStart` meldet. Darum bekommt **jede neue Mau
 - Fensterlagen nur über `MacFensterY`/`MacFensterSetzen`/`MacMausFensterY`, nie `WindowY` direkt.
 - Neue Menüpunkte, die nicht auf die Dateilisten wirken, in `VerdecktSperre` (`src/ui/internet.pbi`) eintragen; sonst sind sie bei offenem Brief oder offener Seite gesperrt.
 - Terminal nur mit Attrappen in Wegwerf-Ordnern prüfen, nie mit einer echten KI. Prüfläufe nutzen `TmProbeAblage`, damit die Zwischenablage heil bleibt. Farben, Tasten und Prozesse liegen in `src/plattform/terminal.pbi` und `termkern.c`, das Fenster in `src/ui/terminal.pbi`.
+- Player: Schnittstelle `Fp…` in `src/plattform/film.pbi`, Leiste in `src/ui/film.pbi`. Der Hauptthread wartet nie auf den Player. Unter Linux gehört die GTK-Hauptschleife fest dem Hauptthread (`g_main_context_acquire`), sonst greift GStreamer selbst in GTK ein.
+- HTML-Ansicht: Schnittstelle `Hv…` in `src/plattform/htmlansicht.pbi`, Bedienung in `src/ui/html.pbi`. Jede Änderung daran nur mit `html_pruefen.sh` auf beiden Systemen: Aus einer gesperrten Seite darf nichts ins Netz gehen und kein Skript laufen.
+- NC installiert nichts und fragt nicht danach: Was PureBasic oder das System nicht kann, öffnet das Programm des Systems.
 - Gadgets nur im Hauptthread, kein verschachteltes `StartDrawing`, Quelltexte UTF-8 mit BOM.
 - Nie auf echten Daten testen, nie wirklich drucken. Änderungen an `src/kern/auftraege.pbi`, `src/kern/aufraeumen.pbi` und `src/kern/entfernen.pbi` nur mit Tests und Review.
 - Neue PureBasic-Erkenntnisse ins Wiki `~/Projects/Wissen/programmieren/purebasic/PROBLEME.md`, danach `~/bin/wissen-sichern`.
